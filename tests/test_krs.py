@@ -125,11 +125,32 @@ def test_only_allowlisted_fields_leave_the_extract():
 
 @pytest.mark.parametrize(
     ("form", "name"),
-    [("SPÓŁKA PARTNERSKA", "Testowa i Wspólnicy"), ("SPÓŁKA JAWNA", "Testowa s.c.")],
+    [
+        ("SPÓŁKA PARTNERSKA", "Testowa i Wspólnicy"),
+        ("INNA", "Testowska, Testowa"),
+        ("SPÓŁKA JAWNA", "Testowa www.example.com"),
+        ("SPÓŁKA JAWNA", "Testowa ul. Testowa"),
+        ("SPÓŁKA JAWNA", "Testowa 44051" + "401359"),
+    ],
 )
-def test_register_form_does_not_override_other_drop_rules(form, name):
+def test_register_form_does_not_override_contact_data_or_pesel(form, name):
     parsed = parse_extract(extract(name=name, form=form), KRS)
     assert isinstance(privacy.krs_company(parsed), privacy.Drop)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "TESTOWSKA, TESTOWA SPÓŁKA JAWNA",
+        "A. TESTOWSKA ORAZ B. TESTOWA SPÓŁKA JAWNA",
+        "TEST S.C. TESTOWSKA SPÓŁKA JAWNA",
+        "TEST/TESTOWA + PAN TEST SPÓŁKA JAWNA",
+        "TEL-KOM SPÓŁKA JAWNA",
+    ],
+)
+def test_register_name_of_a_proven_entity_is_kept(name):
+    record = privacy.krs_company(parse_extract(extract(name=name, form="SPÓŁKA JAWNA"), KRS))
+    assert record.fields["name"] == name
 
 
 @pytest.mark.parametrize(

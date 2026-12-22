@@ -140,6 +140,7 @@ _NOT_A_NAME = re.compile(
     r"|\bpesel\b"
     r"|\d(?:[ .-]?\d){8}"
 )
+_CONTACT = re.compile(r"@|www\.|https?:|(?<!\w)ul\.")
 
 
 def _split_forms(name: str, abroad: bool) -> tuple[str, bool]:
@@ -183,7 +184,8 @@ def drop_reason(
 
     ``known_ids`` holds the NIP and REGON numbers of companies already stored from KRS. A known
     number replaces only the legal form in the name, never an always-drop rule. ``registered``
-    does the same for a KRS record whose register legal form proves a legal entity.
+    marks a KRS record whose register legal form proves one legal entity: the name rules, which
+    read free text of other sources, do not apply to it.
     """
     if not isinstance(party, Mapping):
         return Reason.MALFORMED
@@ -192,6 +194,9 @@ def drop_reason(
     name = clean(party.get("name"))
     if not name:
         return Reason.MALFORMED
+    if registered:
+        # A register name belongs to one proven entity; only contact data is still refused.
+        return Reason.MIXED if _CONTACT.search(fold(name)) else None
     # Quotes are stripped so that a quoted form or marker is read like a bare one.
     name = " ".join(re.sub(r"[\"'„”“«»]", " ", name).split())
     folded = fold(name)
@@ -211,7 +216,7 @@ def drop_reason(
     if _ANY_POLISH.search(fold(head)):
         return Reason.MIXED
     ids = (normalise_nip(party.get("nip")), normalise_regon(party.get("regon")))
-    if registered or any(number and number in known_ids for number in ids):
+    if any(number and number in known_ids for number in ids):
         return None
     if has_form and re.search(r"\w", head):
         return None
