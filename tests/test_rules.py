@@ -1,7 +1,8 @@
 import pytest
-from conftest import DENIED, stage
+from conftest import DENIED, run, stage
 
 from gates import checks, identity, personal, scanners
+from gates.__main__ import main
 from gates.forbidden import DenylistError, load_patterns
 
 # Values are assembled here so that this file passes the gates it tests.
@@ -28,6 +29,57 @@ def test_secret_is_refused_in_a_file_and_in_a_message(repo, monkeypatch):
     problems = checks.check_staged(repo)
     problems += checks.check_message(f"docs: x\n\n{SECRET}", load_patterns(repo))
     assert problems == ["notes.md:2: secret:github-pat", "commit message:3: secret:github-pat"]
+
+
+@pytest.mark.parametrize(
+    ("value", "rule"),
+    [
+        ("NIP" + NIP, "nip"),
+        ("pl" + NIP, "nip"),
+        ("pl" + "-".join([NIP[:3], NIP[3:6], NIP[6:8], NIP[8:]]), "nip"),
+        ("PESEL" + PESEL, "pesel"),
+        ("REGON" + REGON, "regon"),
+        ("tel. 22 " + "123 45 67", "phone"),
+        ("tel. (22) " + "123 45 67", "phone"),
+        ("tel. 601 " + "234567", "phone"),
+    ],
+)
+def test_other_spellings_of_personal_data_are_found(value, rule):
+    assert personal.find(value) == {rule}
+
+
+@pytest.mark.parametrize("separator", ["-", "_", " "])
+def test_denylist_matches_any_name_separator(repo, separator):
+    assert load_patterns(repo)["denylist"].search(DENIED.replace("-", separator))
+
+
+@pytest.mark.parametrize("name", ["poetry.lock", "other/yarn.lock"])
+def test_only_the_uv_lock_file_is_allowed(repo, name):
+    stage(repo, name, "x\n")
+    stage(repo, "uv.lock", "x\n")
+    assert checks.check_staged(repo) == [f"{name}:1: file-type"]
+
+
+def test_replace_ref_does_not_hide_committed_content(repo):
+    stage(repo, "notes.md", f"{DENIED}\n")
+    run(repo, "commit", "-qm", "docs: add notes")
+    bad = run(repo, "rev-parse", "HEAD:notes.md").stdout.strip()
+    (repo / "good.md").write_text("fine\n")
+    good = run(repo, "hash-object", "-w", "good.md").stdout.strip()
+    assert run(repo, "replace", bad, good).returncode == 0
+    assert any("notes.md:1: denylist" in p for p in checks.check_commits(repo, ["HEAD"]))
+
+
+def test_text_below_a_scissors_line_is_checked_in_history(repo, monkeypatch):
+    message = f"docs: add n\n\n# {'-' * 24} >8 {'-' * 24}\n{DENIED}"
+    stage(repo, "notes.md", "fine\n")
+    assert run(repo, "commit", "-q", "-m", message).returncode == 0
+    problems = checks.check_commits(repo, ["HEAD"])
+    assert [p.split(" ", 1)[1] for p in problems] == ["commit message:4: denylist"]
+    # The hook still ignores that part, where verbose mode puts the diff.
+    (repo / "message").write_text(message)
+    monkeypatch.chdir(repo)
+    assert main(["commit-msg", "message"]) == 0
 
 
 def rules(problems):
@@ -89,7 +141,7 @@ def test_value_in_a_file_name_is_not_echoed(repo):
 def test_artificial_values_and_partial_tokens_pass(repo):
     text = (
         "Osoba Testowa NIP 0000000000 KRS 0009000000 REGON 990000000\n"
-        "osoba@example.com +48 000 000 000 tel: 000 000 000\n"
+        "osoba@example.com +48 000 000 000 tel: 000 000 000 tel: +48 000 000 000\n"
         f"abcdef xabc {identity.EMAIL}\n"
     )
     stage(repo, "ok.md", text)
@@ -114,6 +166,7 @@ def test_wrong_identity_is_refused(repo, monkeypatch, role):
         ("feat: " + "x" * 67, "subject-length"),
         ("feat: x\n\nCo-Authored-By: Osoba Testowa", "trailer"),
         ("feat: x\n\nGenerated with a tool", "trailer"),
+        ("feat: x\n\nMade-with: Cursor", "trailer"),
         (f"feat: move to {DENIED}", "denylist"),
     ],
 )

@@ -50,5 +50,6 @@ def load_patterns(root: Path) -> dict[str, re.Pattern[str]]:
     if not entries:
         raise DenylistError("denylist is empty")
     # An entry matches only as a whole token, so a short one does not hit inside longer words.
-    joined = "|".join(re.escape(entry) for entry in entries)
+    # Names are written with hyphens, underscores or spaces depending on where they appear.
+    joined = "|".join(re.sub(r"\\[- ]|_", "[-_ ]", re.escape(entry)) for entry in entries)
     return GENERIC | {"denylist": re.compile(rf"(?<![^\W_])(?:{joined})(?![^\W_])", re.IGNORECASE)}

@@ -12,8 +12,9 @@ from gates.git import Entry, commit_entries, git, read_blob, staged_entries
 from gates.identity import identity_problems, message_form_problems
 
 # Allowed file types. Everything else (data, dumps, notebooks, archives, env files) is refused.
-ALLOWED_SUFFIXES = {".py", ".md", ".toml", ".yml", ".yaml", ".lock"}
-ALLOWED_NAMES = {".gitignore", ".python-version", "LICENSE", "pre-commit", "commit-msg", "pre-push"}
+ALLOWED_SUFFIXES = {".py", ".md", ".toml", ".yml", ".yaml"}
+HOOKS = {"pre-commit", "commit-msg", "pre-push"}
+ALLOWED_NAMES = HOOKS | {".gitignore", ".python-version", "LICENSE", "uv.lock"}
 MAX_BYTES = 200_000
 MESSAGE_FILE = ".commit-message"
 
@@ -89,8 +90,6 @@ def _message_rules(message: str, patterns: dict[str, re.Pattern[str]]) -> list[s
 
 def check_message(message: str, patterns: dict[str, re.Pattern[str]]) -> list[str]:
     """Check one commit message: form, trailers, forbidden strings, personal data, secrets."""
-    # Git drops everything below the scissors line, which holds the diff in verbose mode.
-    message = re.split(r"(?m)^# -+ >8 -+$", message)[0]
     problems = _message_rules(message, patterns)
     with tempfile.TemporaryDirectory() as temporary:
         snapshot = Path(temporary).resolve()

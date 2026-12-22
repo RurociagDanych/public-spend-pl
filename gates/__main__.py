@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -67,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
             return _report(checks.check_staged(root))
         if args.command == "commit-msg":
             message = Path(args.file).read_text(encoding="utf-8", errors="replace")
+            # Verbose mode puts the diff below the scissors line and git drops it. Other modes
+            # keep that text, which the history check then reads verbatim.
+            message = re.split(r"(?m)^# -+ >8 -+$", message)[0]
             return _report(checks.check_message(message, load_patterns(root)))
         return _check(root, args.pre_push)
     except (DenylistError, RuntimeError, OSError) as error:

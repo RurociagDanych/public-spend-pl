@@ -16,6 +16,10 @@ class Entry(NamedTuple):
     path: str
 
 
+def _environment() -> dict[str, str]:
+    return os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"}
+
+
 def git(root: Path, *args: str, check: bool = True) -> str:
     """Run git in ``root`` and return its output, ignoring replace refs."""
     return subprocess.run(
@@ -23,7 +27,7 @@ def git(root: Path, *args: str, check: bool = True) -> str:
         cwd=root,
         check=check,
         capture_output=True,
-        env=os.environ | {"GIT_NO_REPLACE_OBJECTS": "1"},
+        env=_environment(),
     ).stdout.decode("utf-8", errors="surrogateescape")
 
 
@@ -50,5 +54,9 @@ def commit_entries(root: Path, commit: str) -> list[Entry]:
 def read_blob(root: Path, blob: str) -> bytes:
     """Return the raw content of one blob."""
     return subprocess.run(
-        ["git", "cat-file", "blob", blob], cwd=root, check=True, capture_output=True
+        ["git", "cat-file", "blob", blob],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        env=_environment(),
     ).stdout

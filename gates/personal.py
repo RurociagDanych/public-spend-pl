@@ -13,16 +13,21 @@ _REGON9_WEIGHTS = (8, 9, 2, 3, 4, 5, 6, 7)
 _REGON14_WEIGHTS = (2, 4, 8, 5, 0, 9, 7, 3, 6, 1, 2, 4, 8)
 _PESEL_WEIGHTS = (1, 3, 7, 9, 1, 3, 7, 9, 1, 3)
 
-_NUMBER = re.compile(r"(?<![A-Za-z0-9])(?:PL)?(\d{14}|\d{9,11})(?![A-Za-z0-9])")
+_NUMBER = re.compile(
+    r"(?i)(?<![A-Za-z0-9])(?:PL|NIP|REGON|PESEL)?(\d{14}|\d{9,11})(?![A-Za-z0-9])"
+)
 _FORMATTED_NIP = re.compile(
-    r"(?<![A-Za-z0-9-])(?:PL)?(\d{3}([- ])(?:\d{3}\2\d{2}\2\d{2}|\d{2}\2\d{2}\2\d{3}))(?![\w-])"
+    r"(?i)(?<![A-Za-z0-9-])(?:PL|NIP)?"
+    r"(\d{3}([- ])(?:\d{3}\2\d{2}\2\d{2}|\d{2}\2\d{2}\2\d{3}))(?![\w-])"
 )
 _EMAIL = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}")
 _EXAMPLE_DOMAIN = re.compile(r"(?:^|\.)(?:example\.(?:com|org|net)|example|invalid|test)$")
 _INTERNATIONAL = re.compile(r"(?<![\w+])\+\d[\d ()-]{7,17}\d")
 _PHONES = (
     re.compile(r"(?<![\w+-])(\d{3}([ -])\d{3}\2\d{3})(?![\w-])"),
-    re.compile(r"(?i)\b(?:tel|telefon|phone|mobile|fax)\b\W{0,4}(\d{9})(?!\d)"),
+    re.compile(
+        r"(?i)\b(?:tel|telefon|phone|mobile|fax)\b\W{0,4}(?<!\+)(\d(?:[ ()-]{0,2}\d){8})(?!\d)"
+    ),
 )
 
 

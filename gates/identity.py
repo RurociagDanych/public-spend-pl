@@ -11,7 +11,8 @@ _SUBJECT = re.compile(
     r"(?:feat|fix|perf|docs|ci|refactor|chore|test|build)(?:\([\w./-]+\))?!?: \S.*"
 )
 _TRAILER = re.compile(
-    r"(?i)^\W*(?:co-authored-by|co-developed-by|assisted-by|claude-session|generated (?:with|by))\b"
+    r"(?i)^\W*(?:co-authored-by|co-developed-by|assisted-by|claude-session|made-with|"
+    r"generated (?:with|by))\b"
 )
 
 
