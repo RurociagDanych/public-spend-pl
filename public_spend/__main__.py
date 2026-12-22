@@ -1,0 +1,63 @@
+"""Command line entry: fetch one source into landing files."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+from public_spend.fetch import Client, FetchError
+from public_spend.landing import AlreadyRunning, Partition, land
+from public_spend.privacy import Drop, Record, Source
+
+DATA_DIR_ENV = "PUBLIC_SPEND_DATA_DIR"
+
+
+@dataclass(frozen=True)
+class Job:
+    """What one source fetches: its partitions, and the filtered items of each."""
+
+    partitions: Callable[[], Iterable[Partition]]
+    collect: Callable[[Client, Partition], Iterable[Record | Drop]]
+
+
+JOBS: dict[Source, Job] = {}
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run one source and return the exit status."""
+    parser = argparse.ArgumentParser(prog="public_spend")
+    parser.add_argument("source", type=Source, choices=list(Source))
+    parser.add_argument("--replace", action="store_true", help="fetch finished partitions again")
+    args = parser.parse_args(argv)
+    data_dir = os.environ.get(DATA_DIR_ENV)
+    job = JOBS.get(args.source)
+    if not data_dir or not job:
+        problem = f"set {DATA_DIR_ENV}" if not data_dir else f"{args.source}: no collector yet"
+        print(problem, file=sys.stderr)
+        return 2
+    client = Client(args.source)
+    try:
+        land(
+            Path(data_dir),
+            args.source,
+            job.partitions(),
+            lambda partition: job.collect(client, partition),
+            replace=args.replace,
+            report=print,
+        )
+    except (AlreadyRunning, FetchError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    except Exception as error:
+        # A parser error message or traceback can quote a response.
+        print(f"{args.source}: failed with {type(error).__name__}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,7 +1,8 @@
 # Public Spend PL
 
 A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
-Work in progress: the repository holds its cleanliness gates and the privacy filter.
+Work in progress: the repository holds its cleanliness gates, the privacy filter and the base of
+the fetch step. No source has a collector yet.
 
 ## Setup
 
@@ -22,6 +23,15 @@ uv run python -m gates check
 ```
 
 Runs ruff, the tests, and the gates over every commit. CI runs the same command.
+
+## Fetch
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend <krs|eu_funds|bzp|ted>
+```
+
+Filtered rows land in compressed files, one per source and day or number range. A rerun skips
+finished partitions; `--replace` fetches them again. Response bodies are never written to disk.
 
 ## Docs
 

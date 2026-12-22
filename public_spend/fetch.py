@@ -1,0 +1,140 @@
+"""Paced HTTP GET for one source. Response bodies stay in memory."""
+
+from __future__ import annotations
+
+import http.client
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError, version
+from types import MappingProxyType
+
+from public_spend.privacy import Source
+
+try:
+    _VERSION = version("public-spend-pl")
+except PackageNotFoundError:
+    _VERSION = "0"
+USER_AGENT = f"public-spend-pl/{_VERSION}"
+
+
+@dataclass(frozen=True)
+class Policy:
+    """How politely to call one source; all durations are seconds."""
+
+    interval: float
+    timeout: float = 60.0
+    backoff: float = 5.0
+    backoff_cap: float = 300.0
+    max_failures: int = 5
+
+
+POLICIES: Mapping[Source, Policy] = MappingProxyType(
+    {
+        Source.KRS: Policy(interval=1.0),
+        Source.EU_FUNDS: Policy(interval=1.0, timeout=300.0),
+        # The publisher guarantees 30 requests a minute; this stays at 24.
+        Source.BZP: Policy(interval=2.5, timeout=120.0),
+        Source.TED: Policy(interval=1.0),
+    }
+)
+
+
+@dataclass(frozen=True)
+class Response:
+    """What a transport returns. The body is left out of ``repr``."""
+
+    status: int
+    body: bytes = field(default=b"", repr=False)
+    retry_after: str | None = None
+
+
+Transport = Callable[[str, Mapping[str, str], float], Response]
+
+
+class FetchError(Exception):
+    """A request failed. Carries the source and status only, never a URL or a body."""
+
+    def __init__(self, source: Source, status: int | None, problem: str = "request failed"):
+        super().__init__(f"{source}: {problem} ({f'HTTP {status}' if status else 'no response'})")
+        self.status = status
+
+
+class SourceStopped(FetchError):
+    """The source failed too often; this client sends no further requests."""
+
+
+def urllib_transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
+    """Send one GET with the standard library, which keeps no cache and writes no files."""
+    request = urllib.request.Request(url, headers=dict(headers))
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
+            return Response(answer.status, answer.read())
+    except urllib.error.HTTPError as error:
+        with error:
+            return Response(error.code, retry_after=error.headers.get("Retry-After"))
+
+
+class Client:
+    """Requests to one source: paced, retried on 429, 5xx and network errors."""
+
+    def __init__(
+        self,
+        source: Source,
+        *,
+        transport: Transport = urllib_transport,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.source = source
+        self._policy = POLICIES[source]
+        self._transport = transport
+        self._clock = clock
+        self._sleep = sleep
+        self._next_start = clock()
+        self._failures = 0
+        self._stopped: SourceStopped | None = None
+
+    def get(self, url: str, params: Mapping[str, object] | None = None) -> bytes:
+        """Return the body of a successful GET.
+
+        Raises ``FetchError`` for a status that a retry cannot fix and ``SourceStopped`` after
+        ``max_failures`` failed attempts in a row, or when the source asks for a longer pause
+        than ``backoff_cap``.
+        """
+        if params:
+            url = f"{url}?{urllib.parse.urlencode(params)}"
+        while True:
+            if self._stopped:
+                raise self._stopped
+            response = self._send(url)
+            status = response.status if response else None
+            if response and 200 <= response.status < 300:
+                self._failures = 0
+                return response.body
+            if status is not None and status != 429 and status < 500:
+                raise FetchError(self.source, status)
+            self._back_off(status, response.retry_after if response else None)
+
+    def _send(self, url: str) -> Response | None:
+        wait = self._next_start - self._clock()
+        if wait > 0:
+            self._sleep(wait)
+        self._next_start = self._clock() + self._policy.interval
+        try:
+            return self._transport(url, {"User-Agent": USER_AGENT}, self._policy.timeout)
+        except (OSError, http.client.HTTPException):
+            # The exception is discarded: an incomplete read holds part of the body.
+            return None
+
+    def _back_off(self, status: int | None, retry_after: str | None) -> None:
+        self._failures += 1
+        asked = float(retry_after) if retry_after and retry_after.strip().isdecimal() else 0.0
+        if self._failures >= self._policy.max_failures or asked > self._policy.backoff_cap:
+            self._stopped = SourceStopped(self.source, status, "stopped after repeated failures")
+            return
+        delay = min(self._policy.backoff * 2 ** (self._failures - 1), self._policy.backoff_cap)
+        self._next_start = max(self._next_start, self._clock() + max(delay, asked))

@@ -1,0 +1,133 @@
+"""Landing files: filtered rows, one gzipped JSON-lines file per source and partition.
+
+A partition is finished when its file exists, because the file appears by rename only after the
+last row. A restarted run skips finished partitions and redoes the interrupted one.
+``lot_outcome`` rows are internal: a loader must never publish or log them per row.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import gzip
+import io
+import json
+import os
+import re
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from public_spend.privacy import Drop, DropCounter, Record, Source
+
+_NAME = re.compile(r"\d{4}-\d{2}-\d{2}|\d{10}-\d{10}", re.ASCII)
+
+
+class AlreadyRunning(Exception):
+    """Another run of the same source holds its lock."""
+
+
+@dataclass(frozen=True)
+class Partition:
+    """A unit of work and of resume: one day, or one range of register numbers.
+
+    Ranges must be cut the same way on every run, or a resumed run repeats rows. A day or range
+    that can still grow stays as first written until it is replaced.
+    """
+
+    name: str
+    day: date
+    """The day that drops are counted on: the data's day, or the retrieval day of a range."""
+
+    def __post_init__(self) -> None:
+        if not _NAME.fullmatch(self.name):
+            raise ValueError("a partition is a day or a number range")
+
+    @classmethod
+    def of_day(cls, day: date) -> Partition:
+        """The partition of one publication day."""
+        return cls(day.isoformat(), day)
+
+    @classmethod
+    def of_numbers(cls, first: int, last: int, retrieved_on: date) -> Partition:
+        """The partition of the numbers ``first`` to ``last``, both included."""
+        return cls(f"{first:010d}-{last:010d}", retrieved_on)
+
+
+def partition_path(data_dir: Path, source: Source, partition: Partition) -> Path:
+    """Where the finished file of a partition is."""
+    return data_dir / "landing" / Source(source).value / f"{partition.name}.jsonl.gz"
+
+
+@contextlib.contextmanager
+def source_lock(data_dir: Path, source: Source) -> Iterator[None]:
+    """Hold the only run of ``source``. The kernel releases the lock when a process dies."""
+    directory = data_dir / "landing" / Source(source).value
+    directory.mkdir(parents=True, exist_ok=True)
+    with open(directory / ".lock", "wb") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise AlreadyRunning(f"{source}: another run is active") from None
+        # Only a killed run leaves these, and no other run of this source can be writing.
+        for leftover in directory.glob(".*.tmp"):
+            leftover.unlink()
+        yield
+
+
+def _write(
+    path: Path, source: Source, partition: Partition, items: Iterable[Record | Drop]
+) -> None:
+    temporary = path.with_name(f".{path.name}.tmp")
+    drops = DropCounter()
+    try:
+        with open(temporary, "wb") as raw:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as packed:
+                with io.TextIOWrapper(packed, encoding="utf-8", newline="\n") as text:
+                    for item in items:
+                        # Exact types: nothing that only looks filtered is written.
+                        if type(item) not in (Record, Drop) or item.source != source:
+                            raise TypeError("only filter output of this source can be landed")
+                        if type(item) is Drop:
+                            drops.add(item, partition.day)
+                            continue
+                        row = {"kind": item.kind, "fields": dict(item.fields)}
+                        print(json.dumps(row, ensure_ascii=False, default=str), file=text)
+                    for (_, day, reason), count in sorted(drops.counts.items()):
+                        row = {"kind": "drops", "day": day, "reason": reason, "count": count}
+                        print(json.dumps(row, default=str), file=text)
+            raw.flush()
+            os.fsync(raw.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def land(
+    data_dir: Path,
+    source: Source,
+    partitions: Iterable[Partition],
+    collect: Callable[[Partition], Iterable[Record | Drop]],
+    *,
+    replace: bool = False,
+    report: Callable[[str], None] = lambda line: None,
+) -> None:
+    """Write every unfinished partition, or every listed one when ``replace`` is set.
+
+    Raises ``AlreadyRunning`` when the source is locked. A failure leaves finished partitions and
+    nothing of the interrupted one.
+    """
+    with source_lock(data_dir, source):
+        for partition in partitions:
+            path = partition_path(data_dir, source, partition)
+            if path.exists() and not replace:
+                report(f"{source} {partition.name}: already finished")
+                continue
+            _write(path, source, partition, collect(partition))
+            report(f"{source} {partition.name}: written")
