@@ -1,3 +1,5 @@
+import http.client
+import io
 import urllib.error
 import urllib.request
 from itertools import pairwise
@@ -146,3 +148,40 @@ def test_real_transport_maps_an_error_status_without_reading_its_body(monkeypatc
 
     monkeypatch.setattr(fetch._OPENER, "open", refuse)
     assert urllib_transport(URL, {}, 1.0) == Response(429, retry_after="7")
+
+
+def answering(monkeypatch, raw):
+    """Make the real transport read ``raw`` as the server's answer."""
+
+    class Socket:
+        def makefile(self, mode):
+            return io.BytesIO(raw)
+
+    def open_(request, timeout=None):
+        response = http.client.HTTPResponse(Socket())
+        response.begin()
+        return response
+
+    monkeypatch.setattr(fetch._OPENER, "open", open_)
+
+
+def test_body_over_the_cap_is_refused_and_not_retried(monkeypatch):
+    monkeypatch.setattr(fetch, "MAX_BODY_BYTES", 4)
+    answering(monkeypatch, b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nfour")
+    assert urllib_transport(URL, {}, 1.0).body == b"four"
+    answering(monkeypatch, b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nfive!")
+    sent = []
+
+    def send(*args):
+        sent.append(args)
+        return urllib_transport(*args)
+
+    with pytest.raises(FetchError, match="body too large"):
+        Client(Source.EU_FUNDS, transport=send).get(URL)
+    assert len(sent) == 1
+
+
+def test_cut_off_body_is_not_taken_as_complete(monkeypatch):
+    answering(monkeypatch, b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhalf")
+    with pytest.raises(http.client.IncompleteRead):
+        urllib_transport(URL, {}, 1.0)

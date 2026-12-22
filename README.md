@@ -45,7 +45,9 @@ its data date and the file number; an unchanged list is not downloaded again. Ea
 list: load only the newest one of a dataset. A `project` row holds `value` and `eu_amount` in
 `currency`, and the voivodeships where the project is carried out. The `rows` counter equals the
 project rows plus the `drops` counts plus the `rows_unreadable` counter (rows naming no
-beneficiary). The lists give no NIP, so a company without a legal form in its name is dropped. The
+beneficiary). The lists give no NIP, so a company without a legal form in its name is dropped. A
+local government listed with its unit (`Gmina X / its school`) is stored as the local government
+only. Schools and preschools listed alone are dropped, because natural persons can run them. The
 source file is held in memory only; the run needs about 0.5 GB.
 
 ## TED

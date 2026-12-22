@@ -20,6 +20,8 @@ try:
 except PackageNotFoundError:
     _VERSION = "0"
 USER_AGENT = f"public-spend-pl/{_VERSION}"
+# Bodies are held in memory. The largest expected one, an EU Funds list, is about 60 MB.
+MAX_BODY_BYTES = 200_000_000
 
 
 @dataclass(frozen=True)
@@ -70,6 +72,10 @@ class SourceStopped(FetchError):
     """The source failed too often; this client sends no further requests."""
 
 
+class _BodyTooLarge(Exception):
+    """A body over ``MAX_BODY_BYTES``; a retry would download it again."""
+
+
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
     """Refuse redirects: a followed one is an unpaced request, possibly to another host."""
 
@@ -88,7 +94,13 @@ def urllib_transport(
     request = urllib.request.Request(url, data=data, headers=sent)
     try:
         with _OPENER.open(request, timeout=timeout) as answer:
-            return Response(answer.status, answer.read())
+            body = answer.read(MAX_BODY_BYTES + 1)
+            if len(body) > MAX_BODY_BYTES:
+                raise _BodyTooLarge
+            # A read with a size returns a cut off body without raising.
+            if answer.length:
+                raise http.client.IncompleteRead(b"", answer.length)
+            return Response(answer.status, body)
     except urllib.error.HTTPError as error:
         with error:
             return Response(error.code, retry_after=error.headers.get("Retry-After"))
@@ -171,6 +183,8 @@ class Client:
             headers = {"User-Agent": USER_AGENT}
             body = () if data is None else (data,)
             return self._transport(url, headers, self._policy.timeout, *body)
+        except _BodyTooLarge:
+            raise FetchError(self.source, 200, "body too large") from None
         except (OSError, http.client.HTTPException):
             # The exception is discarded: an incomplete read holds part of the body.
             return None

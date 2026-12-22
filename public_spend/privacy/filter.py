@@ -13,7 +13,7 @@ from functools import wraps
 from public_spend.privacy import values
 from public_spend.privacy.contract import contract_parts
 from public_spend.privacy.identifiers import normalise_nip, normalise_regon
-from public_spend.privacy.party import drop_reason
+from public_spend.privacy.party import drop_reason, local_government
 from public_spend.privacy.records import Drop, Reason, Record, Source, seal
 from public_spend.privacy.text import clean
 
@@ -129,7 +129,12 @@ def eu_funds_project(parsed: Mapping, known_ids: Container[str]) -> Record:
         "voivodeships": values.voivodeships,
     }
     fields = _read(parsed, rules, ("contract_number",))
-    fields |= _party(parsed.get("beneficiary"), "beneficiary", known_ids)
+    beneficiary = parsed.get("beneficiary")
+    if drop_reason(beneficiary, known_ids) is Reason.MIXED:
+        owner = local_government(beneficiary.get("name"))
+        # Only the local government is stored, so no text after the slash can name a person.
+        beneficiary = {"name": owner} if owner else beneficiary
+    fields |= _party(beneficiary, "beneficiary", known_ids)
     return seal(Source.EU_FUNDS, "project", fields)
 
 

@@ -167,6 +167,48 @@ def test_programme_code_with_a_chance_pesel_checksum_is_kept():
     assert privacy.eu_funds_project(parsed).fields["contract_number"] == number
 
 
+def beneficiary(name):
+    (parsed,) = parse_list(csv_bytes([row(name=name)]), "csv")
+    result = privacy.eu_funds_project(parsed)
+    return result.fields["beneficiary_name"] if isinstance(result, privacy.Record) else None
+
+
+@pytest.mark.parametrize(
+    ("name", "stored"),
+    [
+        ("Powiat Testowy/Powiatowy Urząd Pracy w Testowie", "Powiat Testowy"),
+        ("GMINA TESTOWA / Gminny Ośrodek Pomocy Społecznej", "GMINA TESTOWA"),
+        (f"Gmina Testowa / Szkoła Podstawowa {PERSON}", "Gmina Testowa"),
+        ("Miasto Nowy Sącz / Zespół Szkół nr 1", "Miasto Nowy Sącz"),
+        ("Miasto Zielona Góra", "Miasto Zielona Góra"),
+        ("Samorząd Województwa Śląskiego", "Samorząd Województwa Śląskiego"),
+    ],
+)
+def test_local_government_is_kept_without_the_name_of_its_unit(name, stored):
+    assert beneficiary(name) == stored
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        f"Gmina Testowa / {PERSON}",
+        f"Gmina Testowa / Niepubliczne Przedszkole {PERSON}",
+        f"Gmina Testowa / Zespół Szkół / {PERSON}",
+        f"Gmina Testowa, {PERSON} / Zespół Szkół",
+        f"Gmina Testowa / Zespół Szkół, {PERSON} prowadząca działalność",
+        "Gmina Testowa / Powiat Testowy",
+        f"{PERSON} / Zespół Szkół",
+        f"Miasto {PERSON}",
+        f"Miasto {PERSON} / Zespół Szkół",
+        f"Miasto Nowy Sącz {PERSON}",
+        f"Samorząd Województwa Śląskiego {PERSON}",
+        f"Przedszkole Publiczne {PERSON}",
+    ],
+)
+def test_other_parties_beside_a_local_government_are_dropped(name):
+    assert beneficiary(name) is None
+
+
 def listing(*resources):
     data = [
         {

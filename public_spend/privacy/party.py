@@ -84,8 +84,6 @@ _OPENINGS = (
     r"(?:osrodek|zarzad|zespol|szpital|urzad|inspektorat|fundusz|instytut|dom pomocy"
     r"|zaklad (?:komunikacji|gospodarki|wodociagow|uslug komunalnych|opieki|komunalny))",
     r"szpital (?:powiatowy|wojewodzki|specjalistyczny|uniwersytecki|kliniczny)",
-    r"zespol szkol",
-    r"szkola podstawowa nr",
 )
 
 # Contracting authorities only: a winner with such a name can be a sole trader.
@@ -137,7 +135,39 @@ _PUBLIC_WORD = re.compile(
 )
 # The number that opens the name of a military unit is not a list of parties.
 _UNIT_NUMBER = re.compile(r"\d{1,3} ?\. ?(?=wojskow|regionaln|baza )")
-_WHOLE_NAMES = ("zaklad ubezpieczen spolecznych",)
+# Closed lists: a looser rule for several words after "miasto" would also pass a trade name.
+_TOWNS = (
+    *("bielsk podlaski", "dabrowa gornicza", "gorzow wielkopolski", "jelenia gora"),
+    *("laziska gorne", "makow mazowiecki", "miedzyrzec podlaski", "minsk mazowiecki"),
+    *("mszana dolna", "nowy dwor mazowiecki", "nowy sacz", "piotrkow trybunalski"),
+    *("radzyn podlaski", "ruda slaska", "szklarska poreba", "tomaszow lubelski"),
+    *("wodzislaw slaski", "zdunska wola", "zielona gora"),
+)
+_REGIONS = (
+    *("dolnoslaskiego", "kujawsko-pomorskiego", "lubelskiego", "lubuskiego", "lodzkiego"),
+    *("malopolskiego", "mazowieckiego", "opolskiego", "podkarpackiego", "podlaskiego"),
+    *("pomorskiego", "slaskiego", "swietokrzyskiego", "warminsko-mazurskiego"),
+    *("wielkopolskiego", "zachodniopomorskiego"),
+)
+_WHOLE_NAMES = frozenset(
+    {
+        "zaklad ubezpieczen spolecznych",
+        *(f"miasto {town}" for town in _TOWNS),
+        *(f"samorzad wojewodztwa {region}" for region in _REGIONS),
+    }
+)
+# "Local government / its unit", the way the EU Funds lists name a unit without legal personality.
+_LOCAL_GOVERNMENT = re.compile(
+    r"(?:gmina|powiat|wojewodztwo|miasto|samorzad wojewodztwa)(?: [\w.-]+){1,4}"
+)
+_LOCAL_UNIT = re.compile(
+    r"(?:(?:powiatowy|miejski|grodzki|wojewodzki|sadecki|gdanski) )?urzad (?:pracy|miejski)\b"
+    r"|urzad marszalkowski\b|starostwo powiatowe\b|powiatowe centrum pomocy\b"
+    r"|(?:(?:gminny|miejski|miejsko ?- ?gminny) )?osrodek pomocy spolecznej\b"
+    r"|regionalny osrodek polityki\b|centrum uslug spolecznych\b|zarzad drog\b"
+    r"|zespol (?:szkol|placowek)\b|(?:publiczna )?szkola podstawowa\b"
+    r"|departament\b|dzielnica\b"
+)
 _STATUS = re.compile(r" w (?:likwidacji|upadlosci(?: likwidacyjnej)?|restrukturyzacji)$")
 _SEAT = re.compile(r" (?:z siedziba )?we? [\w-]+(?: [\w-]+)?$")
 
@@ -187,6 +217,15 @@ def is_abroad(country: object) -> bool:
     """True when the source names a country and it is not Poland."""
     text = clean(country)
     return bool(text) and text.upper() not in ("PL", "POL", "POLSKA", "POLAND")
+
+
+def local_government(name: object) -> str | None:
+    """The local government of a "Gmina X / its unit" name, else None. The unit is not returned."""
+    head, _, unit = (clean(name) or "").partition("/")
+    head, unit = head.strip(), fold(unit).strip()
+    if "/" in unit or not _LOCAL_UNIT.match(unit) or not _LOCAL_GOVERNMENT.fullmatch(fold(head)):
+        return None
+    return head
 
 
 def drop_reason(
