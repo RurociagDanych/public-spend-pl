@@ -19,7 +19,7 @@ def isolated_environment(monkeypatch, tmp_path):
         if key.startswith("GIT_") or key == "GITHUB_ACTIONS":
             monkeypatch.delenv(key)
     denylist = tmp_path / "denylist"
-    denylist.write_text(f"# invented\n{DENIED}\nabc\n", encoding="utf-8")
+    denylist.write_text(f"# invented\n{DENIED}\nzzq\n", encoding="utf-8")
     monkeypatch.setenv("PUBLIC_SPEND_DENYLIST", str(denylist))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")

@@ -171,7 +171,7 @@ def test_artificial_values_and_partial_tokens_pass(repo):
     text = (
         "Osoba Testowa NIP 0000000000 KRS 0009000000 REGON 990000000\n"
         "osoba@example.com +48 000 000 000 tel: 000 000 000 tel: +48 000 000 000\n"
-        f"abcdef xabc {identity.EMAIL}\n"
+        f"zzqdef xzzq {identity.EMAIL}\n"
     )
     stage(repo, "ok.md", text)
     assert checks.check_staged(repo) == []
