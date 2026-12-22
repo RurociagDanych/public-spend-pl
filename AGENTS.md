@@ -20,7 +20,8 @@
 - The private denylist lives outside the repository (`PUBLIC_SPEND_DENYLIST` or
   `git config gates.denylist`), one entry per line, matched as a whole token. Never commit it.
   Without it every local gate fails; CI checks the generic patterns only.
-- A new file type needs a reviewed addition to `gates/checks.py`.
+- A new file type needs a reviewed addition to `gates/checks.py`. SQL is allowed in `transform/`
+  only.
 - The e-mail allowlist in `gates/personal.py` changes only after review.
 
 ## Privacy
@@ -46,6 +47,8 @@
 
 - One module per responsibility, no catch-all modules; for example `gates/forbidden.py` holds
   forbidden strings and `gates/personal.py` personal data.
+- dbt models and macros live in `transform/`, staging apart from the link; `public_spend/link/`
+  only runs them and reports.
 - Split a source file before it exceeds about 600 lines.
 - Public modules, classes and functions have short docstrings. Comments explain why.
 - Conventional Commits, subject at most 72 characters, no AI or co-author trailers.

@@ -1,0 +1,7 @@
+public_spend:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('PUBLIC_SPEND_DUCKDB') }}"
+      threads: 2

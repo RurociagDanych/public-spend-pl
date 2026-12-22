@@ -1,0 +1,36 @@
+version: 2
+
+models:
+  - name: stg_krs_company
+    columns:
+      - name: krs
+        data_tests: [not_null, unique]
+  - name: stg_party
+    columns:
+      - name: party_id
+        data_tests: [not_null, unique]
+  - name: party_link
+    columns:
+      - name: party_id
+        data_tests: [not_null, unique]
+      - name: state
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [confirmed, probable, ambiguous, absent]
+      - name: method
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - nip
+                  - regon
+                  - nip_regon
+                  - name_form
+                  - identifier_conflict
+                  - identifier_shared
+                  - name_shared
+                  - name_identifier_conflict
+                  - none

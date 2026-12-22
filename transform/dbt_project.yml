@@ -1,0 +1,16 @@
+name: public_spend
+version: "0.1.0"
+profile: public_spend
+model-paths: [models]
+macro-paths: [macros]
+test-paths: [tests]
+flags:
+  send_anonymous_usage_stats: false
+  version_check: false
+  partial_parse: false
+models:
+  public_spend:
+    +materialized: table
+vars:
+  # Directory of the landing files; public_spend.link passes it.
+  landing: ""

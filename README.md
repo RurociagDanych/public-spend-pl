@@ -2,7 +2,8 @@
 
 A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
 Work in progress: the repository holds its cleanliness gates, the privacy filter and the base of
-the fetch step. KRS, BZP, TED and EU Funds have collectors.
+the fetch step. KRS, BZP, TED and EU Funds have collectors, and a dbt project on DuckDB links
+their parties to register companies.
 
 ## Setup
 
@@ -93,6 +94,29 @@ uv run python -m public_spend.krs refresh --from <YYYY-MM-DD> [--to <YYYY-MM-DD>
 second, about three hours; a rerun resumes it. It stops at the first HTTP 403 or 429. `report`
 reads the sample files, and exits 1 when their field or personal-data scan fails. `refresh`
 refetches the numbers listed in the daily bulletins.
+
+## Link
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.link
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.link report
+```
+
+The first command builds the dbt project in `transform/` from the landing files into
+`public_spend.duckdb` in the data directory, runs its data tests and prints match rates.
+`report` prints them again. `party_link` gives every buyer, winner and beneficiary row one state:
+
+- `confirmed`: the NIP or REGON is that of one company of the register.
+- `probable`: no identifier matched, and the name with its legal form is that of exactly one
+  company of the register. Only for parties from Poland.
+- `ambiguous`: several companies fit, or the identifiers and the name disagree.
+- `absent`: no company fits.
+
+`confirmed_krs` and `probable_krs` are separate columns; never add them into one total. No source
+lands a KRS number of a party, so the register number is the key of a link, not a way to it.
+
+`probable` means little while the register data is a sample: a name that is unique there can belong
+to many companies of the full register. Do not show these links before the full run.
 
 ## Docs
 
