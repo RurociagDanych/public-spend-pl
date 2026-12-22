@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from gates import checks, scanners
@@ -42,11 +43,16 @@ def _check(root: Path, pre_push: bool) -> int:
         tips = git(root, "rev-parse", "--verify", "--quiet", "HEAD", check=False).split()
     # Hooks export GIT_DIR and friends, which would redirect the tests' temporary repositories.
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    for command in (["ruff", "check", "--output-format", "concise", "."], ["pytest", "-q"]):
-        if subprocess.run([sys.executable, "-m", *command], cwd=root, env=env).returncode:
-            print(f"gates: {command[0]} failed", file=sys.stderr)
-            return 1
-    status = _report(checks.check_commits(root, tips))
+    # Fetched here once: the tests and the history check would otherwise both download it.
+    scanners.install_gitleaks()
+    # The history check runs beside the tests, on the core they leave free.
+    with ThreadPoolExecutor(1) as pool:
+        history = pool.submit(checks.check_commits, root, tips)
+        for command in (["ruff", "check", "--output-format", "concise", "."], ["pytest", "-q"]):
+            if subprocess.run([sys.executable, "-m", *command], cwd=root, env=env).returncode:
+                print(f"gates: {command[0]} failed", file=sys.stderr)
+                return 1
+        status = _report(history.result())
     if not status:
         print("gates: all checks passed")
     return status
