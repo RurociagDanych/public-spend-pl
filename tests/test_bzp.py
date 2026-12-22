@@ -327,25 +327,25 @@ def test_joint_bid_is_flagged_and_counts_the_value_once():
     assert len(records(items, "lot_outcome")) == 1
 
 
-def test_other_joint_bidders_named_below_the_leader_get_an_award_each():
-    bidders = "Nazwy (firmy) pozostałych wykonawców: <span>Trzecia Spółka z o.o.</span>"
+def test_the_free_text_of_other_joint_bidders_never_becomes_an_award():
+    # A person and a company with no separator the name rules see.
+    text = f"{PERSON} Trzecia Spółka z o.o."
+    bidders = f"Nazwy (firmy) pozostałych wykonawców: <span>{text}</span>"
     body = winners(None, (COMPANY, NIP), joint="Tak")
     marker = h3("7.3.1) Nazwa (firma) wykonawcy:", COMPANY)
     body = body.replace(marker, marker + paragraphs(bidders))
-    bad = notice(
+    result = notice(
         RESULT,
         "TenderResultNotice",
         result_body(outcome(AWARDED), body),
         contractors=[contractor(COMPANY, NIP)],
     )
 
-    awards = records(run(Api(bad)), "award")
+    items = run(Api(result))
 
-    assert [(a["winner_name"], a["winner_nip"], a["joint_bid"]) for a in awards] == [
-        (COMPANY, NIP, True),
-        ("Trzecia Spółka z o.o.", None, True),
-    ]
-    assert [a["value"] for a in awards] == [Decimal("1234.50"), None]
+    (award,) = records(items, "award")
+    assert (award["winner_name"], award["joint_bid"]) == (COMPANY, True)
+    assert PERSON not in repr([dict(item.fields) for item in items if isinstance(item, Record)])
 
 
 def test_one_named_party_of_a_joint_bid_is_not_a_sole_winner():

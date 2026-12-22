@@ -90,11 +90,6 @@ def _winners(items: list[Item]) -> dict[int, list[dict[str, str]]]:
             winners.append({})
         if winners and item.number:
             winners[-1][item.number] = item.value
-        if winners and item.number == "7.3.1":
-            # A joint bid names its leader in the heading and the other bidders below it.
-            below = " ".join(" ".join(item.below).split())
-            if below.startswith("Nazwy (firmy) pozostałych"):
-                winners[-1]["others"] = below.partition(":")[2].strip()
     return blocks
 
 
@@ -148,8 +143,6 @@ def _lots(items: list[Item], contractors: list) -> list[Lot]:
             )
             for _, entry in zip(winners, named, strict=False)
         ]
-        # Without identifiers; a text naming several of them is dropped by the filter.
-        + [party(w["others"], None, None, None, None) for w in winners if w.get("others")]
         for lot, winners in blocks.items()
     }
     lots = []
