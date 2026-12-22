@@ -42,7 +42,7 @@ def _check(root: Path, pre_push: bool) -> int:
         tips = git(root, "rev-parse", "--verify", "--quiet", "HEAD", check=False).split()
     # Hooks export GIT_DIR and friends, which would redirect the tests' temporary repositories.
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    for command in (["ruff", "check", "."], ["pytest", "-q"]):
+    for command in (["ruff", "check", "--output-format", "concise", "."], ["pytest", "-q"]):
         if subprocess.run([sys.executable, "-m", *command], cwd=root, env=env).returncode:
             print(f"gates: {command[0]} failed", file=sys.stderr)
             return 1

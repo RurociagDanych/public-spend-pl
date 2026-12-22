@@ -103,6 +103,15 @@ def test_only_commits_may_be_pushed(repo, monkeypatch, capsys):
     assert "not-a-commit" in capsys.readouterr().err
 
 
+def test_full_check_reports_lint_without_source_lines(repo, monkeypatch, capfd):
+    (repo / "bad.py").write_text("x = undefined_name  # source-marker\n")
+    monkeypatch.chdir(repo)
+    assert main(["check"]) == 1
+    output = "".join(capfd.readouterr())
+    assert "F821" in output
+    assert "source-marker" not in output
+
+
 def rules(problems):
     return {problem.rsplit(": ", 1)[1] for problem in problems}
 
