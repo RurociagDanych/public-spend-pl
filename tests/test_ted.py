@@ -184,6 +184,19 @@ def test_winners_are_joined_by_identifier_and_a_joint_value_counts_once():
     assert (first["awarded_on"], first["concluded_on"]) == (date(2025, 12, 1), date(2025, 12, 9))
 
 
+def test_results_of_one_lot_that_share_a_contract_give_each_tender_once():
+    result = lot_result(1, contracts=[1], tenders=[2])
+    body = notice().replace(result.encode(), result.encode() * 2)
+    rows = [dict(i.fields) for i in records(body) if isinstance(i, Record)]
+    assert rows == [dict(i.fields) for i in records(notice()) if isinstance(i, Record)]
+
+
+def test_a_tenderer_repeated_in_a_party_is_one_winner():
+    once = party(1, 2)
+    awards = parse_notice(notice().replace(once.encode(), party(1, 2, 2).encode()))
+    assert [(len(a.winners), a.fields["tenderers"]) for a in awards] == [(3, 3), (1, 1)]
+
+
 def test_value_moves_to_the_next_party_when_the_leader_is_dropped():
     body = notice().replace(b"Gamma Testowa sp.k.", b"Osoba Testowa")
     kept = [item.fields for item in records(body) if isinstance(item, Record)]

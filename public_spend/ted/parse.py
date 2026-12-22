@@ -137,49 +137,55 @@ def parse_notice(body: bytes) -> list[Award]:
         "changes_notice": changed[0].text if changed else None,
     }
     public = _public_bodies(root)
-    awards = []
+    # Some notices give one lot several results that name one contract, so tenders are gathered
+    # over all results before any award is made.
+    won: dict[tuple[str | None, str | None], dict[str | None, ET.Element]] = {}
     for lot_result in _find(result, "LotResult"):
         if _text(lot_result, "TenderResultCode") != _WON:
             continue
         lot = _text(lot_result, "TenderLot/ID")
-        won: dict[str, list[ET.Element]] = {}
         for reference in _find(lot_result, "SettledContract"):
-            contract = contracts[_text(reference, "ID")]
+            identifier = _text(reference, "ID")
+            contract = contracts[identifier]
             for tender in _find(contract, "LotTender"):
                 key = _text(tender, "ID")
                 # A contract over several lots also names the tenders of the other lots.
                 if _text(tenders[key], "TenderLot/ID") == lot:
-                    won.setdefault(key, []).append(contract)
-        for key, signed in won.items():
-            tender = tenders[key]
-            amounts = _find(tender, "LegalMonetaryTotal/PayableAmount")
-            party = parties[_text(tender, "TenderingParty/ID")]
-            tenderers = sorted(_find(party, "Tenderer"), key=lambda t: not _leads(t))
-            buyer = _buyer(buyers, signed, organisations)
-            awards.append(
-                Award(
-                    fields=notice
-                    | {
-                        "lot_number": lot,
-                        "cpv": _cpv(lots.get(lot)) or _cpv(root),
-                        "value": amounts[0].text if amounts else None,
-                        "currency": amounts[0].get("currencyID") if amounts else None,
-                        "tender_id": key,
-                        "framework": _framework(lots.get(lot)),
-                        "tenderers": len(tenderers),
-                        "awarded_on": min(
-                            filter(None, (_date(c, "AwardDate") for c in signed)), default=None
-                        ),
-                        "concluded_on": min(
-                            filter(None, (_date(c, "IssueDate") for c in signed)), default=None
-                        ),
-                    },
-                    buyer=_party(organisations[buyer]) | {"public_body": buyer in public}
-                    if buyer
-                    else None,
-                    winners=[_party(organisations[_text(t, "ID")]) for t in tenderers],
-                )
+                    won.setdefault((lot, key), {})[identifier] = contract
+    awards = []
+    for (lot, key), settled in won.items():
+        signed = list(settled.values())
+        tender = tenders[key]
+        amounts = _find(tender, "LegalMonetaryTotal/PayableAmount")
+        party = parties[_text(tender, "TenderingParty/ID")]
+        listed = sorted(_find(party, "Tenderer"), key=lambda t: not _leads(t))
+        # Some notices repeat one tenderer in a party, which is not a joint tender.
+        tenderers = list(dict.fromkeys(_text(t, "ID") for t in listed))
+        buyer = _buyer(buyers, signed, organisations)
+        awards.append(
+            Award(
+                fields=notice
+                | {
+                    "lot_number": lot,
+                    "cpv": _cpv(lots.get(lot)) or _cpv(root),
+                    "value": amounts[0].text if amounts else None,
+                    "currency": amounts[0].get("currencyID") if amounts else None,
+                    "tender_id": key,
+                    "framework": _framework(lots.get(lot)),
+                    "tenderers": len(tenderers),
+                    "awarded_on": min(
+                        filter(None, (_date(c, "AwardDate") for c in signed)), default=None
+                    ),
+                    "concluded_on": min(
+                        filter(None, (_date(c, "IssueDate") for c in signed)), default=None
+                    ),
+                },
+                buyer=_party(organisations[buyer]) | {"public_body": buyer in public}
+                if buyer
+                else None,
+                winners=[_party(organisations[t]) for t in tenderers],
             )
+        )
     return awards
 
 
