@@ -44,31 +44,46 @@ def _file_rules(entry: Entry, data: bytes) -> list[str]:
     return rules
 
 
+def _check_files(
+    root: Path, entries: list[Entry], patterns: dict[str, re.Pattern[str]], snapshot: Path
+) -> tuple[list[str], dict[str, str]]:
+    """Check files exactly as git stores them and write them to ``snapshot`` for the scanners."""
+    problems = []
+    hidden = {}
+    for number, entry in enumerate(entries, 1):
+        name = entry.path
+        path_rules = _text_rules(name, patterns)
+        if path_rules:
+            name = hidden[entry.path] = f"<redacted path {number}>"
+            problems += [f"{name}:1: {rule}" for rule in path_rules]
+        # A submodule entry has no blob to read.
+        data = b"" if entry.mode == "160000" else read_blob(root, entry.blob)
+        problems += [f"{name}:1: {rule}" for rule in _file_rules(entry, data)]
+        text = data.decode("utf-8", errors="replace")
+        for row, line in enumerate(text.splitlines(), 1):
+            problems += [f"{name}:{row}: {rule}" for rule in _text_rules(line, patterns)]
+        target = snapshot / entry.path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    return problems, hidden
+
+
 def check_snapshot(
     root: Path, entries: list[Entry], patterns: dict[str, re.Pattern[str]]
 ) -> list[str]:
-    """Check one set of files exactly as git stores them, never the working tree."""
-    problems = []
-    hidden = {}
+    """Check one set of files, never the working tree."""
     with tempfile.TemporaryDirectory() as temporary:
         snapshot = Path(temporary).resolve()
-        for number, entry in enumerate(entries, 1):
-            name = entry.path
-            path_rules = _text_rules(name, patterns)
-            if path_rules:
-                name = hidden[entry.path] = f"<redacted path {number}>"
-                problems += [f"{name}:1: {rule}" for rule in path_rules]
-            # A submodule entry has no blob to read.
-            data = b"" if entry.mode == "160000" else read_blob(root, entry.blob)
-            problems += [f"{name}:1: {rule}" for rule in _file_rules(entry, data)]
-            text = data.decode("utf-8", errors="replace")
-            for row, line in enumerate(text.splitlines(), 1):
-                problems += [f"{name}:{row}: {rule}" for rule in _text_rules(line, patterns)]
-            target = snapshot / entry.path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+        problems, hidden = _check_files(root, entries, patterns, snapshot)
         for path, row, rule in scanners.gitleaks(snapshot) + scanners.ruff(snapshot):
             problems.append(f"{hidden.get(path, path)}:{row}: {rule}")
+    return problems
+
+
+def _message_rules(message: str, patterns: dict[str, re.Pattern[str]]) -> list[str]:
+    problems = message_form_problems(message)
+    for row, line in enumerate(message.splitlines(), 1):
+        problems += [f"commit message:{row}: {rule}" for rule in _text_rules(line, patterns)]
     return problems
 
 
@@ -76,9 +91,7 @@ def check_message(message: str, patterns: dict[str, re.Pattern[str]]) -> list[st
     """Check one commit message: form, trailers, forbidden strings, personal data, secrets."""
     # Git drops everything below the scissors line, which holds the diff in verbose mode.
     message = re.split(r"(?m)^# -+ >8 -+$", message)[0]
-    problems = message_form_problems(message)
-    for row, line in enumerate(message.splitlines(), 1):
-        problems += [f"commit message:{row}: {rule}" for rule in _text_rules(line, patterns)]
+    problems = _message_rules(message, patterns)
     with tempfile.TemporaryDirectory() as temporary:
         snapshot = Path(temporary).resolve()
         (snapshot / MESSAGE_FILE).write_text(message, encoding="utf-8", errors="replace")
@@ -98,20 +111,38 @@ def check_staged(root: Path) -> list[str]:
 
 
 def check_commits(root: Path, tips: list[str]) -> list[str]:
-    """Check tree, message and identity of every commit reachable from ``tips``."""
+    """Check files, message and identity of every commit reachable from ``tips``.
+
+    Each file version is checked once, so a problem is reported at the first commit that has it.
+    Ruff is not run on old commits: a newer ruff must not block history that cannot change.
+    """
     if not tips:
         return []
     patterns = load_patterns(root)
     problems = []
-    trees: dict[str, list[str]] = {}
-    for commit in git(root, "rev-list", "--reverse", *tips).split():
-        tree, author, author_email, committer, committer_email, message = git(
-            root, "show", "-s", "--format=%T%x00%an%x00%ae%x00%cn%x00%ce%x00%B", commit
-        ).split("\0", 5)
-        found = identity_problems("author", author, author_email)
-        found += identity_problems("committer", committer, committer_email)
-        found += check_message(message, patterns)
-        if tree not in trees:
-            trees[tree] = check_snapshot(root, commit_entries(root, commit), patterns)
-        problems += [f"{commit[:12]} {problem}" for problem in found + trees[tree]]
+    seen: set[Entry] = set()
+    hidden = {}
+    # One scanner run for the whole history: starting gitleaks costs far more than scanning.
+    with tempfile.TemporaryDirectory() as temporary:
+        history = Path(temporary).resolve()
+        for commit in git(root, "rev-list", "--reverse", *tips).split():
+            author, author_email, committer, committer_email, message = git(
+                root, "show", "-s", "--format=%an%x00%ae%x00%cn%x00%ce%x00%B", commit
+            ).split("\0", 4)
+            found = identity_problems("author", author, author_email)
+            found += identity_problems("committer", committer, committer_email)
+            found += _message_rules(message, patterns)
+            # A file is checked in the first commit that holds it with this content and path.
+            new = [entry for entry in commit_entries(root, commit) if entry not in seen]
+            seen.update(new)
+            snapshot = history / commit
+            (snapshot / "tree").mkdir(parents=True)
+            (snapshot / "message").write_text(message, encoding="utf-8", errors="replace")
+            file_problems, names = _check_files(root, new, patterns, snapshot / "tree")
+            hidden |= {f"{commit}/tree/{path}": name for path, name in names.items()}
+            problems += [f"{commit[:12]} {problem}" for problem in found + file_problems]
+        for path, row, rule in scanners.gitleaks(history):
+            commit, _, name = path.partition("/")
+            name = "commit message" if name == "message" else name.removeprefix("tree/")
+            problems.append(f"{commit[:12]} {hidden.get(path, name)}:{row}: {rule}")
     return problems

@@ -1,7 +1,7 @@
 import pytest
 from conftest import DENIED, stage
 
-from gates import checks, identity, personal
+from gates import checks, identity, personal, scanners
 from gates.forbidden import DenylistError, load_patterns
 
 # Values are assembled here so that this file passes the gates it tests.
@@ -13,6 +13,23 @@ REGON = "12345" + "6785"
 MAIL = "jan.testowy" + "@" + "firma.pl"
 
 
+REAL_GITLEAKS = scanners.gitleaks
+
+
+@pytest.fixture(autouse=True)
+def no_gitleaks(monkeypatch):
+    """Starting gitleaks takes half a second; only the secret test needs it."""
+    monkeypatch.setattr(scanners, "gitleaks", lambda snapshot: [])
+
+
+def test_secret_is_refused_in_a_file_and_in_a_message(repo, monkeypatch):
+    monkeypatch.setattr(scanners, "gitleaks", REAL_GITLEAKS)
+    stage(repo, "notes.md", f"fine\ntoken = '{SECRET}'\n")
+    problems = checks.check_staged(repo)
+    problems += checks.check_message(f"docs: x\n\n{SECRET}", load_patterns(repo))
+    assert problems == ["notes.md:2: secret:github-pat", "commit message:3: secret:github-pat"]
+
+
 def rules(problems):
     return {problem.rsplit(": ", 1)[1] for problem in problems}
 
@@ -20,7 +37,6 @@ def rules(problems):
 @pytest.mark.parametrize(
     ("value", "rule"),
     [
-        (f"token = '{SECRET}'", "secret:github-pat"),
         (f"see {HOME}", "home-path"),
         (f"host {DENIED}", "denylist"),
         ("10." + "1.2.3", "private-ip"),

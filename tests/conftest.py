@@ -44,17 +44,28 @@ def repo(tmp_path: Path) -> Path:
     return path
 
 
-@pytest.fixture
-def hooked(repo: Path, monkeypatch) -> Path:
-    """A repository holding the real gates and hooks."""
+@pytest.fixture(scope="session")
+def template(tmp_path_factory) -> Path:
+    """The real gates and hooks, committed once per test session."""
+    path = tmp_path_factory.mktemp("template") / "repo"
+    path.mkdir()
     for name in ("gates", ".githooks"):
-        shutil.copytree(ROOT / name, repo / name, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / name, path / name, ignore=shutil.ignore_patterns("__pycache__"))
     for name in (".gitignore", ".python-version", "pyproject.toml", "uv.lock", "README.md"):
-        shutil.copy(ROOT / name, repo / name)
-    (repo / ".tools").symlink_to(scanners.install_gitleaks().parent)
+        shutil.copy(ROOT / name, path / name)
+    (path / ".tools").symlink_to(scanners.install_gitleaks().parent)
+    run(path, "init", "-q", "-b", "main")
+    run(path, "config", "user.name", identity.NAME)
+    run(path, "config", "user.email", identity.EMAIL)
+    run(path, "add", "-A")
+    # The hooks are enabled afterwards: the tests below exercise them.
+    assert run(path, "commit", "-qm", "chore: add gates").returncode == 0
+    run(path, "config", "core.hooksPath", ".githooks")
+    return path
+
+
+@pytest.fixture
+def hooked(template: Path, tmp_path: Path, monkeypatch) -> Path:
+    """A private copy of the template repository."""
     monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", sys.prefix)
-    run(repo, "config", "core.hooksPath", ".githooks")
-    run(repo, "add", "-A")
-    result = run(repo, "commit", "-qm", "chore: add gates")
-    assert result.returncode == 0, result.stderr
-    return repo
+    return shutil.copytree(template, tmp_path / "hooked", symlinks=True)
