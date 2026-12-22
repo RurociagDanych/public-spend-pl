@@ -44,9 +44,11 @@ ALLOWED: Mapping[tuple[Source, str], frozenset[str]] = MappingProxyType(
         key: frozenset(fields)
         for key, fields in {
             (Source.KRS, "company"): (
-                *("krs", "registered_on", "removed_on", "pkd_main"),
-                *PARTY_FIELDS,
+                *("krs", "nip", "regon", "name", "legal_form", "registered_on"),
+                *("locality", "voivodeship", "pkd_main", "status", "last_entry_on"),
             ),
+            (Source.KRS, "lookup"): ("krs", "outcome"),
+            (Source.KRS, "batch"): ("retrieved_on", "requests", "seconds"),
             (Source.EU_FUNDS, "project"): (
                 *("contract_number", "programme", "fund", "value_pln", "eu_amount_pln"),
                 *("started_on", "ended_on"),

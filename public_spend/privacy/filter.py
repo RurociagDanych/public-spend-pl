@@ -67,13 +67,15 @@ def _read(
     return fields
 
 
-def _party(party: object, role: str, known_ids: Container[str]) -> dict[str, object]:
-    reason = drop_reason(party, known_ids, role == "buyer")
+def _party(
+    party: object, role: str, known_ids: Container[str], registered: bool = False
+) -> dict[str, object]:
+    reason = drop_reason(party, known_ids, role == "buyer", registered)
     if reason:
         raise _Dropped(reason)
     prefix = f"{role}_" if role else ""
     fields = {f"{prefix}{name}": rule(party.get(name)) for name, rule in _PARTY.items()}
-    if drop_reason(party, (), role == "buyer"):
+    if drop_reason(party, (), role == "buyer", registered):
         # Kept by a KRS number only: the text may name a person, KRS supplies the name.
         fields[f"{prefix}name"] = None
     return fields
@@ -81,15 +83,34 @@ def _party(party: object, role: str, known_ids: Container[str]) -> dict[str, obj
 
 @_guarded(Source.KRS)
 def krs_company(parsed: Mapping, known_ids: Container[str]) -> Record:
-    """A company from the KRS register."""
+    """A company from the KRS register, without a street address or a country."""
     rules = {
         "krs": values.krs,
         "registered_on": values.iso_date,
-        "removed_on": values.iso_date,
+        "last_entry_on": values.iso_date,
+        "legal_form": values.legal_form,
         "pkd_main": values.pkd,
+        "status": values.company_status,
     }
     fields = _read(parsed, rules, ("krs",))
-    return seal(Source.KRS, "company", fields | _party(parsed, "", known_ids))
+    registered = fields["legal_form"] in values.LEGAL_ENTITY_FORMS
+    fields |= _party(parsed, "", known_ids, registered)
+    del fields["country"]
+    return seal(Source.KRS, "company", fields)
+
+
+@_guarded(Source.KRS)
+def krs_lookup(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """A requested KRS number that gave no extract, with how the request ended."""
+    rules = {"krs": values.krs, "outcome": values.lookup_outcome}
+    return seal(Source.KRS, "lookup", _read(parsed, rules, ("krs", "outcome")))
+
+
+@_guarded(Source.KRS)
+def krs_batch(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """The cost of one run of KRS numbers: when, how many requests and how long."""
+    rules = {"retrieved_on": values.iso_date, "requests": values.count, "seconds": values.count}
+    return seal(Source.KRS, "batch", _read(parsed, rules, tuple(rules)))
 
 
 @_guarded(Source.EU_FUNDS)

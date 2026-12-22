@@ -1,0 +1,307 @@
+import gzip
+import json
+from datetime import date
+
+import pytest
+
+from public_spend import privacy
+from public_spend.fetch import Response, SourceStopped
+from public_spend.krs import __main__ as cli
+from public_spend.krs import collect
+from public_spend.krs.api import Register, Throttled
+from public_spend.krs.extract import parse_extract
+from public_spend.krs.report import sample_report
+from public_spend.landing import Partition, partition_path
+from public_spend.privacy import Source
+from public_spend.privacy.records import ALLOWED
+
+TODAY = date(2026, 12, 20)
+KRS = "0009000000"
+PERSON = "Osoba Testowa"
+PLANTED = (PERSON, "ul. Testowa", "example.com", "AE:PL-", "99-999", "000 111 222")
+
+
+def regon(stem="99000000"):
+    weights = (8, 9, 2, 3, 4, 5, 6, 7)
+    return stem + str(sum(int(d) * w for d, w in zip(stem, weights, strict=True)) % 11 % 10)
+
+
+def extract(krs=KRS, name="TESTOWA SPÓŁDZIELNIA PRACY", form="SPÓŁDZIELNIA", dzial6=None):
+    person = {"nazwisko": PERSON, "imiona": PERSON}
+    return json.dumps(
+        {
+            "odpis": {
+                "naglowekA": {
+                    "rejestr": "RejP",
+                    "numerKRS": krs,
+                    "dataRejestracjiWKRS": "09.05.2011",
+                    "dataOstatniegoWpisu": "23.07.2026",
+                },
+                "dane": {
+                    "dzial1": {
+                        "danePodmiotu": {
+                            "nazwa": name,
+                            "formaPrawna": form,
+                            "identyfikatory": {"nip": "0000000000", "regon": regon() + "00000"},
+                        },
+                        "siedzibaIAdres": {
+                            "siedziba": {
+                                "kraj": "POLSKA",
+                                "wojewodztwo": "MAZOWIECKIE",
+                                "miejscowosc": "TESTOWO",
+                            },
+                            "adres": {"ulica": "ul. Testowa", "kodPocztowy": "99-999"},
+                            "adresPocztyElektronicznej": "biuro" + "@" + "example.com",
+                            "adresDoDoreczenElektronicznychWpisanyDoBAE": "AE:PL-00000",
+                        },
+                        "wspolnicySpzoo": [person],
+                    },
+                    "dzial2": {"reprezentacja": {"sklad": [person]}, "prokurenci": [person]},
+                    "dzial3": {
+                        "przedmiotDzialalnosci": {
+                            "przedmiotPrzewazajacejDzialalnosci": [
+                                {"kodDzial": "96", "kodKlasa": "09", "kodPodklasa": "Z"}
+                            ]
+                        }
+                    },
+                    "dzial6": dzial6 or {},
+                },
+            }
+        }
+    ).encode()
+
+
+class Service:
+    """A clock and a transport; ``answer`` maps a URL to a response."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.now = 0.0
+        self.urls = []
+        self.starts = []
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def send(self, url, headers, timeout):
+        self.urls.append(url)
+        self.starts.append(self.now)
+        return self.answer(url)
+
+    def register(self):
+        return Register(transport=self.send, clock=lambda: self.now, sleep=self.sleep)
+
+
+def number_of(url):
+    return url.split("?")[0].rsplit("/", 1)[1]
+
+
+def found(url):
+    return Response(200, extract(number_of(url)))
+
+
+def rows(path):
+    with gzip.open(path, "rt", encoding="utf-8") as text:
+        return [json.loads(line) for line in text]
+
+
+def test_only_allowlisted_fields_leave_the_extract():
+    record = privacy.krs_company(parse_extract(extract(), KRS))
+    assert set(record.fields) == ALLOWED[Source.KRS, "company"]
+    assert {name: str(value) for name, value in record.fields.items()} == {
+        "krs": KRS,
+        "nip": "0000000000",
+        "regon": regon(),
+        "name": "TESTOWA SPÓŁDZIELNIA PRACY",
+        "legal_form": "SPÓŁDZIELNIA",
+        "registered_on": "2011-05-09",
+        "locality": "TESTOWO",
+        "voivodeship": "mazowieckie",
+        "pkd_main": "96.09.Z",
+        "status": "active",
+        "last_entry_on": "2026-07-23",
+    }
+
+
+@pytest.mark.parametrize(
+    ("form", "name"),
+    [("SPÓŁKA PARTNERSKA", "Testowa i Wspólnicy"), ("SPÓŁKA JAWNA", "Testowa s.c.")],
+)
+def test_register_form_does_not_override_other_drop_rules(form, name):
+    parsed = parse_extract(extract(name=name, form=form), KRS)
+    assert isinstance(privacy.krs_company(parsed), privacy.Drop)
+
+
+@pytest.mark.parametrize(
+    ("dzial6", "status"),
+    [
+        ({"postepowanieUpadlosciowe": [{}], "likwidacja": [{}]}, "bankrupt"),
+        ({"likwidacja": [{"likwidatorzy": []}]}, "liquidation"),
+        ({"postepowanieRestrukturyzacyjne": {"a": "b"}}, "restructuring"),
+        ({"zawieszenieWznowienie": [{"dataZawieszenia": "01.02.2025"}]}, "suspended"),
+        (
+            {"zawieszenieWznowienie": [{"dataZawieszenia": "1", "dataWznowienia": "2"}]},
+            "active",
+        ),
+    ],
+)
+def test_status_follows_dzial6(dzial6, status):
+    assert parse_extract(extract(dzial6=dzial6), KRS)["status"] == status
+
+
+def test_extract_of_another_number_is_refused():
+    with pytest.raises(ValueError):
+        parse_extract(extract(), "0009000001")
+
+
+@pytest.mark.parametrize(
+    ("answers", "outcome", "requests"),
+    [
+        ([Response(204)], "empty", 1),
+        ([Response(404)], "not_found", 1),
+        ([Response(400)], "error", 1),
+        ([Response(500), Response(500)], "error", 2),
+        ([Response(500), Response(200, b"x")], "found", 2),
+    ],
+)
+def test_each_answer_is_named_and_404_is_not_retried(answers, outcome, requests):
+    service = Service(lambda url: answers.pop(0))
+    register = service.register()
+    assert register.extract(KRS)[0] == outcome
+    assert register.requests == requests
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_throttle_or_block_ends_the_run_at_once(status):
+    service = Service(lambda url: Response(status))
+    with pytest.raises(Throttled):
+        service.register().extract(KRS)
+    assert len(service.urls) == 1
+
+
+def test_not_found_between_errors_keeps_the_source_running():
+    service = Service(lambda url: Response(500 if number_of(url) == KRS else 404))
+    register = service.register()
+    for _ in range(4):
+        register.extract(KRS)
+        register.extract("0009000001")
+    assert register.requests == 12
+
+
+@pytest.mark.parametrize("answer", [Response(500), Response(400), Response(200, b"<html>")])
+def test_errors_in_a_row_stop_the_run(answer):
+    collector = collect.Collector(Service(lambda url: answer).register(), TODAY)
+    with pytest.raises(SourceStopped):
+        list(collector.collect([f"000900000{n}" for n in range(9)]))
+
+
+@pytest.fixture
+def small_sample(monkeypatch):
+    monkeypatch.setattr(collect, "SAMPLE_SIZE", 6)
+    monkeypatch.setattr(collect, "BATCH", 3)
+
+
+def test_sample_is_fixed():
+    batches = collect.sample_batches(TODAY)
+    assert batches == collect.sample_batches(TODAY)
+    numbers = [int(number) for _, batch in batches for number in batch]
+    assert len(set(numbers)) == 10_000
+    assert numbers == sorted(numbers)
+    assert 1 <= numbers[0] and numbers[-1] <= 1_300_000
+
+
+def test_sample_resumes_after_a_stop_and_reports(small_sample, tmp_path):
+    numbers = [number for _, batch in collect.sample_batches(TODAY) for number in batch]
+    special = {
+        numbers[1]: Response(204),
+        numbers[2]: Response(404),
+        numbers[4]: Response(400),
+        numbers[5]: Response(200, extract(numbers[5], name=PERSON, form="INNA")),
+    }
+    blocked = {numbers[4]: Response(429)}
+    service = Service(lambda url: (special | blocked).get(number_of(url)) or found(url))
+    with pytest.raises(Throttled):
+        collect.run_sample(tmp_path, service.register(), TODAY, lambda line: None)
+    assert "1 of 2 partitions, 3 numbers" in sample_report(tmp_path)[0]
+
+    blocked.clear()
+    service.urls.clear()
+    collect.run_sample(tmp_path, service.register(), TODAY, lambda line: None)
+    assert [number_of(url) for url in service.urls] == numbers[3:]
+    assert min(b - a for a, b in zip(service.starts[-3:], service.starts[-2:], strict=False)) >= 1
+    text, clean = sample_report(tmp_path)
+    assert clean
+    for line in (
+        "2 of 2 partitions, 6 numbers",
+        "200 (extract): 3 (50.0%)",
+        "204 (empty): 1 (16.7%)",
+        "404 (not found): 1 (16.7%)",
+        "error rate: 1 (16.7%)",
+        "requests: 6, retries: 0",
+        "stored companies: 2 (33.3%)",
+        "NIP coverage: 2 (100.0%)",
+        "REGON coverage: 2 (100.0%)",
+        "SPÓŁDZIELNIA: 2",
+        "no_legal_form: 1",
+        "0 outside the field allowlist, 0 with contact or personal data",
+    ):
+        assert line in text
+    stored = b"".join(
+        gzip.decompress(path.read_bytes()) for path in tmp_path.rglob("*.gz")
+    ).decode()
+    for value in PLANTED:
+        assert value not in stored
+
+
+def test_report_flags_a_field_outside_the_allowlist(small_sample, tmp_path):
+    partition = collect.sample_batches(TODAY)[0][0]
+    path = partition_path(tmp_path, Source.KRS, partition)
+    path.parent.mkdir(parents=True)
+    with gzip.open(path, "wt", encoding="utf-8") as text:
+        print(json.dumps({"kind": "company", "fields": {"street": "x"}}), file=text)
+    assert not sample_report(tmp_path)[1]
+
+
+def test_refresh_refetches_listed_numbers_of_finished_days(tmp_path):
+    def answer(url):
+        if url.endswith("2026-12-17"):
+            return Response(200, b'["9000000", "9000000", "9000001"]')
+        if "Biuletyn" in url:
+            return Response(404)
+        return found(url)
+
+    service = Service(answer)
+    lines = []
+    for _ in range(2):
+        collect.refresh(
+            tmp_path, service.register(), date(2026, 12, 16), TODAY, TODAY, lines.append
+        )
+    written = sorted(path.name for path in (tmp_path / "landing" / "krs").glob("*.gz"))
+    assert written == ["2026-12-16.jsonl.gz", "2026-12-17.jsonl.gz"]
+    day = partition_path(tmp_path, Source.KRS, Partition.of_day(date(2026, 12, 17)))
+    assert [row["fields"].get("krs") for row in rows(day)] == ["0009000000", "0009000001", None]
+    assert "krs 2026-12-19: no bulletin yet" in lines
+    assert not any("2026-12-20" in url for url in service.urls)
+    assert sum("OdpisAktualny" in url for url in service.urls) == 2
+
+
+@pytest.mark.parametrize("body", [b"{}", b'["x"]', b'["12345678901"]'])
+def test_bulletin_of_another_shape_is_refused(body):
+    with pytest.raises(ValueError):
+        collect.bulletin_numbers(body)
+
+
+def test_commands_need_a_data_directory_and_hide_messages(monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv(cli.DATA_DIR_ENV, raising=False)
+    assert cli.main(["report"]) == 2
+    monkeypatch.setenv(cli.DATA_DIR_ENV, str(tmp_path))
+    assert cli.main(["report"]) == 0
+
+    def fail(*args):
+        raise KeyError(PERSON)
+
+    monkeypatch.setattr(cli, "run_sample", fail)
+    assert cli.main(["sample"]) == 1
+    output = "".join(capsys.readouterr())
+    assert "KeyError" in output
+    assert PERSON not in output

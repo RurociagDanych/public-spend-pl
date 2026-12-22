@@ -98,6 +98,40 @@ def voivodeship(value: object) -> str | None:
     return _VOIVODESHIPS.get(fold(text).removeprefix("wojewodztwo ")) if text else None
 
 
+# Register spellings that prove a legal entity. A professional partnership is left out on purpose.
+LEGAL_ENTITY_FORMS = frozenset(
+    {
+        "SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ",
+        "SPÓŁKA AKCYJNA",
+        "PROSTA SPÓŁKA AKCYJNA",
+        "SPÓŁKA JAWNA",
+        "SPÓŁKA KOMANDYTOWA",
+        "SPÓŁKA KOMANDYTOWO-AKCYJNA",
+        "SPÓŁKA EUROPEJSKA",
+        "SPÓŁDZIELNIA",
+        "SPÓŁDZIELNIA EUROPEJSKA",
+        "PRZEDSIĘBIORSTWO PAŃSTWOWE",
+        "INSTYTUT BADAWCZY",
+        "TOWARZYSTWO UBEZPIECZEŃ WZAJEMNYCH",
+        "FUNDACJA",
+        "STOWARZYSZENIE",
+    }
+)
+
+
+def legal_form(value: object) -> str | None:
+    """A register legal form: capital words only."""
+    text = clean(value)
+    if not text or len(text) > 120 or text != text.upper():
+        return None
+    return text if re.fullmatch(r"[^\W\d_]+(?:(?:[ -]| - )[^\W\d_]+)*", text) else None
+
+
+def count(value: object) -> int | None:
+    """A small non-negative whole number."""
+    return value if type(value) is int and 0 <= value < 10**9 else None
+
+
 def cancellation_basis(value: object) -> str | None:
     """The article and point cited in a cancellation reason; the free text is discarded."""
     text = value[:5000] if isinstance(value, str) else ""
@@ -117,6 +151,8 @@ ted_publication_number = _matching(r"\d{1,8}-\d{4}")
 contract_notice_type = _matching(r"ContractNotice")
 procedure_type = _matching(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 outcome = _matching(r"awarded|cancelled|unresolved")
+lookup_outcome = _matching(r"empty|not_found|error")
+company_status = _matching(r"active|suspended|restructuring|liquidation|bankrupt")
 contract_number = _matching(r"(?=[^ ]*\d)[A-Z0-9][A-Za-z0-9./_-]{5,59}")
 fund = _matching(r"EFRR|EFS|EFS\+|FS|FST|EFMR|EFMRA")
 

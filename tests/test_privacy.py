@@ -297,7 +297,6 @@ def test_result_notice_is_not_stored_as_a_notice():
         ("locality", "Testów, Testowa"),
         ("locality", "Aleja Testowa"),
         ("voivodeship", "Osoba Testowa"),
-        ("country", PERSON),
         ("nip", PERSON),
         ("locality", "Testów " * 9),
         ("locality", None),
@@ -306,6 +305,11 @@ def test_result_notice_is_not_stored_as_a_notice():
 def test_field_of_the_wrong_shape_is_blanked(field, value):
     record = privacy.krs_company(INPUTS[privacy.krs_company] | {field: value})
     assert record.fields[field] is None
+
+
+def test_country_of_the_wrong_shape_is_blanked():
+    record = privacy.bzp_award(lot(party()) | {"winner": party() | {"country": PERSON}})
+    assert record.fields["winner_country"] is None
 
 
 @pytest.mark.parametrize(

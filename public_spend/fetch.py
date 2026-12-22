@@ -99,12 +99,20 @@ class Client:
         self._stopped: SourceStopped | None = None
 
     def get(self, url: str, params: Mapping[str, object] | None = None) -> bytes:
-        """Return the body of a successful GET.
+        """Return the body of a successful GET; raises as ``fetch`` does."""
+        return self.fetch(url, params).body
 
-        Raises ``FetchError`` for a status that a retry cannot fix and ``SourceStopped`` after
-        ``max_failures`` failed attempts in a row, or when the source asks for a longer pause
-        than ``backoff_cap``.
+    def fetch(
+        self, url: str, params: Mapping[str, object] | None = None, *, attempts: int | None = None
+    ) -> Response:
+        """Return the answer of a successful GET.
+
+        Raises ``FetchError`` for a status that a retry cannot fix, or after ``attempts`` failed
+        attempts of this request, and ``SourceStopped`` after ``max_failures`` failed attempts in
+        a row, or when the source asks for a longer pause than ``backoff_cap``. A 404 is an
+        answer of a working source, so it ends such a row like a success does.
         """
+        failed = 0
         if params:
             url = f"{url}?{urllib.parse.urlencode(params)}"
         while True:
@@ -114,10 +122,15 @@ class Client:
             status = response.status if response else None
             if response and 200 <= response.status < 300:
                 self._failures = 0
-                return response.body
+                return response
             if status is not None and status != 429 and status < 500:
+                if status == 404:
+                    self._failures = 0
                 raise FetchError(self.source, status)
             self._back_off(status, response.retry_after if response else None)
+            failed += 1
+            if failed == attempts and not self._stopped:
+                raise FetchError(self.source, status)
 
     def _send(self, url: str) -> Response | None:
         wait = self._next_start - self._clock()

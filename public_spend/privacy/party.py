@@ -176,11 +176,14 @@ def is_abroad(country: object) -> bool:
     return bool(text) and text.upper() not in ("PL", "POL", "POLSKA", "POLAND")
 
 
-def drop_reason(party: object, known_ids: Container[str], buyer: bool = False) -> Reason | None:
+def drop_reason(
+    party: object, known_ids: Container[str], buyer: bool = False, registered: bool = False
+) -> Reason | None:
     """Return why ``party`` must be dropped, or None when it is a legal entity.
 
     ``known_ids`` holds the NIP and REGON numbers of companies already stored from KRS. A known
-    number replaces only the legal form in the name, never an always-drop rule.
+    number replaces only the legal form in the name, never an always-drop rule. ``registered``
+    does the same for a KRS record whose register legal form proves a legal entity.
     """
     if not isinstance(party, Mapping):
         return Reason.MALFORMED
@@ -208,7 +211,7 @@ def drop_reason(party: object, known_ids: Container[str], buyer: bool = False) -
     if _ANY_POLISH.search(fold(head)):
         return Reason.MIXED
     ids = (normalise_nip(party.get("nip")), normalise_regon(party.get("regon")))
-    if any(number and number in known_ids for number in ids):
+    if registered or any(number and number in known_ids for number in ids):
         return None
     if has_form and re.search(r"\w", head):
         return None

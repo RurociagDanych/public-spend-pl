@@ -2,7 +2,7 @@
 
 A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
 Work in progress: the repository holds its cleanliness gates, the privacy filter and the base of
-the fetch step. No source has a collector yet.
+the fetch step. The KRS has a collector; the other sources have none yet.
 
 ## Setup
 
@@ -32,6 +32,20 @@ PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend <krs|eu_fun
 
 Filtered rows land in compressed files, one per source and day or number range. A rerun skips
 finished partitions; `--replace` fetches them again. Response bodies are never written to disk.
+
+## KRS
+
+```sh
+export PUBLIC_SPEND_DATA_DIR=<data-directory>
+uv run python -m public_spend.krs sample
+uv run python -m public_spend.krs report
+uv run python -m public_spend.krs refresh --from <YYYY-MM-DD> [--to <YYYY-MM-DD>]
+```
+
+`sample` fetches 10,000 fixed random numbers of the register of entrepreneurs at one request per
+second, about three hours; a rerun resumes it. It stops at the first HTTP 403 or 429. `report`
+reads the sample files, and exits 1 when their field or personal-data scan fails. `refresh`
+refetches the numbers listed in the daily bulletins.
 
 ## Docs
 

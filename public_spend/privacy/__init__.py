@@ -5,7 +5,9 @@ from public_spend.privacy.filter import (
     bzp_lot_outcome,
     bzp_notice,
     eu_funds_project,
+    krs_batch,
     krs_company,
+    krs_lookup,
     ted_award,
 )
 from public_spend.privacy.records import Drop, DropCounter, Reason, Record, Source
@@ -20,6 +22,8 @@ __all__ = [
     "bzp_lot_outcome",
     "bzp_notice",
     "eu_funds_project",
+    "krs_batch",
     "krs_company",
+    "krs_lookup",
     "ted_award",
 ]
