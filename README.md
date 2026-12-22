@@ -22,3 +22,11 @@ uv run python -m gates check
 ```
 
 Runs ruff, the tests, and the gates over every commit. CI runs the same command.
+
+## Docs
+
+- [Data sources](docs/DATA_SOURCES.md): publishers, terms, limits and attribution.
+
+## License
+
+[MIT](LICENSE) for the code. The data keeps the terms of its sources.

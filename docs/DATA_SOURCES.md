@@ -1,0 +1,123 @@
+# Data sources
+
+> Purpose: record the publisher, terms and limits of every source before anything is collected.
+> Audience: contributors, reviewers and users of the published data.
+> Last reviewed: 2026-12-22
+
+- [Status of the outputs](#status-of-the-outputs)
+- [Attribution](#attribution)
+- [KRS API](#krs-api)
+- [EU Funds project list 2014-2020](#eu-funds-project-list-2014-2020)
+- [EU Funds project list 2021-2027](#eu-funds-project-list-2021-2027)
+- [BZP](#bzp)
+- [TED](#ted)
+
+The code is under the [MIT licence](../LICENSE). That licence does not cover the data: each source
+below keeps its own terms. Quotes keep the language of the page they come from.
+
+## Status of the outputs
+
+The outputs of this project are processed data. They are filtered, reduced to selected fields and
+combined, and may be late or incomplete. They are not an official register and have no legal effect.
+Check the official source before relying on a record.
+
+## Attribution
+
+The portal footer reuses this text:
+
+```text
+Sources: National Court Register (KRS) API, Ministry of Justice; lists of EU Funds projects,
+Ministry of Funds and Regional Policy; Biuletyn Zamowien Publicznych, Public Procurement Office;
+TED, (c) European Union. The data has been processed by Public Spend PL and is not an official
+register. None of these publishers endorses this project.
+```
+
+The time each source was retrieved is shown with the data.
+
+## KRS API
+
+- Publisher: Ministry of Justice.
+- Primary link: [KRS open API](https://prs.ms.gov.pl/krs/openApi).
+- Terms: [dataset on the data portal](https://dane.gov.pl/pl/dataset/27606,api-krajowego-rejestru-sadowego-api-krs),
+  licence `CC0 1.0` in its [metadata](https://api.dane.gov.pl/1.4/datasets/27606).
+- Legal basis named on the API page: art. 4b ust. 2 of the KRS act, with art. 24 ust. 1 of the
+  open data act of 2021.
+- Required wording: none found.
+- Limits: the dataset description says "API nie wymaga tokenu i nie posiada limitów pobrań".
+  Whether the service throttles in practice is unknown.
+- Personal data: register extracts also describe persons. CC0 does not remove data protection
+  duties.
+- Date checked: 2026-12-22.
+
+## EU Funds project list 2014-2020
+
+- Publisher: Ministry of Funds and Regional Policy.
+- Primary link: [list page](https://www.funduszeunijne.gov.pl/strony/o-funduszach/projekty/lista-projektow/lista-projektow-realizowanych-z-funduszy-europejskich-w-polsce-w-latach-2014-2020/).
+- Terms: [dataset on the data portal](https://dane.gov.pl/pl/dataset/1176,lista-beneficjentow-projektow-funduszy-europejskich-2014-2020),
+  licence `CC0 1.0` (described as "Other (Public Domain)") in its
+  [metadata](https://api.dane.gov.pl/1.4/datasets/1176).
+- Required wording: none found.
+- Limits: XLSX files, update frequency "Kwartalnie" (quarterly). No download limit found.
+- Personal data: the list names beneficiaries, who can be natural persons.
+- Date checked: 2026-12-22.
+
+## EU Funds project list 2021-2027
+
+- Publisher: Ministry of Funds and Regional Policy.
+- Primary link: [list page](https://funduszeeuropejskie.gov.pl/raporty-i-analizy/lista-projektow-realizowanych-z-funduszy-europejskich-w-polsce-w-latach-2021-2027/).
+- Terms: [dataset on the data portal](https://dane.gov.pl/pl/dataset/13939,lista-beneficjentow-projektow-funduszy-europejskich-2021-2027),
+  licence `CC0 1.0` in its [metadata](https://api.dane.gov.pl/1.4/datasets/13939).
+- Required wording: none found.
+- Limits: XLSX files, update frequency "Kwartalnie" (quarterly). No download limit found.
+- Personal data: the list names beneficiaries, who can be natural persons.
+- Date checked: 2026-12-22.
+
+## BZP
+
+Biuletyn Zamowien Publicznych, read through the e-Zamowienia API.
+
+- Publisher: Public Procurement Office (Urzad Zamowien Publicznych, UZP).
+- Primary link: [integration page](https://ezamowienia.gov.pl/pl/integracja/).
+- Documents: [API manual](https://media.ezamowienia.gov.pl/pod/2022/08/Zala%CC%A8cznik-3-Instrukcja-integracji-z-API-BZP.zip),
+  [API rules](https://media.ezamowienia.gov.pl/pod/2023/01/Regulamin-korzystania-z-API.pdf),
+  [platform terms](https://ezamowienia.gov.pl/pl/regulamin/),
+  [announced changes](https://ezamowienia.gov.pl/pl/planowane-zmiany-w-api-bzp/).
+- Terms, access: the integration page calls the service "bezpłatna, publicznie dostępna i nie
+  wymaga uzyskania dodatkowych licencji". Section 11 of the platform terms says the use of the
+  service is free of charge.
+- Terms, reuse: **unclear**. Section 11, the API manual and the API rules state no conditions for
+  reuse and do not say that there are none. The data portal has a
+  [UZP dataset](https://api.dane.gov.pl/1.4/datasets/916) for the bulletin marked `CC0 1.0`, but it
+  is a link entry and does not name the API.
+- Legal context:
+  [open data act, consolidated text of 2023](https://api.sejm.gov.pl/eli/acts/DU/2023/1524/text.html).
+  Art. 5 gives a right to reuse information shared in a public body's system. Art. 11 ust. 4
+  requires a body that shares it outside the data portal and the public information bulletin to
+  state the conditions or their absence. Art. 39 ust. 1 pkt 2 provides for a reuse request when
+  neither was stated. Whether a request is needed here is an open question for the publisher.
+- Required wording: none found.
+- Limits: a guaranteed 30 requests per minute per IP address, above it HTTP 403. The publisher asks
+  clients to send a `User-Agent`. From 2027-01-11 a page holds at most 100 notices and wrong
+  parameters are rejected. Result notices are public for 4 years (platform terms, section 6).
+- Conflict: the API rules say the services named in them cannot be used anonymously, while the
+  integration page says access to the BZP API is anonymous.
+- Personal data: the platform terms say that contact data in notices can include personal data.
+- Date checked: 2026-12-22.
+
+## TED
+
+Tenders Electronic Daily, the supplement to the Official Journal of the European Union.
+
+- Publisher: Publications Office of the European Union.
+- Primary link: [legal notice](https://ted.europa.eu/en/legal-notice).
+- API: [search API documentation](https://docs.ted.europa.eu/api/latest/search.html).
+- Terms for notices: "Unless otherwise noted, the procurement notices published in the Supplement to
+  the Official Journal of the European Union can be freely reused, for commercial or non-commercial
+  purposes."
+- Excluded: logos, including the TED logo, need prior consent. Names, trademarks and other
+  industrial property are not licensed. Third-party works and content depicting identifiable
+  private individuals can need further permission.
+- Required wording: none stated for notices. The editorial content of the sites is CC BY 4.0 and is
+  not used here.
+- Limits: request limits of the search API are unknown (none found on the two pages above).
+- Date checked: 2026-12-22.
