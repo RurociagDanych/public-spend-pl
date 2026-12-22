@@ -2,7 +2,7 @@
 
 A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
 Work in progress: the repository holds its cleanliness gates, the privacy filter and the base of
-the fetch step. The KRS has a collector; the other sources have none yet.
+the fetch step. The KRS and TED have collectors; the other sources have none yet.
 
 ## Setup
 
@@ -32,6 +32,17 @@ PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend <krs|eu_fun
 
 Filtered rows land in compressed files, one per source and day or number range. A rerun skips
 finished partitions; `--replace` fetches them again. Response bodies are never written to disk.
+
+## TED
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend ted
+```
+
+Lands the award notices of Polish buyers of the last 365 finished days, one file per publication
+day, with one row per winner and lot. A rerun resumes and adds the days that are new. A row of a
+joint tender carries the value only once: join its parties by `publication_number` and
+`tender_id`. A row whose `changes_notice` is set corrects an earlier notice, which stays stored.
 
 ## KRS
 

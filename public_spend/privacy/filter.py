@@ -186,9 +186,24 @@ def bzp_lot_outcome(parsed: Mapping, known_ids: Container[str]) -> Record:
 
 @_guarded(Source.TED)
 def ted_award(parsed: Mapping, known_ids: Container[str]) -> Record:
-    """One winner of a TED award notice; dropped as a whole when the buyer or the winner is."""
-    rules = {"publication_number": values.ted_publication_number, **_AWARD}
+    """One winner of a TED award notice; dropped as a whole when the buyer or the winner is.
+
+    A party that the source flags as ``natural_person`` is dropped whatever its name says.
+    """
+    rules = {
+        "publication_number": values.ted_publication_number,
+        "notice_id": values.ted_notice_id,
+        "changes_notice": values.ted_notice_reference,
+        "tender_id": values.ted_tender_id,
+        "tenderers": values.count,
+        "awarded_on": values.iso_date,
+        "concluded_on": values.iso_date,
+        **_AWARD,
+    }
     fields = _read(parsed, rules, ("publication_number", "published_on"))
     for role in ("buyer", "winner"):
+        party = parsed.get(role)
+        if isinstance(party, Mapping) and party.get("natural_person"):
+            raise _Dropped(Reason.SOLE_TRADER)
         fields |= _party(parsed.get(role), role, known_ids)
     return seal(Source.TED, "award", fields)

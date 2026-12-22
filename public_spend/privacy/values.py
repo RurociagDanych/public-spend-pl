@@ -148,6 +148,23 @@ krs = _matching(r"\d{10}")
 pkd = _matching(r"\d{2}\.\d{2}\.[A-Z]")
 bzp_notice_number = _matching(r"\d{4}/BZP \d{8}(?:/\d{2})?")
 ted_publication_number = _matching(r"\d{1,8}-\d{4}")
+_UUID_VERSION = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-\d{2}"
+
+
+def _notice_reference(pattern: str) -> Validator:
+    """No PESEL search: the digit groups of a random UUID pass its checksum by chance."""
+    compiled = re.compile(pattern, re.ASCII)
+
+    def check(value: object) -> str | None:
+        text = clean(value)
+        return text if text and compiled.fullmatch(text) else None
+
+    return check
+
+
+ted_notice_id = _notice_reference(_UUID_VERSION)
+ted_notice_reference = _notice_reference(rf"\d{{1,8}}-\d{{4}}|{_UUID_VERSION}")
+ted_tender_id = _matching(r"TEN-\d{4}")
 contract_notice_type = _matching(r"ContractNotice")
 procedure_type = _matching(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 outcome = _matching(r"awarded|cancelled|unresolved")

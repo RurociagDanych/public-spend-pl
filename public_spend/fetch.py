@@ -1,8 +1,9 @@
-"""Paced HTTP GET for one source. Response bodies stay in memory."""
+"""Paced HTTP requests to one source. Response bodies stay in memory."""
 
 from __future__ import annotations
 
 import http.client
+import json
 import time
 import urllib.error
 import urllib.parse
@@ -38,7 +39,8 @@ POLICIES: Mapping[Source, Policy] = MappingProxyType(
         Source.EU_FUNDS: Policy(interval=1.0, timeout=300.0),
         # The publisher guarantees 30 requests a minute; this stays at 24.
         Source.BZP: Policy(interval=2.5, timeout=120.0),
-        Source.TED: Policy(interval=1.0),
+        # Far inside the fair usage policy of 600 downloads in 6 minutes.
+        Source.TED: Policy(interval=1.0, timeout=300.0),
     }
 )
 
@@ -52,7 +54,8 @@ class Response:
     retry_after: str | None = None
 
 
-Transport = Callable[[str, Mapping[str, str], float], Response]
+Transport = Callable[..., Response]
+"""Called as ``(url, headers, timeout)``, with the request bytes of a POST as a fourth argument."""
 
 
 class FetchError(Exception):
@@ -77,9 +80,12 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirects)
 
 
-def urllib_transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
-    """Send one GET with the standard library, which keeps no cache and writes no files."""
-    request = urllib.request.Request(url, headers=dict(headers))
+def urllib_transport(
+    url: str, headers: Mapping[str, str], timeout: float, data: bytes | None = None
+) -> Response:
+    """Send one request with the standard library, which keeps no cache and writes no files."""
+    sent = dict(headers) | ({"Content-Type": "application/json"} if data is not None else {})
+    request = urllib.request.Request(url, data=data, headers=sent)
     try:
         with _OPENER.open(request, timeout=timeout) as answer:
             return Response(answer.status, answer.read())
@@ -112,8 +118,17 @@ class Client:
         """Return the body of a successful GET; raises as ``fetch`` does."""
         return self.fetch(url, params).body
 
+    def post(self, url: str, document: object) -> bytes:
+        """``get`` for a JSON POST that only reads, so that a retry is safe."""
+        return self.fetch(url, data=json.dumps(document).encode()).body
+
     def fetch(
-        self, url: str, params: Mapping[str, object] | None = None, *, attempts: int | None = None
+        self,
+        url: str,
+        params: Mapping[str, object] | None = None,
+        *,
+        attempts: int | None = None,
+        data: bytes | None = None,
     ) -> Response:
         """Return the answer of a successful GET.
 
@@ -129,7 +144,7 @@ class Client:
         while True:
             if self._stopped:
                 raise self._stopped
-            response = self._send(url)
+            response = self._send(url, data)
             status = response.status if response else None
             if response and 200 <= response.status < 300:
                 self._failures = 0
@@ -147,13 +162,15 @@ class Client:
             if failed == attempts and not self._stopped:
                 raise FetchError(self.source, status)
 
-    def _send(self, url: str) -> Response | None:
+    def _send(self, url: str, data: bytes | None) -> Response | None:
         wait = self._next_start - self._clock()
         if wait > 0:
             self._sleep(wait)
         self._next_start = self._clock() + self._policy.interval
         try:
-            return self._transport(url, {"User-Agent": USER_AGENT}, self._policy.timeout)
+            headers = {"User-Agent": USER_AGENT}
+            body = () if data is None else (data,)
+            return self._transport(url, headers, self._policy.timeout, *body)
         except (OSError, http.client.HTTPException):
             # The exception is discarded: an incomplete read holds part of the body.
             return None

@@ -119,5 +119,9 @@ Tenders Electronic Daily, the supplement to the Official Journal of the European
   private individuals can need further permission.
 - Required wording: none stated for notices. The editorial content of the sites is CC BY 4.0 and is
   not used here.
-- Limits: request limits of the search API are unknown (none found on the two pages above).
+- Downloads used: the Search API lists the result notices of a day, and the
+  [daily XML package](https://ted.europa.eu/en/simap/developers-corner-for-reusers) of the OJ S
+  issue holds their eForms XML.
+- Limits: the fair usage policy on that page allows 600 notice views or downloads from one IP in
+  less than 6 minutes and 700 HTTP requests a minute. This project sends at most one a second.
 - Date checked: 2026-12-22.

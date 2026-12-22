@@ -7,11 +7,13 @@ import os
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from public_spend.fetch import Client, FetchError
 from public_spend.landing import AlreadyRunning, Partition, land
 from public_spend.privacy import Drop, Record, Source
+from public_spend.ted import collect as ted
 
 DATA_DIR_ENV = "PUBLIC_SPEND_DATA_DIR"
 
@@ -24,7 +26,7 @@ class Job:
     collect: Callable[[Client, Partition], Iterable[Record | Drop]]
 
 
-JOBS: dict[Source, Job] = {}
+JOBS: dict[Source, Job] = {Source.TED: Job(ted.history_days, ted.collect)}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
             job.partitions(),
             lambda partition: job.collect(client, partition),
             replace=args.replace,
-            report=print,
+            report=partial(print, flush=True),
         )
     except (AlreadyRunning, FetchError) as error:
         print(error, file=sys.stderr)

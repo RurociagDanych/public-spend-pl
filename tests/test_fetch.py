@@ -74,6 +74,18 @@ def test_request_has_project_agent_timeout_and_params():
     assert timeout == POLICIES[Source.BZP].timeout
 
 
+def test_post_sends_json_and_is_retried():
+    sent = []
+
+    def send(url, headers, timeout, data=None):
+        sent.append(data)
+        return Response(500) if len(sent) == 1 else Response(200, b"found")
+
+    client = Client(Source.TED, transport=send, sleep=lambda seconds: None)
+    assert client.post(URL, {"page": 1}) == b"found"
+    assert sent == [b'{"page": 1}'] * 2
+
+
 def test_retries_with_growing_backoff():
     fake = Fake(Response(429), Response(503), TimeoutError(), Response(200, b"done"))
     assert fake.client().get(URL) == b"done"
