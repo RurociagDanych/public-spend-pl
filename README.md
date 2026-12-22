@@ -1,7 +1,7 @@
 # Public Spend PL
 
 A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
-Work in progress: the repository currently holds only its cleanliness gates.
+Work in progress: the repository holds its cleanliness gates and the privacy filter.
 
 ## Setup
 

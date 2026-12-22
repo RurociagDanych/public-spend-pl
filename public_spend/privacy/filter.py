@@ -1,0 +1,162 @@
+"""Turn one parsed record into an allowlisted record or a drop.
+
+Parsers pass plain mappings that use the output field names, with each party as a nested mapping
+under its role (``buyer``, ``winner``, ``beneficiary``). Only listed fields are read, so anything
+else never leaves this module. No function raises or logs, so no value can end up in a message.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Container, Mapping
+from functools import wraps
+
+from public_spend.privacy import values
+from public_spend.privacy.identifiers import normalise_nip, normalise_regon
+from public_spend.privacy.party import drop_reason
+from public_spend.privacy.records import Drop, Reason, Record, Source, seal
+from public_spend.privacy.text import clean
+
+_PARTY: dict[str, values.Validator] = {
+    "name": clean,
+    "nip": normalise_nip,
+    "regon": normalise_regon,
+    "country": values.country,
+    "locality": values.locality,
+    "voivodeship": values.voivodeship,
+}
+_AWARD: dict[str, values.Validator] = {
+    "lot_number": values.lot_number,
+    "cpv": values.cpv,
+    "value": values.amount,
+    "currency": values.currency,
+    "published_on": values.iso_date,
+}
+
+
+class _Dropped(Exception):
+    def __init__(self, reason: Reason):
+        super().__init__(reason.value)
+        self.reason = reason
+
+
+def _guarded(source: Source) -> Callable[..., Callable[..., Record | Drop]]:
+    """Turn every failure into a drop: a traceback could quote a value."""
+
+    def decorate(build: Callable[..., Record]) -> Callable[..., Record | Drop]:
+        @wraps(build)
+        def guarded(parsed: object, known_ids: Container[str] = frozenset()) -> Record | Drop:
+            try:
+                return build(parsed, known_ids)
+            except _Dropped as dropped:
+                return Drop(source, dropped.reason)
+            except Exception:
+                return Drop(source, Reason.MALFORMED)
+
+        return guarded
+
+    return decorate
+
+
+def _read(
+    parsed: Mapping, rules: Mapping[str, values.Validator], required: tuple[str, ...]
+) -> dict[str, object]:
+    """Read the listed fields; every key is present, so records of one kind share their keys."""
+    fields = {name: rule(parsed.get(name)) for name, rule in rules.items()}
+    if any(fields[name] is None for name in required):
+        raise _Dropped(Reason.MALFORMED)
+    return fields
+
+
+def _party(party: object, role: str, known_ids: Container[str]) -> dict[str, object]:
+    reason = drop_reason(party, known_ids)
+    if reason:
+        raise _Dropped(reason)
+    prefix = f"{role}_" if role else ""
+    return {f"{prefix}{name}": rule(party.get(name)) for name, rule in _PARTY.items()}
+
+
+@_guarded(Source.KRS)
+def krs_company(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """A company from the KRS register."""
+    rules = {
+        "krs": values.krs,
+        "registered_on": values.iso_date,
+        "removed_on": values.iso_date,
+        "pkd_main": values.pkd,
+    }
+    fields = _read(parsed, rules, ("krs",))
+    return seal(Source.KRS, "company", fields | _party(parsed, "", known_ids))
+
+
+@_guarded(Source.EU_FUNDS)
+def eu_funds_project(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """An EU Funds project with its beneficiary."""
+    rules = {
+        "contract_number": values.contract_number,
+        "programme": values.programme,
+        "fund": values.fund,
+        "value_pln": values.amount,
+        "eu_amount_pln": values.amount,
+        "started_on": values.iso_date,
+        "ended_on": values.iso_date,
+    }
+    fields = _read(parsed, rules, ("contract_number",))
+    fields |= _party(parsed.get("beneficiary"), "beneficiary", known_ids)
+    return seal(Source.EU_FUNDS, "project", fields)
+
+
+@_guarded(Source.BZP)
+def bzp_notice(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """A BZP contract notice. Result notices are refused: their number may name a dropped party."""
+    rules = {
+        "notice_number": values.bzp_notice_number,
+        "notice_type": values.contract_notice_type,
+        "published_on": values.iso_date,
+        "cpv": values.cpv,
+        "procedure_type": values.procedure_type,
+    }
+    fields = _read(parsed, rules, ("notice_number", "notice_type", "published_on"))
+    fields |= _party(parsed.get("buyer"), "buyer", known_ids)
+    return seal(Source.BZP, "notice", fields)
+
+
+@_guarded(Source.BZP)
+def bzp_award(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """One winner of a BZP lot; dropped as a whole when the buyer or the winner is."""
+    rules = {
+        "notice_number": values.bzp_notice_number,
+        "contract_notice_number": values.bzp_notice_number,
+        **_AWARD,
+    }
+    fields = _read(parsed, rules, ("notice_number", "published_on"))
+    for role in ("buyer", "winner"):
+        fields |= _party(parsed.get(role), role, known_ids)
+    return seal(Source.BZP, "award", fields)
+
+
+@_guarded(Source.BZP)
+def bzp_lot_outcome(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """The internal result of one BZP lot, the same whoever won. No party is read."""
+    rules = {
+        "contract_notice_number": values.bzp_notice_number,
+        "lot_number": values.lot_number,
+        "cpv": values.cpv,
+        "outcome": values.outcome,
+        "offers": values.offers,
+        "published_on": values.iso_date,
+    }
+    required = ("contract_notice_number", "lot_number", "outcome", "published_on")
+    fields = _read(parsed, rules, required)
+    cancelled = fields["outcome"] == "cancelled"
+    basis = values.cancellation_basis(parsed.get("cancellation_basis")) if cancelled else None
+    return seal(Source.BZP, "lot_outcome", fields | {"cancellation_basis": basis})
+
+
+@_guarded(Source.TED)
+def ted_award(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """One winner of a TED award notice; dropped as a whole when the buyer or the winner is."""
+    rules = {"publication_number": values.ted_publication_number, **_AWARD}
+    fields = _read(parsed, rules, ("publication_number", "published_on"))
+    for role in ("buyer", "winner"):
+        fields |= _party(parsed.get(role), role, known_ids)
+    return seal(Source.TED, "award", fields)

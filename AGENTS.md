@@ -23,6 +23,13 @@
 - A new file type needs a reviewed addition to `gates/checks.py`.
 - The e-mail allowlist in `gates/personal.py` changes only after review.
 
+## Privacy
+
+- Parsed source data reaches a writer only through `public_spend/privacy/`, as a `Record`.
+- A party is dropped unless a rule proves it is a legal entity. Change a rule together with a test.
+- Never log parsed values or response bodies. `lot_outcome` records are internal.
+- Known limit: a person joined to a company name by `i` or a dash before the legal form is kept.
+
 ## Fixtures
 
 - Invented values only, never a trimmed real response.
