@@ -21,7 +21,7 @@ from pathlib import Path
 
 from public_spend.privacy import Drop, DropCounter, Record, Source
 
-_NAME = re.compile(r"\d{4}-\d{2}-\d{2}|\d{10}-\d{10}", re.ASCII)
+_NAME = re.compile(r"\d{4}-\d{2}-\d{2}|\d{10}-\d{10}|\d{1,6}-\d{4}-\d{2}-\d{2}-\d{1,10}", re.ASCII)
 
 
 class AlreadyRunning(Exception):
@@ -30,7 +30,7 @@ class AlreadyRunning(Exception):
 
 @dataclass(frozen=True)
 class Partition:
-    """A unit of work and of resume: one day, or one range of register numbers.
+    """A unit of work and of resume: one day, one range of register numbers, or one file.
 
     Ranges must be cut the same way on every run, or a resumed run repeats rows. A day or range
     that can still grow stays as first written until it is replaced.
@@ -42,7 +42,7 @@ class Partition:
 
     def __post_init__(self) -> None:
         if not _NAME.fullmatch(self.name):
-            raise ValueError("a partition is a day or a number range")
+            raise ValueError("a partition is a day, a number range or a dataset file")
 
     @classmethod
     def of_day(cls, day: date) -> Partition:
@@ -53,6 +53,11 @@ class Partition:
     def of_numbers(cls, first: int, last: int, retrieved_on: date) -> Partition:
         """The partition of the numbers ``first`` to ``last``, both included."""
         return cls(f"{first:010d}-{last:010d}", retrieved_on)
+
+    @classmethod
+    def of_resource(cls, dataset_id: int, resource_id: int, data_date: date) -> Partition:
+        """The partition of one published file of a dataset."""
+        return cls(f"{dataset_id}-{data_date.isoformat()}-{resource_id}", data_date)
 
 
 def partition_path(data_dir: Path, source: Source, partition: Partition) -> Path:

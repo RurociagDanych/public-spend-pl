@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from public_spend.bzp import collect as bzp
+from public_spend.eu_funds import collect as eu_funds
 from public_spend.fetch import Client, FetchError
 from public_spend.landing import AlreadyRunning, Partition, land
 from public_spend.privacy import Drop, Record, Source
@@ -31,6 +32,7 @@ class Job:
 
 JOBS: dict[Source, Job] = {
     Source.BZP: Job(bzp.history_days, bzp.collect, bzp.Incomplete),
+    Source.EU_FUNDS: Job(eu_funds.newest_files, eu_funds.collect),
     Source.TED: Job(ted.history_days, ted.collect),
 }
 

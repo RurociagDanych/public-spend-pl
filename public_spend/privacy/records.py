@@ -50,10 +50,11 @@ ALLOWED: Mapping[tuple[Source, str], frozenset[str]] = MappingProxyType(
             (Source.KRS, "lookup"): ("krs", "outcome"),
             (Source.KRS, "batch"): ("retrieved_on", "requests", "seconds"),
             (Source.EU_FUNDS, "project"): (
-                *("contract_number", "programme", "fund", "value_pln", "eu_amount_pln"),
-                *("started_on", "ended_on"),
+                *("contract_number", "programme", "fund", "value", "eu_amount", "currency"),
+                *("started_on", "ended_on", "voivodeships"),
                 *_party("beneficiary"),
             ),
+            (Source.EU_FUNDS, "counter"): ("counter", "count"),
             (Source.BZP, "contract_notice"): (
                 *("notice_number", "notice_type", "published_on", "cpv", "cpv_additional"),
                 *("order_type", "procedure_type", "buyer_type", "lot_count", "lots"),

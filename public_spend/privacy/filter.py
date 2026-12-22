@@ -116,19 +116,28 @@ def krs_batch(parsed: Mapping, known_ids: Container[str]) -> Record:
 
 @_guarded(Source.EU_FUNDS)
 def eu_funds_project(parsed: Mapping, known_ids: Container[str]) -> Record:
-    """An EU Funds project with its beneficiary."""
+    """An EU Funds project with its beneficiary. The voivodeships are where it is carried out."""
     rules = {
         "contract_number": values.contract_number,
         "programme": values.programme,
         "fund": values.fund,
-        "value_pln": values.amount,
-        "eu_amount_pln": values.amount,
+        "value": values.amount,
+        "eu_amount": values.amount,
+        "currency": values.currency,
         "started_on": values.iso_date,
         "ended_on": values.iso_date,
+        "voivodeships": values.voivodeships,
     }
     fields = _read(parsed, rules, ("contract_number",))
     fields |= _party(parsed.get("beneficiary"), "beneficiary", known_ids)
     return seal(Source.EU_FUNDS, "project", fields)
+
+
+@_guarded(Source.EU_FUNDS)
+def eu_funds_counter(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """How many rows one list file had; names and counts only."""
+    rules = {"counter": values.row_counter, "count": values.count}
+    return seal(Source.EU_FUNDS, "counter", _read(parsed, rules, tuple(rules)))
 
 
 @_guarded(Source.BZP)

@@ -2,7 +2,7 @@
 
 A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
 Work in progress: the repository holds its cleanliness gates, the privacy filter and the base of
-the fetch step. KRS, BZP and TED have collectors; the other sources have none yet.
+the fetch step. KRS, BZP, TED and EU Funds have collectors.
 
 ## Setup
 
@@ -30,8 +30,22 @@ Runs ruff, the tests, and the gates over every commit. CI runs the same command.
 PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend <krs|eu_funds|bzp|ted>
 ```
 
-Filtered rows land in compressed files, one per source and day or number range. A rerun skips
+Filtered rows land in compressed files, one per source and day, number range or list file. A rerun skips
 finished partitions; `--replace` fetches them again. Response bodies are never written to disk.
+
+## EU Funds
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend eu_funds
+```
+
+Lands the newest project list of 2014-2020 and of 2021-2027, one file each, named after the dataset,
+its data date and the file number; an unchanged list is not downloaded again. Each file is a full
+list: load only the newest one of a dataset. A `project` row holds `value` and `eu_amount` in
+`currency`, and the voivodeships where the project is carried out. The `rows` counter equals the
+project rows plus the `drops` counts plus the `rows_unreadable` counter (rows naming no
+beneficiary). The lists give no NIP, so a company without a legal form in its name is dropped. The
+source file is held in memory only; the run needs about 0.5 GB.
 
 ## TED
 

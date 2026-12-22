@@ -98,6 +98,12 @@ def voivodeship(value: object) -> str | None:
     return _VOIVODESHIPS.get(fold(text).removeprefix("wojewodztwo ")) if text else None
 
 
+def voivodeships(value: object) -> list[str]:
+    """The distinct voivodeships of a list of names."""
+    names = value[:100] if isinstance(value, list) else []
+    return list(dict.fromkeys(filter(None, map(voivodeship, names))))
+
+
 # Register spellings that prove a legal entity. A professional partnership is left out on purpose.
 LEGAL_ENTITY_FORMS = frozenset(
     {
@@ -167,8 +173,8 @@ ted_publication_number = _matching(r"\d{1,8}-\d{4}")
 _UUID_VERSION = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-\d{2}"
 
 
-def _notice_reference(pattern: str) -> Validator:
-    """No PESEL search: the digit groups of a random UUID pass its checksum by chance."""
+def _shaped(pattern: str) -> Validator:
+    """No PESEL search: for fixed shapes whose digit groups pass its checksum by chance."""
     compiled = re.compile(pattern, re.ASCII)
 
     def check(value: object) -> str | None:
@@ -178,16 +184,27 @@ def _notice_reference(pattern: str) -> Validator:
     return check
 
 
-ted_notice_id = _notice_reference(_UUID_VERSION)
-ted_notice_reference = _notice_reference(rf"\d{{1,8}}-\d{{4}}|{_UUID_VERSION}")
+ted_notice_id = _shaped(_UUID_VERSION)
+ted_notice_reference = _shaped(rf"\d{{1,8}}-\d{{4}}|{_UUID_VERSION}")
 ted_tender_id = _matching(r"TEN-\d{4}")
 contract_notice_type = _matching(r"ContractNotice")
 procedure_type = _matching(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 outcome = _matching(r"awarded|cancelled|unresolved")
 lookup_outcome = _matching(r"empty|not_found|error")
 company_status = _matching(r"active|suspended|restructuring|liquidation|bankrupt")
-contract_number = _matching(r"(?=[^ ]*\d)[A-Z0-9][A-Za-z0-9./_-]{5,59}")
-fund = _matching(r"EFRR|EFS|EFS\+|FS|FST|EFMR|EFMRA")
+# Some regional programme codes carry Polish letters.
+_listed_number = _matching(r"(?=[^ ]*\d)[A-Z0-9ŁŚ][A-Za-z0-9ŁŚ./_-]{5,59}")
+# The dotted digit groups of a programme code pass the PESEL checksum by chance.
+_programme_code = _shaped(r"[A-ZŁŚ]{4}(?:\.\d{2}){3}-[0-9A-Z]{2}-[0-9A-Z]{4}/\d{2}")
+
+
+def contract_number(value: object) -> str | None:
+    """A contract or decision number of a funded project."""
+    return _programme_code(value) or _listed_number(value)
+
+
+fund = _matching(r"EFRR|EFS|EFS\+|FS|FST|EFMR|EFMRA|BAR|FAMI|FBWP|IZGW")
+row_counter = _matching(r"rows|rows_unreadable")
 
 
 def programme(value: object) -> str | None:
@@ -195,5 +212,8 @@ def programme(value: object) -> str | None:
     text = clean(value)
     if not text or len(text) > 150 or has_pesel(text) or "@" in text:
         return None
-    opens = r"(?:program|regionalny program|fundusze europejskie|pomoc techniczna) "
+    opens = (
+        r"(?:(?:wielkopolski )?(?:regionalny )?program|fundusz(?:e europejskie)?|interreg"
+        r"|pomoc techniczna|pobrexitowa rezerwa|south baltic|the eni) "
+    )
     return text if re.match(opens, fold(text)) else None
