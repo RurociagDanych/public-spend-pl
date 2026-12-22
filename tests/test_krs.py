@@ -262,6 +262,7 @@ def test_sample_resumes_after_a_stop_and_reports(small_sample, tmp_path):
         "stored companies: 2 (33.3%)",
         "NIP coverage: 2 (100.0%)",
         "REGON coverage: 2 (100.0%)",
+        "main PKD coverage: 2 (100.0%)",
         "SPÓŁDZIELNIA: 2",
         "no_legal_form: 1",
         "0 outside the field allowlist, 0 with contact or personal data",

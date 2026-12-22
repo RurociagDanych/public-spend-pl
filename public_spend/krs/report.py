@@ -57,6 +57,7 @@ def sample_report(data_dir: Path) -> tuple[str, bool]:
                     total["companies"] += 1
                     total["nip"] += bool(fields.get("nip"))
                     total["regon"] += bool(fields.get("regon"))
+                    total["pkd"] += bool(fields.get("pkd_main"))
                     forms[fields.get("legal_form") or "unknown"] += 1
                     statuses[fields.get("status") or "unknown"] += 1
                 elif kind == "lookup":
@@ -80,6 +81,7 @@ def sample_report(data_dir: Path) -> tuple[str, bool]:
         f"stored companies: {_share(companies, numbers)}",
         f"NIP coverage: {_share(total['nip'], companies)}",
         f"REGON coverage: {_share(total['regon'], companies)}",
+        f"main PKD coverage: {_share(total['pkd'], companies)}",
         *_table("legal forms:", forms),
         *_table("status:", statuses),
         *_table("dropped by the privacy filter:", drops),
