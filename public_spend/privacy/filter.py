@@ -154,7 +154,9 @@ def bzp_lot_outcome(parsed: Mapping, known_ids: Container[str]) -> Record:
     }
     required = ("contract_notice_number", "lot_number", "outcome", "published_on")
     fields = _read(parsed, rules, required)
-    if fields["contract_notice_number"] == clean(parsed.get("notice_number")):
+    own_number = values.bzp_notice_number(parsed.get("notice_number")) or ""
+    # The first 17 characters: the same notice is written with and without a "/01" version.
+    if fields["contract_notice_number"][:17] == own_number[:17]:
         raise _Dropped(Reason.MALFORMED)
     cancelled = fields["outcome"] == "cancelled"
     basis = values.cancellation_basis(parsed.get("cancellation_basis")) if cancelled else None

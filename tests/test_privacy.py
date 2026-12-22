@@ -571,6 +571,14 @@ def test_street_without_a_dot_is_not_a_locality(street):
     assert record.fields["locality"] is None
 
 
-def test_lot_outcome_refuses_the_result_number_as_the_contract_number():
-    parsed = lot(None) | {"contract_notice_number": RESULT_NUMBER}
+@pytest.mark.parametrize(
+    ("contract", "own"),
+    [
+        (RESULT_NUMBER, RESULT_NUMBER),
+        (RESULT_NUMBER, RESULT_NUMBER + "/01"),
+        (RESULT_NUMBER + "/01", RESULT_NUMBER),
+    ],
+)
+def test_lot_outcome_refuses_the_result_number_as_the_contract_number(contract, own):
+    parsed = lot(None) | {"contract_notice_number": contract, "notice_number": own}
     assert privacy.bzp_lot_outcome(parsed) == Drop(Source.BZP, Reason.MALFORMED)
