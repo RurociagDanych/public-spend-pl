@@ -10,6 +10,7 @@ from gates import identity, scanners
 
 ROOT = Path(__file__).resolve().parents[1]
 DENIED = "tajny" + "-host"
+SECRET = "ghp_" + "n4Qz8Lw2Rt6Yb1Vc9Xm3Kd7Pf5Hs0Ga2Je4U"[:36]
 
 
 @pytest.fixture(autouse=True)

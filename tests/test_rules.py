@@ -1,7 +1,7 @@
 import io
 
 import pytest
-from conftest import DENIED, run, stage
+from conftest import DENIED, SECRET, run, stage
 
 from gates import checks, identity, personal, scanners
 from gates.__main__ import main
@@ -9,7 +9,6 @@ from gates.forbidden import DenylistError, load_patterns
 from gates.git import pushed_tips
 
 # Values are assembled here so that this file passes the gates it tests.
-SECRET = "ghp_" + "n4Qz8Lw2Rt6Yb1Vc9Xm3Kd7Pf5Hs0Ga2Je4U"[:36]
 HOME = "/" + "home" + "/someone/project"
 PESEL = "4405140" + "1359"
 NIP = "526000" + "1246"
