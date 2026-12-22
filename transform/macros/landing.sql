@@ -1,7 +1,8 @@
 -- Rows of the landing files of one source, with the file and line they came from.
 {% macro landing(source) %}
     select
-        parse_filename(filename, true, 'system') as file_stem,
+        -- The stem must lose both suffixes: EU Funds reads its resource id from the end of it.
+        regexp_replace(parse_filename(filename, false, 'system'), '\.jsonl\.gz$', '') as file_stem,
         row_number() over (partition by filename) as line,
         json_extract_string(json, '$.kind') as kind,
         json_extract(json, '$.fields') as fields

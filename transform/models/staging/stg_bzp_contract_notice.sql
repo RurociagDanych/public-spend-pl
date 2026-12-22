@@ -8,3 +8,8 @@ select
     {{ party('buyer') }}
 from ({{ landing('bzp') }})
 where kind = 'contract_notice'
+-- The same notice is in two day files, see stg_bzp_award.
+qualify row_number() over (
+    partition by coalesce({{ field('notice_number') }}, file_stem || ':' || line)
+    order by file_stem desc
+) = 1

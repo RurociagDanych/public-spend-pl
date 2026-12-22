@@ -122,6 +122,15 @@ def _land(data_dir, source: Source, partition: Partition, items: list) -> None:
     land(data_dir, source, [partition], lambda _: items)
 
 
+AWARD = {
+    "notice_number": "2026/BZP 00000002",
+    "contract_notice_number": "2026/BZP 00000001",
+    "published_on": DAY,
+    "buyer": {"name": "Gmina Testowa"},
+    "winner": {"name": "Inna sp. z o.o.", "regon": padded_regon()[1]},
+}
+
+
 @pytest.fixture(scope="module")
 def data_dir(tmp_path_factory):
     path = tmp_path_factory.mktemp("link")
@@ -137,7 +146,11 @@ def data_dir(tmp_path_factory):
         for number, (name, own_nip, own_regon, *_) in enumerate(CASES.values(), 1)
     ]
     awards.append(_award("Nowa sp. z o.o.", None, None, 99, changes_notice="1-2026"))
-    _land(path, Source.TED, Partition.of_day(DAY), awards)
+    awards += [
+        _award("Nowa sp. z o.o.", None, None, 99, framework=True, lot_number=1, tender_id=key)
+        for key in ("TEN-0001", "TEN-0002")
+    ]
+    _land(path, Source.TED, Partition.of_day(DAY), [*awards, awards[0]])
     notice = privacy.bzp_notice(
         {
             "notice_number": "2026/BZP 00000001",
@@ -146,21 +159,25 @@ def data_dir(tmp_path_factory):
             "buyer": {"name": "Gmina Testowa", "nip": nip(2)},
         }
     )
-    award = privacy.bzp_award(
-        {
-            "notice_number": "2026/BZP 00000002",
-            "published_on": DAY,
-            "buyer": {"name": "Gmina Testowa"},
-            "winner": {"name": "Inna sp. z o.o.", "regon": padded_regon()[1]},
-        }
-    )
+    award = privacy.bzp_award(AWARD)
     _land(path, Source.BZP, Partition.of_day(DAY), [notice, award])
+    # The day before returns the same notices again, and a result under a later number.
+    again = privacy.bzp_award({**AWARD, "notice_number": "2026/BZP 00000003"})
+    _land(path, Source.BZP, Partition.of_day(date(2026, 1, 4)), [notice, award, again])
     for data_date, name in ((date(2026, 1, 1), "Stara"), (date(2026, 2, 1), "Alfa Testowa")):
         _land(
             path,
             Source.EU_FUNDS,
             Partition.of_resource(1, 2, data_date),
             [_project(1, f"{name} sp. z o.o.")],
+        )
+    # Two files of one date: the higher resource id is newer, though not the higher text.
+    for resource, name in ((9, "Alfa Testowa"), (10, "Beta Testowa")):
+        _land(
+            path,
+            Source.EU_FUNDS,
+            Partition.of_resource(3, resource, DAY),
+            [_project(2, f"{name} sp. z o.o.")],
         )
     assert build(path, quiet=True), "a model or a dbt test failed"
     return path
@@ -203,9 +220,12 @@ def test_every_source_is_staged_and_only_the_newest_list_counts(data_dir):
     )
     assert rows == [
         ("bzp", "award", "buyer", "absent", None),
+        ("bzp", "award", "buyer", "absent", None),
+        ("bzp", "award", "winner", "confirmed", krs(13)),
         ("bzp", "award", "winner", "confirmed", krs(13)),
         ("bzp", "contract_notice", "buyer", "confirmed", krs(2)),
         ("eu_funds", "project", "beneficiary", "probable", krs(1)),
+        ("eu_funds", "project", "beneficiary", "probable", krs(2)),
     ]
 
 
@@ -214,11 +234,26 @@ def test_a_changed_notice_is_marked_superseded(data_dir):
     assert _rows(data_dir, query) == [("1-2026",)]
 
 
+def test_a_sum_skips_superseded_rows_and_repeated_framework_values(data_dir):
+    query = (
+        "select publication_number, count(value), count(countable_value) from stg_ted_award "
+        "where publication_number in ('1-2026', '99-2026') group by all order by all"
+    )
+    assert _rows(data_dir, query) == [("1-2026", 1, 0), ("99-2026", 3, 2)]
+
+
+def test_a_repeated_result_is_superseded_and_repeated_rows_count_once(data_dir):
+    query = "select notice_number, superseded from stg_bzp_award order by all"
+    assert _rows(data_dir, query) == [("2026/BZP 00000002", True), ("2026/BZP 00000003", False)]
+    query = "select count(*) from stg_ted_award where publication_number = '1-2026'"
+    assert _rows(data_dir, query) == [(1,)]
+
+
 def test_a_company_the_register_no_longer_returns_is_not_a_candidate(data_dir):
     assert _rows(data_dir, "select count(*) from stg_krs_company") == [(len(COMPANIES),)]
 
 
 def test_report_counts_each_state_without_names(data_dir):
     report = link_report(data_dir)
-    assert "eu_funds project beneficiary: 1; confirmed 0 (0.0%), probable 1 (100.0%)" in report
+    assert "eu_funds project beneficiary: 2; confirmed 0 (0.0%), probable 2 (100.0%)" in report
     assert "Testow" not in report
