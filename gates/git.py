@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -29,6 +30,23 @@ def git(root: Path, *args: str, check: bool = True) -> str:
         capture_output=True,
         env=_environment(),
     ).stdout.decode("utf-8", errors="surrogateescape")
+
+
+def pushed_tips(root: Path, lines: Iterable[str]) -> tuple[list[str], list[str]]:
+    """Parse pre-push input into commit tips and refusals for anything else being pushed.
+
+    Annotated tags, and tags of trees or blobs, carry content that no commit check reads.
+    """
+    tips, problems = [], []
+    for number, line in enumerate(filter(str.strip, lines), 1):
+        sha = line.split()[1]
+        if not sha.strip("0"):
+            continue  # a deletion pushes no object
+        if git(root, "cat-file", "-t", sha).strip() == "commit":
+            tips.append(sha)
+        else:
+            problems.append(f"pushed ref:{number}: not-a-commit")
+    return tips, problems
 
 
 def staged_entries(root: Path) -> list[Entry]:

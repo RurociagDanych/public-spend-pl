@@ -1,9 +1,12 @@
+import io
+
 import pytest
 from conftest import DENIED, run, stage
 
 from gates import checks, identity, personal, scanners
 from gates.__main__ import main
 from gates.forbidden import DenylistError, load_patterns
+from gates.git import pushed_tips
 
 # Values are assembled here so that this file passes the gates it tests.
 SECRET = "ghp_" + "n4Qz8Lw2Rt6Yb1Vc9Xm3Kd7Pf5Hs0Ga2Je4U"[:36]
@@ -80,6 +83,24 @@ def test_text_below_a_scissors_line_is_checked_in_history(repo, monkeypatch):
     (repo / "message").write_text(message)
     monkeypatch.chdir(repo)
     assert main(["commit-msg", "message"]) == 0
+
+
+def test_only_commits_may_be_pushed(repo, monkeypatch, capsys):
+    stage(repo, "notes.md", "fine\n")
+    run(repo, "commit", "-qm", "docs: add notes")
+    run(repo, "tag", "light")
+    run(repo, "tag", "-a", "-m", "release", "annotated")
+    names = ["HEAD", "light", "annotated", "HEAD^{tree}", "HEAD:notes.md"]
+    head, light, *others = [run(repo, "rev-parse", name).stdout.strip() for name in names]
+    zero = "0" * 40
+    lines = [f"ref {sha} ref {zero}\n" for sha in (head, light, zero, *others)]
+    tips, problems = pushed_tips(repo, lines)
+    assert tips == [head, head]
+    assert problems == [f"pushed ref:{n}: not-a-commit" for n in (4, 5, 6)]
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr("sys.stdin", io.StringIO(lines[3]))
+    assert main(["check", "--pre-push"]) == 1
+    assert "not-a-commit" in capsys.readouterr().err
 
 
 def rules(problems):

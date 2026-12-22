@@ -11,7 +11,7 @@ from pathlib import Path
 
 from gates import checks, scanners
 from gates.forbidden import DENYLIST_KEY, DenylistError, load_patterns
-from gates.git import git
+from gates.git import git, pushed_tips
 
 
 def _report(problems: list[str]) -> int:
@@ -35,8 +35,9 @@ def _setup(root: Path, denylist: str | None) -> int:
 def _check(root: Path, pre_push: bool) -> int:
     """Run lint, tests and the history check; as pre-push, check the commits being pushed."""
     if pre_push:
-        pushed = [line.split()[1] for line in sys.stdin if line.strip()]
-        tips = [sha for sha in pushed if sha.strip("0")]
+        tips, refused = pushed_tips(root, sys.stdin)
+        if refused:
+            return _report(refused)
     else:
         tips = git(root, "rev-parse", "--verify", "--quiet", "HEAD", check=False).split()
     # Hooks export GIT_DIR and friends, which would redirect the tests' temporary repositories.
