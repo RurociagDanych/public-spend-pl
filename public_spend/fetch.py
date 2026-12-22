@@ -67,11 +67,21 @@ class SourceStopped(FetchError):
     """The source failed too often; this client sends no further requests."""
 
 
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects: a followed one is an unpaced request, possibly to another host."""
+
+    def redirect_request(self, *args: object) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirects)
+
+
 def urllib_transport(url: str, headers: Mapping[str, str], timeout: float) -> Response:
     """Send one GET with the standard library, which keeps no cache and writes no files."""
     request = urllib.request.Request(url, headers=dict(headers))
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as answer:
+        with _OPENER.open(request, timeout=timeout) as answer:
             return Response(answer.status, answer.read())
     except urllib.error.HTTPError as error:
         with error:
@@ -109,7 +119,8 @@ class Client:
 
         Raises ``FetchError`` for a status that a retry cannot fix, or after ``attempts`` failed
         attempts of this request, and ``SourceStopped`` after ``max_failures`` failed attempts in
-        a row, or when the source asks for a longer pause than ``backoff_cap``. A 404 is an
+        a row, on a 403, or when the source asks for a longer pause than ``backoff_cap`` or names
+        it in a form other than seconds. A 404 is an
         answer of a working source, so it ends such a row like a success does.
         """
         failed = 0
@@ -123,6 +134,10 @@ class Client:
             if response and 200 <= response.status < 300:
                 self._failures = 0
                 return response
+            if status == 403:
+                # The way a source says it has blocked this client.
+                self._stopped = SourceStopped(self.source, status, "refused")
+                raise self._stopped
             if status is not None and status != 429 and status < 500:
                 if status == 404:
                     self._failures = 0
@@ -145,7 +160,9 @@ class Client:
 
     def _back_off(self, status: int | None, retry_after: str | None) -> None:
         self._failures += 1
-        asked = float(retry_after) if retry_after and retry_after.strip().isdecimal() else 0.0
+        text = (retry_after or "").strip()
+        # A date or anything else unreadable counts as a pause too long to sit out.
+        asked = float(text) if text.isdecimal() else float("inf") if text else 0.0
         if self._failures >= self._policy.max_failures or asked > self._policy.backoff_cap:
             self._stopped = SourceStopped(self.source, status, "stopped after repeated failures")
             return

@@ -4,6 +4,7 @@ from itertools import pairwise
 
 import pytest
 
+from public_spend import fetch
 from public_spend.fetch import (
     POLICIES,
     USER_AGENT,
@@ -85,7 +86,15 @@ def test_retry_after_is_honoured():
     assert fake.gaps() == [90]
 
 
-@pytest.mark.parametrize("answers", [[Response(500)] * 5, [Response(429, retry_after="86400")]])
+@pytest.mark.parametrize(
+    "answers",
+    [
+        [Response(500)] * 5,
+        [Response(429, retry_after="86400")],
+        [Response(429, retry_after="Wed, 23 Dec 2026 12:00:00 GMT")],
+        [Response(403)],
+    ],
+)
 def test_stops_and_sends_nothing_more(answers):
     fake = Fake(*answers)
     client = fake.client()
@@ -103,7 +112,7 @@ def test_failures_count_across_requests_until_a_success():
     assert len(fake.requests) == 10
 
 
-@pytest.mark.parametrize("status", [400, 403, 404])
+@pytest.mark.parametrize("status", [302, 400, 404])
 def test_other_statuses_fail_at_once_without_url_or_body(status):
     fake = Fake(Response(status, b"Osoba Testowa"))
     with pytest.raises(FetchError) as caught:
@@ -113,9 +122,15 @@ def test_other_statuses_fail_at_once_without_url_or_body(status):
     assert len(fake.requests) == 1
 
 
+def test_real_transport_follows_no_redirect():
+    handlers = fetch._OPENER.handlers
+    redirectors = [h for h in handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
+    assert [h.redirect_request(None, None, 302, "", {}, URL) for h in redirectors] == [None]
+
+
 def test_real_transport_maps_an_error_status_without_reading_its_body(monkeypatch):
-    def refuse(request, timeout):
+    def refuse(request, timeout=None):
         raise urllib.error.HTTPError(request.full_url, 429, "slow", {"Retry-After": "7"}, None)
 
-    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(fetch._OPENER, "open", refuse)
     assert urllib_transport(URL, {}, 1.0) == Response(429, retry_after="7")
