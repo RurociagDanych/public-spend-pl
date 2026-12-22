@@ -5,6 +5,15 @@
 - Setup: see [README.md](README.md#setup).
 - Full check: `uv run python -m gates check`.
 
+## Test time budget
+
+- Pre-commit under 5 s. Full check under 60 s for the whole project (under 30 s at this stage).
+- Default tests: no network, no real sleeps, tiny artificial data, no browser, at most one shared
+  dbt build per session.
+- Few end-to-end tests. Anything over a few seconds is marked slow and runs only when its own code
+  changes, and in CI.
+- While working run focused tests; run the full check once on the final head and report its time.
+
 ## Gates
 
 - Never bypass a hook or weaken a rule to get green.
