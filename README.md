@@ -1,0 +1,24 @@
+# Public Spend PL
+
+A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
+Work in progress: the repository currently holds only its cleanliness gates.
+
+## Setup
+
+Requires [uv](https://docs.astral.sh/uv/) and Linux x64.
+
+```sh
+git config user.name RurociagDanych
+git config user.email 98613664+RurociagDanych@users.noreply.github.com
+uv run python -m gates setup --denylist <path-to-private-denylist>
+```
+
+Setup enables the versioned hooks and downloads the pinned, checksum-verified gitleaks.
+
+## Check
+
+```sh
+uv run python -m gates check
+```
+
+Runs ruff, the tests, and the gates over every commit. CI runs the same command.
