@@ -33,7 +33,7 @@ def rules(problems):
         ("-".join([NIP[:3], NIP[3:6], NIP[6:8], NIP[8:]]), "nip"),
         (REGON, "regon"),
         (MAIL, "email"),
-        ("601-" + "234-567", "phone"),
+        ("+48 " + "601 " + "234 567", "phone"),
         ("601-" + "234-567", "phone"),
     ],
 )
