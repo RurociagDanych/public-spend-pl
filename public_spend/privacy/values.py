@@ -141,6 +141,22 @@ def cancellation_basis(value: object) -> str | None:
     return f"art. {match[1]} pkt {match[2]}" if match[2] else f"art. {match[1]}"
 
 
+def flag(value: object) -> bool | None:
+    """A yes or no that the parser already read."""
+    return value if type(value) is bool else None
+
+
+order_type = _matching(r"Delivery|Services|Works")
+period_unit = _matching(r"days|weeks|months|years")
+criterion_kind = _matching(
+    r"price|cost|quality|social|environmental|innovation|service|organisation|other|unknown"
+)
+counter = _matching(
+    r"result_notices|contract_notices(?:_dropped)?|lots|lots_(?:awarded|cancelled|unresolved)|awards"
+    r"|section7_(?:blocks|parsed)|block_no_value|fail_contract_notice"
+    r"|fail_result_(?:contractors|outcome|block|lot|notice)"
+    r"|unknown_(?:basis|period|criterion)"
+)
 country = _matching(r"[A-Z]{2,3}")
 currency = _matching(r"[A-Z]{3}")
 cpv = _matching(r"\d{8}(?:-\d)?")

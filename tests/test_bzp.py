@@ -1,0 +1,593 @@
+import gzip
+import json
+from datetime import date
+from decimal import Decimal
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from public_spend import __main__ as cli
+from public_spend import privacy
+from public_spend.bzp import collect, report
+from public_spend.fetch import Client, FetchError, Response
+from public_spend.landing import Partition, partition_path
+from public_spend.privacy import Drop, Reason, Record, Source
+
+# Artificial identifiers with a valid checksum; the PESEL is assembled to pass the gates.
+NIP = "0000000017"
+REGON = "990000000"
+PESEL = "4405140" + "1359"
+DAY = date(2026, 1, 5)
+COMPANY = "Testowa Spółka z o.o."
+BUYER = "Gmina Testowo"
+PERSON = "Osoba Testowa"
+RESULT = "2026/BZP 00000009/01"
+CONTRACT = "2026/BZP 00000001/01"
+AWARDED = "Postępowanie/cześć postępowania zakończyła się zawarciem umowy"
+CANCELLED = "Postępowanie/cześć postępowania zakończyła się unieważnieniem"
+UNRESOLVED = "Nie rozstrzygnięto"
+PLANTED = (PERSON, "osoba" + "@" + "example.com", "000 111 222", "ul. Testowa 7", "Tytul testowy")
+
+
+def h2(text):
+    return f'<h2 class="bg-light p-3 mt-4">{text}</h2>'
+
+
+def h3(label, value=None):
+    span = "" if value is None else f' <span class="normal">{value}</span>'
+    return f'<h3 class="mb-0">{label}{span}</h3>'
+
+
+def paragraphs(*texts):
+    return "".join(f'<p class="mb-0">{text}</p>' for text in texts)
+
+
+def section(numeral, title, lot=None):
+    return h2(f"SEKCJA {numeral} {title}" + (f" (dla części {lot})" if lot else ""))
+
+
+def outcome(result, lot=None, basis="art. 255 pkt 3 ustawy"):
+    body = section("V", "ZAKOŃCZENIE POSTĘPOWANIA", lot) + h3("5.1.) Postępowanie:", result)
+    if result == CANCELLED:
+        body += h3("5.2.) Podstawa prawna unieważnienia postępowania:", basis)
+        body += h3("5.2.1.) Przyczyna unieważnienia postępowania:") + paragraphs(PERSON)
+    return body + section("VI", "OFERTY", lot) + h3("6.1.) Liczba otrzymanych ofert:", 3)
+
+
+def winners(lot=None, *parties, joint="Nie", value="1234,50 PLN"):
+    body = section("VII", "WYKONAWCA", lot) + h3("7.1.) Czy wspólnie:", joint)
+    for name, identifier in parties:
+        body += h3("7.3.1) Nazwa (firma) wykonawcy:", name)
+        body += h3("7.3.2) Krajowy Numer Identyfikacyjny:", identifier)
+        body += h3("7.3.3) Ulica:", PLANTED[3])
+    body += section("VIII", "UMOWA", lot) + h3("8.1.) Data zawarcia umowy:", "2025-12-30")
+    return body + h3("8.2.) Wartość umowy:", value)
+
+
+def contractor(name="", identifier=""):
+    return {
+        "contractorName": name,
+        "contractorNationalId": identifier,
+        "contractorCity": "Testowo" if name else "",
+        "contractorProvince": "PL14" if name else "",
+        "contractorCountry": "PL" if name else "",
+    }
+
+
+def notice(number, kind, body, **extra):
+    return {
+        "objectId": number,
+        "noticeNumber": number,
+        "noticeType": kind,
+        "publicationDate": "2026-01-05T08:00:00.5Z",
+        "organizationName": BUYER,
+        "organizationNationalId": NIP,
+        "organizationCity": "Testowo",
+        "organizationProvince": "PL14",
+        "organizationCountry": "PL",
+        "clientType": "1.5",
+        "orderType": "Delivery",
+        "tenderType": "1.1.1",
+        "cpvCode": "03114100-4 (Testowe),09000000-3 (Inne)",
+        "submittingOffersDate": None,
+        "orderObject": PLANTED[4],
+        "contractors": None,
+        "htmlBody": body,
+    } | extra
+
+
+def result_body(*lots, number=CONTRACT):
+    head = section("II", "INFORMACJE")
+    head += h3("2.3.) Nazwa zamówienia:", PLANTED[4])
+    head += h3("2.14.) Numer ogłoszenia:", number) if number else ""
+    head += section("IV", "PRZEDMIOT")
+    return head + "".join(lots)
+
+
+def part(number, cpv):
+    return h3(f"Część {number}") + h3("4.5.3.) Główny kod CPV:", f"{cpv} - Testowe")
+
+
+def single(result=AWARDED, party=(COMPANY, f"NIP: {NIP}"), **kwargs):
+    body = h3("4.5.3.) Główny kod CPV:", "03114100-4 - Testowe") + outcome(result)
+    if result != AWARDED:
+        return notice(RESULT, "TenderResultNotice", result_body(body), contractors=[contractor()])
+    return notice(
+        RESULT,
+        "TenderResultNotice",
+        result_body(body + winners(None, party, **kwargs)),
+        contractors=[contractor(*party)],
+    )
+
+
+def multi():
+    """Lot 1 awarded to a company, lot 2 cancelled, lot 3 to a person, lot 4 unresolved."""
+    person = (f"{PERSON}", "")
+    body = result_body(
+        part(1, "03114100-4"),
+        part(2, "09000000-3"),
+        part(3, "09100000-0"),
+        part(4, "09200000-1"),
+        section("V", "ZAKOŃCZENIE POSTĘPOWANIA"),
+        outcome(AWARDED, 1) + winners(1, (COMPANY, f"REGON {REGON}")),
+        outcome(CANCELLED, 2),
+        outcome(AWARDED, 3) + winners(3, person),
+        outcome(UNRESOLVED, 4),
+    )
+    listed = [contractor(COMPANY, f"REGON {REGON}"), contractor(), contractor(*person)]
+    return notice(RESULT, "TenderResultNotice", body, contractors=[*listed, contractor()])
+
+
+def criteria(*rows):
+    body = h3("4.3.3.) Stosowane kryteria oceny ofert:", "Kryterium ceny oraz kryteria jakościowe")
+    for index, (kind, name, weight) in enumerate(rows, 1):
+        body += h3(f"Kryterium {index}")
+        if kind:
+            body += h3("4.3.4.) Rodzaj kryterium:", kind)
+        body += h3("4.3.5.) Nazwa kryterium:", name) + h3("4.3.6.) Waga:", weight)
+    return body
+
+
+def contract_lot(number, period):
+    body = h3(f"Część {number}") + h3("4.2.2.) Krótki opis") + paragraphs(PLANTED[4])
+    body += h3("4.2.5.) Wartość części:", "1000,50 PLN")
+    body += h3("4.2.6.) Główny kod CPV:", "03114100-4 - Testowe")
+    body += h3("4.2.7.) Dodatkowy kod CPV:")
+    body += paragraphs("09000000-3 - Inne", "09100000-0 - Inne")
+    body += h3("4.2.8.) Zamówienie obejmuje opcje:", "Tak" if number == 2 else "Nie")
+    body += h3("4.2.10.) Okres realizacji:", period)
+    return body + criteria((None, "Cena", "60"), ("inne.", PERSON, "40,00"))
+
+
+def contract(number=CONTRACT, **extra):
+    body = section("I", "ZAMAWIAJĄCY") + h3("1.5.1.) Ulica:", PLANTED[3])
+    body += section("IV", "PRZEDMIOT") + h3("4.1.5.) Wartość zamówienia:", "2001 PLN")
+    body += h3("4.1.8.) Możliwe jest składanie ofert częściowych:", "Tak")
+    body += h3("4.1.9.) Liczba części:", "2")
+    body += contract_lot(1, "3 miesiące") + contract_lot(2, "od 2026-02-01 do 2026-03-01")
+    body += section("VI", "WARUNKI") + h3("6.1.) Zamawiający dopuszcza oferty wariantowe:", "Nie")
+    body += h3("6.4.) Zamawiający wymaga wadium:", "Tak")
+    body += h3("6.4.1) Informacje dotyczące wadium:") + paragraphs(PLANTED[1], PLANTED[2])
+    body += h3("6.5.) Zamawiający wymaga zabezpieczenia:", "Nie")
+    extra = {"submittingOffersDate": "2026-01-19T23:30:00Z"} | extra
+    return notice(number, "ContractNotice", body, **extra)
+
+
+class Api:
+    """The list and stats services over invented notices, two per page."""
+
+    def __init__(self, *notices, stats=None, fail=None):
+        self.notices = list(notices)
+        self.stats = stats
+        self.fail = fail
+        self.requests = []
+
+    def __call__(self, url, headers, timeout):
+        split = urlsplit(url)
+        query = {key: values[0] for key, values in parse_qs(split.query).items()}
+        self.requests.append((split.path.rsplit("/", 1)[1], query))
+        if self.fail:
+            return Response(self.fail)
+        if split.path.endswith("stats"):
+            counts = self.stats
+            if counts is None:
+                kinds = [n["noticeType"] for n in self.notices]
+                counts = {kind: kinds.count(kind) for kind in set(kinds)}
+            rows = [{"noticeType": k, "numberOfNotices": v} for k, v in counts.items()]
+            return Response(200, json.dumps(rows).encode())
+        found = [n for n in self.notices if n["noticeType"] == query["NoticeType"]]
+        if "SearchAfter" in query:
+            found = found[[n["objectId"] for n in found].index(query["SearchAfter"]) + 1 :]
+        return Response(200, json.dumps(found[:2]).encode())
+
+
+class Clock:
+    now = 0.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+@pytest.fixture(autouse=True)
+def small_pages(monkeypatch):
+    monkeypatch.setattr(collect, "PAGE_SIZE", 2)
+
+
+def run(api, day=DAY):
+    clock = Clock()
+    client = Client(Source.BZP, transport=api, clock=clock, sleep=clock.sleep)
+    return list(collect.collect(client, Partition.of_day(day)))
+
+
+def records(items, kind):
+    return [dict(i.fields) for i in items if isinstance(i, Record) and i.kind == kind]
+
+
+def counters(items):
+    return {row["counter"]: row["count"] for row in records(items, "counter")}
+
+
+def test_requests_use_day_windows_without_offset_and_search_after():
+    api = Api(*(contract(f"2026/BZP 0000000{i}/01") for i in (1, 2, 3)))
+
+    run(api)
+
+    window = {
+        "PublicationDateFrom": "2026-01-05T00:00:00",
+        "PublicationDateTo": "2026-01-06T00:00:00",
+    }
+    lists = [query for path, query in api.requests if path == "notice"]
+    assert lists[0] == {"NoticeType": "TenderResultNotice", "PageSize": "2", **window}
+    assert lists[2]["SearchAfter"] == "2026/BZP 00000002/01"
+    assert api.requests[-1] == ("stats", window)
+
+
+def test_a_count_below_the_stats_is_not_a_finished_day():
+    api = Api(single(), stats={"TenderResultNotice": 2})
+
+    with pytest.raises(collect.Incomplete):
+        run(api)
+
+    assert [path for path, _ in api.requests].count("stats") == 2
+
+
+def test_a_missing_page_is_empty_but_the_stats_still_decide():
+    api = Api(stats={}, fail=None)
+
+    def transport(url, headers, timeout):
+        return Response(404) if "NoticeType" in url else api(url, headers, timeout)
+
+    assert records(run(transport), "lot_outcome") == []
+
+
+def test_a_refusal_stops_the_source():
+    with pytest.raises(FetchError):
+        run(Api(fail=403))
+
+
+def test_single_lot_gives_one_award_and_one_outcome():
+    items = run(Api(single()))
+
+    (award,) = records(items, "award")
+    assert award["winner_name"] == COMPANY
+    assert award["winner_nip"] == NIP
+    assert award["winner_voivodeship"] == "mazowieckie"
+    assert award["buyer_name"] == BUYER
+    assert award["lot_number"] == 1
+    assert award["value"] == Decimal("1234.50")
+    assert award["currency"] == "PLN"
+    assert award["concluded_on"] == date(2025, 12, 30)
+    assert award["joint_bid"] is False
+    assert award["contract_notice_number"] == CONTRACT
+    assert records(items, "lot_outcome") == [
+        {
+            "contract_notice_number": CONTRACT,
+            "lot_number": 1,
+            "cpv": "03114100-4",
+            "outcome": "awarded",
+            "cancellation_basis": None,
+            "offers": 3,
+            "published_on": DAY,
+        }
+    ]
+    assert counters(items)["section7_blocks"] == counters(items)["section7_parsed"] == 1
+
+
+def test_every_lot_has_one_outcome_and_a_dropped_winner_leaves_no_party():
+    items = run(Api(multi()))
+
+    assert [(a["lot_number"], a["cpv"]) for a in records(items, "award")] == [(1, "03114100-4")]
+    assert records(items, "award")[0]["winner_regon"] == REGON
+    rows = records(items, "lot_outcome")
+    assert [(r["lot_number"], r["outcome"], r["cancellation_basis"], r["cpv"]) for r in rows] == [
+        (1, "awarded", None, "03114100-4"),
+        (2, "cancelled", "art. 255 pkt 3", "09000000-3"),
+        (3, "awarded", None, "09100000-0"),
+        (4, "unresolved", None, "09200000-1"),
+    ]
+    assert Drop(Source.BZP, Reason.NO_LEGAL_FORM) in items
+    assert PERSON not in str([dict(i.fields) for i in items if isinstance(i, Record)])
+    found = counters(items)
+    assert found["lots"] == found["lots_awarded"] + found["lots_cancelled"] + 1 == 4
+
+
+def test_joint_bid_is_flagged_and_counts_the_value_once():
+    parties = ((COMPANY, NIP), ("Druga Spółka z o.o.", f"REGON: {REGON}"))
+    body = result_body(outcome(AWARDED), winners(None, *parties, joint="Tak"))
+    listed = [contractor(*party) for party in parties]
+
+    items = run(Api(notice(RESULT, "TenderResultNotice", body, contractors=listed)))
+
+    awards = records(items, "award")
+    assert [a["joint_bid"] for a in awards] == [True, True]
+    assert [a["value"] for a in awards] == [Decimal("1234.50"), None]
+    assert len(records(items, "lot_outcome")) == 1
+
+
+def test_other_joint_bidders_named_below_the_leader_get_an_award_each():
+    bidders = "Nazwy (firmy) pozostałych wykonawców: <span>Trzecia Spółka z o.o.</span>"
+    body = winners(None, (COMPANY, NIP), joint="Tak")
+    marker = h3("7.3.1) Nazwa (firma) wykonawcy:", COMPANY)
+    body = body.replace(marker, marker + paragraphs(bidders))
+    bad = notice(
+        RESULT,
+        "TenderResultNotice",
+        result_body(outcome(AWARDED), body),
+        contractors=[contractor(COMPANY, NIP)],
+    )
+
+    awards = records(run(Api(bad)), "award")
+
+    assert [(a["winner_name"], a["winner_nip"], a["joint_bid"]) for a in awards] == [
+        (COMPANY, NIP, True),
+        ("Trzecia Spółka z o.o.", None, True),
+    ]
+    assert [a["value"] for a in awards] == [Decimal("1234.50"), None]
+
+
+def test_one_named_party_of_a_joint_bid_is_not_a_sole_winner():
+    (award,) = records(run(Api(single(joint="Tak"))), "award")
+
+    assert award["joint_bid"] is True
+
+
+@pytest.mark.parametrize(
+    ("raw", "nip", "regon"),
+    [
+        (f"NIP: {NIP}", NIP, None),
+        ("000-000-00-17", NIP, None),
+        ("000 – 000 – 00 – 17", NIP, None),
+        (f"NIP {NIP} REGON {REGON}", NIP, REGON),
+        (f"KRS: {NIP}", None, None),
+        ("brak", None, None),
+    ],
+)
+def test_identifier_prefixes_are_cleaned_before_the_checksum(raw, nip, regon):
+    (award,) = records(run(Api(single(party=(COMPANY, raw)))), "award")
+
+    assert (award["winner_nip"], award["winner_regon"]) == (nip, regon)
+
+
+def test_a_pesel_as_identifier_drops_the_winner():
+    items = run(Api(single(party=(COMPANY, f"NIP: {PESEL}"))))
+
+    assert records(items, "award") == []
+    assert Drop(Source.BZP, Reason.PESEL) in items
+    assert len(records(items, "lot_outcome")) == 1
+
+
+def broken_contractors():
+    return single() | {"contractors": [contractor("Inna Spółka z o.o.", NIP)]}
+
+
+def broken_outcome():
+    body = result_body(outcome("Coś innego"))
+    return notice(RESULT, "TenderResultNotice", body, contractors=[contractor()])
+
+
+def broken_blocks():
+    body = result_body(outcome(AWARDED))
+    return notice(RESULT, "TenderResultNotice", body, contractors=[contractor()])
+
+
+def broken_lot():
+    body = result_body(outcome(AWARDED, 1), winners(2, (COMPANY, NIP)), outcome(CANCELLED, 2))
+    listed = [contractor(COMPANY, NIP), contractor()]
+    return notice(RESULT, "TenderResultNotice", body, contractors=listed)
+
+
+@pytest.mark.parametrize(
+    ("broken", "reason"),
+    [
+        (broken_contractors, "fail_result_contractors"),
+        (broken_outcome, "fail_result_outcome"),
+        (broken_blocks, "fail_result_block"),
+        (broken_lot, "fail_result_block"),
+        (lambda: single() | {"htmlBody": None}, "fail_result_notice"),
+    ],
+)
+def test_a_bad_notice_fails_alone_and_is_counted_by_reason(broken, reason):
+    bad = broken() | {"objectId": "bad"}
+
+    items = run(Api(bad, single()))
+
+    assert len(records(items, "award")) == 1
+    assert len(records(items, "lot_outcome")) == 1
+    assert counters(items)[reason] == 1
+
+
+def test_a_value_that_cannot_be_read_is_counted():
+    items = run(Api(single(value="brak")))
+
+    assert records(items, "award")[0]["value"] is None
+    assert counters(items)["section7_blocks"] == 1
+    assert counters(items)["block_no_value"] == 1
+    assert "section7_parsed" not in counters(items)
+
+
+def test_unknown_cancellation_form_is_counted_not_guessed():
+    body = result_body(outcome(CANCELLED, basis="przepisy ogólne"))
+    bad = notice(RESULT, "TenderResultNotice", body, contractors=[contractor()])
+
+    items = run(Api(bad))
+
+    assert records(items, "lot_outcome")[0]["cancellation_basis"] is None
+    assert counters(items)["unknown_basis"] == 1
+
+
+def test_result_without_a_contract_number_keeps_its_outcome():
+    body = result_body(outcome(CANCELLED), number=None)
+
+    items = run(Api(notice(RESULT, "TenderResultNotice", body, contractors=[contractor()])))
+
+    assert records(items, "lot_outcome")[0]["contract_notice_number"] is None
+
+
+def test_contract_notice_keeps_the_listed_fields_only():
+    items = run(Api(contract()))
+
+    (row,) = records(items, "contract_notice")
+    lot = {
+        "lot_number": 1,
+        "cpv": "03114100-4",
+        "cpv_additional": ["09000000-3", "09100000-0"],
+        "value": Decimal("1000.50"),
+        "currency": "PLN",
+        "options": False,
+        "period": {"amount": Decimal("3"), "unit": "months", "from": None, "to": None},
+        "criteria": [
+            {"kind": "price", "weight": Decimal("60")},
+            {"kind": "other", "weight": Decimal("40.00")},
+        ],
+    }
+    second = lot | {
+        "lot_number": 2,
+        "options": True,
+        "period": {"amount": None, "unit": None, "from": date(2026, 2, 1), "to": date(2026, 3, 1)},
+    }
+    assert row == {
+        "notice_number": CONTRACT,
+        "notice_type": "ContractNotice",
+        "published_on": DAY,
+        "cpv": "03114100-4",
+        "cpv_additional": ["09000000-3"],
+        "order_type": "Delivery",
+        "procedure_type": "1.1.1",
+        "buyer_type": "1.5",
+        "buyer_name": BUYER,
+        "buyer_nip": NIP,
+        "buyer_regon": None,
+        "buyer_country": "PL",
+        "buyer_locality": "Testowo",
+        "buyer_voivodeship": "mazowieckie",
+        "lot_count": 2,
+        "lots": [lot, second],
+        "offer_deadline": date(2026, 1, 20),
+        "deposit_required": True,
+        "performance_bond_required": False,
+        "variants_allowed": False,
+        "value": Decimal("2001"),
+        "currency": "PLN",
+    }
+    assert not any(text in str(row) for text in PLANTED)
+
+
+def test_contract_notice_without_lots_is_one_lot():
+    body = section("IV", "PRZEDMIOT") + h3("4.2.6.) Główny kod CPV:", "03114100-4 - Testowe")
+    body += h3("4.2.10.) Okres realizacji:", "kiedyś")
+
+    items = run(Api(notice(CONTRACT, "ContractNotice", body)))
+
+    (row,) = records(items, "contract_notice")
+    assert (row["lot_count"], row["lots"][0]["lot_number"], row["value"]) == (1, 1, None)
+    assert counters(items)["unknown_period"] == 1
+
+
+def test_a_dropped_contract_notice_is_counted():
+    items = run(Api(contract(organizationName=PERSON)))
+
+    assert records(items, "contract_notice") == []
+    assert Drop(Source.BZP, Reason.NO_LEGAL_FORM) in items
+    assert counters(items)["contract_notices_dropped"] == 1
+
+
+def test_bad_contract_notice_fails_alone():
+    items = run(Api(contract() | {"htmlBody": "<p>nic</p>"}))
+
+    assert records(items, "contract_notice") == []
+    assert counters(items)["fail_contract_notice"] == 1
+
+
+def test_free_text_in_a_nested_contract_field_never_passes():
+    lot = {
+        "lot_number": PERSON,
+        "cpv": PERSON,
+        "cpv_additional": [PERSON],
+        "value": PERSON,
+        "options": PERSON,
+        "period": {"amount": PERSON, "unit": PERSON, "from": PERSON, "to": PERSON},
+        "criteria": [{"kind": PERSON, "weight": PERSON}],
+    }
+    record = privacy.bzp_notice(
+        {
+            "notice_number": CONTRACT,
+            "notice_type": "ContractNotice",
+            "published_on": "2026-01-05",
+            "order_type": PERSON,
+            "cpv_additional": [PERSON],
+            "lots": [lot],
+            "buyer": {"name": BUYER},
+        }
+    )
+
+    assert PERSON not in str(dict(record.fields))
+
+
+def test_history_is_the_last_twelve_months_of_finished_days():
+    days = collect.history_days(date(2026, 1, 5))
+
+    assert (len(days), days[0].name, days[-1].name) == (365, "2025-01-05", "2026-01-04")
+
+
+def test_command_skips_a_short_day_and_reports_linking(tmp_path, monkeypatch, capsys):
+    days = [Partition.of_day(date(2026, 1, n)) for n in (3, 4, 5)]
+    api = Api(single(), contract())
+
+    def collect_day(client, partition):
+        if partition == days[1]:
+            raise collect.Incomplete("short")
+        return iter(run(api, partition.day))
+
+    monkeypatch.setenv("PUBLIC_SPEND_DATA_DIR", str(tmp_path))
+    job = cli.Job(lambda: days, collect_day, collect.Incomplete)
+    monkeypatch.setitem(cli.JOBS, Source.BZP, job)
+
+    assert cli.main(["bzp", "--last", "2"]) == 1
+
+    assert not partition_path(tmp_path, Source.BZP, days[0]).exists()
+    assert not partition_path(tmp_path, Source.BZP, days[1]).exists()
+    with gzip.open(partition_path(tmp_path, Source.BZP, days[2]), "rt") as file:
+        kinds = [json.loads(line)["kind"] for line in file]
+    assert {"contract_notice", "award", "lot_outcome", "counter"} <= set(kinds)
+
+    capsys.readouterr()
+    assert report.main() == 0
+    out = capsys.readouterr().out
+    assert "linked: 1" in out
+    assert "link rate in range: 100.0%" in out
+    assert COMPANY not in out
+
+
+def test_report_names_why_an_outcome_is_not_linked():
+    rows = [None, "2025/BZP 00000001", "2026/BZP 00000003", "2026/BZP 00000005/01"]
+    fetched = {"2026/BZP 00000002", "2026/BZP 00000005", "2026/BZP 00000007"}
+
+    assert report.link_counts(rows, fetched) == {
+        "no_number": 1,
+        "outside_range": 1,
+        "not_collected": 1,
+        "linked": 1,
+    }

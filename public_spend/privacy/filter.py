@@ -11,6 +11,7 @@ from collections.abc import Callable, Container, Mapping
 from functools import wraps
 
 from public_spend.privacy import values
+from public_spend.privacy.contract import contract_parts
 from public_spend.privacy.identifiers import normalise_nip, normalise_regon
 from public_spend.privacy.party import drop_reason
 from public_spend.privacy.records import Drop, Reason, Record, Source, seal
@@ -139,10 +140,20 @@ def bzp_notice(parsed: Mapping, known_ids: Container[str]) -> Record:
         "published_on": values.iso_date,
         "cpv": values.cpv,
         "procedure_type": values.procedure_type,
+        "order_type": values.order_type,
+        "buyer_type": values.procedure_type,
+        "lot_count": values.count,
+        "offer_deadline": values.iso_date,
+        "deposit_required": values.flag,
+        "performance_bond_required": values.flag,
+        "variants_allowed": values.flag,
+        "value": values.amount,
+        "currency": values.currency,
     }
     fields = _read(parsed, rules, ("notice_number", "notice_type", "published_on"))
+    fields |= contract_parts(parsed)
     fields |= _party(parsed.get("buyer"), "buyer", known_ids)
-    return seal(Source.BZP, "notice", fields)
+    return seal(Source.BZP, "contract_notice", fields)
 
 
 @_guarded(Source.BZP)
@@ -151,6 +162,8 @@ def bzp_award(parsed: Mapping, known_ids: Container[str]) -> Record:
     rules = {
         "notice_number": values.bzp_notice_number,
         "contract_notice_number": values.bzp_notice_number,
+        "concluded_on": values.iso_date,
+        "joint_bid": values.flag,
         **_AWARD,
     }
     fields = _read(parsed, rules, ("notice_number", "published_on"))
@@ -163,7 +176,8 @@ def bzp_award(parsed: Mapping, known_ids: Container[str]) -> Record:
 def bzp_lot_outcome(parsed: Mapping, known_ids: Container[str]) -> Record:
     """The internal result of one BZP lot, the same whoever won. No party is read.
 
-    Parsers pass 1 as the lot number of an undivided tender.
+    The contract notice number is absent when the result names none. Parsers pass 1 as the lot
+    number of an undivided tender.
     """
     rules = {
         "contract_notice_number": values.bzp_notice_number,
@@ -173,15 +187,23 @@ def bzp_lot_outcome(parsed: Mapping, known_ids: Container[str]) -> Record:
         "offers": values.offers,
         "published_on": values.iso_date,
     }
-    required = ("contract_notice_number", "lot_number", "outcome", "published_on")
+    required = ("lot_number", "outcome", "published_on")
     fields = _read(parsed, rules, required)
     own_number = values.bzp_notice_number(parsed.get("notice_number")) or ""
     # The first 17 characters: the same notice is written with and without a "/01" version.
-    if fields["contract_notice_number"][:17] == own_number[:17]:
+    contract_number = fields["contract_notice_number"]
+    if contract_number and contract_number[:17] == own_number[:17]:
         raise _Dropped(Reason.MALFORMED)
     cancelled = fields["outcome"] == "cancelled"
     basis = values.cancellation_basis(parsed.get("cancellation_basis")) if cancelled else None
     return seal(Source.BZP, "lot_outcome", fields | {"cancellation_basis": basis})
+
+
+@_guarded(Source.BZP)
+def bzp_counter(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """How often something happened while one day was read; names and counts only."""
+    rules = {"counter": values.counter, "count": values.count}
+    return seal(Source.BZP, "counter", _read(parsed, rules, tuple(rules)))
 
 
 @_guarded(Source.TED)

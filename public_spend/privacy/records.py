@@ -54,12 +54,15 @@ ALLOWED: Mapping[tuple[Source, str], frozenset[str]] = MappingProxyType(
                 *("started_on", "ended_on"),
                 *_party("beneficiary"),
             ),
-            (Source.BZP, "notice"): (
-                *("notice_number", "notice_type", "published_on", "cpv", "procedure_type"),
+            (Source.BZP, "contract_notice"): (
+                *("notice_number", "notice_type", "published_on", "cpv", "cpv_additional"),
+                *("order_type", "procedure_type", "buyer_type", "lot_count", "lots"),
+                *("offer_deadline", "deposit_required", "performance_bond_required"),
+                *("variants_allowed", "value", "currency"),
                 *_party("buyer"),
             ),
             (Source.BZP, "award"): (
-                *("notice_number", "contract_notice_number", *_AWARD),
+                *("notice_number", "contract_notice_number", "concluded_on", "joint_bid", *_AWARD),
                 *_party("buyer"),
                 *_party("winner"),
             ),
@@ -67,6 +70,7 @@ ALLOWED: Mapping[tuple[Source, str], frozenset[str]] = MappingProxyType(
                 *("contract_notice_number", "lot_number", "cpv", "outcome"),
                 *("cancellation_basis", "offers", "published_on"),
             ),
+            (Source.BZP, "counter"): ("counter", "count"),
             (Source.TED, "award"): (
                 *("publication_number", "notice_id", "changes_notice", *_AWARD),
                 *("tender_id", "tenderers", "awarded_on", "concluded_on"),

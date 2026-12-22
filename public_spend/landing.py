@@ -117,17 +117,26 @@ def land(
     *,
     replace: bool = False,
     report: Callable[[str], None] = lambda line: None,
-) -> None:
+    skip: type[Exception] | tuple[type[Exception], ...] = (),
+) -> int:
     """Write every unfinished partition, or every listed one when ``replace`` is set.
 
     Raises ``AlreadyRunning`` when the source is locked. A failure leaves finished partitions and
-    nothing of the interrupted one.
+    nothing of the interrupted one. A ``skip`` error leaves its partition unwritten and goes on;
+    the number of such partitions is returned.
     """
+    skipped = 0
     with source_lock(data_dir, source):
         for partition in partitions:
             path = partition_path(data_dir, source, partition)
             if path.exists() and not replace:
                 report(f"{source} {partition.name}: already finished")
                 continue
-            _write(path, source, partition, collect(partition))
+            try:
+                _write(path, source, partition, collect(partition))
+            except skip:
+                skipped += 1
+                report(f"{source} {partition.name}: incomplete, not written")
+                continue
             report(f"{source} {partition.name}: written")
+    return skipped

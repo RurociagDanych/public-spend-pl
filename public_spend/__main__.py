@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
+from public_spend.bzp import collect as bzp
 from public_spend.fetch import Client, FetchError
 from public_spend.landing import AlreadyRunning, Partition, land
 from public_spend.privacy import Drop, Record, Source
@@ -24,9 +25,14 @@ class Job:
 
     partitions: Callable[[], Iterable[Partition]]
     collect: Callable[[Client, Partition], Iterable[Record | Drop]]
+    skip: type[Exception] | tuple[type[Exception], ...] = ()
+    """An error that leaves one partition for the next run without stopping this one."""
 
 
-JOBS: dict[Source, Job] = {Source.TED: Job(ted.history_days, ted.collect)}
+JOBS: dict[Source, Job] = {
+    Source.BZP: Job(bzp.history_days, bzp.collect, bzp.Incomplete),
+    Source.TED: Job(ted.history_days, ted.collect),
+}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,7 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="public_spend")
     parser.add_argument("source", type=Source, choices=list(Source))
     parser.add_argument("--replace", action="store_true", help="fetch finished partitions again")
+    parser.add_argument("--last", type=int, help="only the newest N partitions")
     args = parser.parse_args(argv)
+    if args.last is not None and args.last < 1:
+        parser.error("--last needs a positive number")
     data_dir = os.environ.get(DATA_DIR_ENV)
     job = JOBS.get(args.source)
     if not data_dir or not job:
@@ -43,13 +52,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     client = Client(args.source)
     try:
-        land(
+        partitions = list(job.partitions())
+        skipped = land(
             Path(data_dir),
             args.source,
-            job.partitions(),
+            partitions[-args.last :] if args.last else partitions,
             lambda partition: job.collect(client, partition),
             replace=args.replace,
             report=partial(print, flush=True),
+            skip=job.skip,
         )
     except (AlreadyRunning, FetchError) as error:
         print(error, file=sys.stderr)
@@ -58,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         # A parser error message or traceback can quote a response.
         print(f"{args.source}: failed with {type(error).__name__}", file=sys.stderr)
         return 1
-    return 0
+    return 1 if skipped else 0
 
 
 if __name__ == "__main__":

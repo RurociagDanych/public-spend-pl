@@ -2,7 +2,7 @@
 
 A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
 Work in progress: the repository holds its cleanliness gates, the privacy filter and the base of
-the fetch step. The KRS and TED have collectors; the other sources have none yet.
+the fetch step. KRS, BZP and TED have collectors; the other sources have none yet.
 
 ## Setup
 
@@ -43,6 +43,26 @@ Lands the award notices of Polish buyers of the last 365 finished days, one file
 day, with one row per winner and lot. A rerun resumes and adds the days that are new. A row of a
 joint tender carries the value only once: join its parties by `publication_number` and
 `tender_id`. A row whose `changes_notice` is set corrects an earlier notice, which stays stored.
+
+## BZP
+
+```sh
+export PUBLIC_SPEND_DATA_DIR=<data-directory>
+uv run python -m public_spend bzp
+uv run python -m public_spend bzp --last 7 --replace
+uv run python -m public_spend.bzp report
+```
+
+The first command lands the contract and result notices of the last 365 finished days, one file per
+publication day, at 24 requests a minute: about three hours. A rerun resumes it. A day with fewer
+notices than the statistics of the publisher is not written; the run goes on and exits 1, and the
+next run asks for that day again. Run the second command nightly to fetch the last seven days again.
+A contract notice is kept as first published, so a deadline may have changed later.
+
+Result notices give one `award` row per lot and winner and one internal `lot_outcome` row per lot,
+also for cancelled lots and dropped winners. A row of a joint bid is flagged `joint_bid` and only
+the first one carries the value. `report` prints counts: failures by reason and how many results
+link to a landed contract notice by its number.
 
 ## KRS
 

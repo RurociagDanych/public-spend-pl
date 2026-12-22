@@ -2,6 +2,7 @@
 
 from public_spend.privacy.filter import (
     bzp_award,
+    bzp_counter,
     bzp_lot_outcome,
     bzp_notice,
     eu_funds_project,
@@ -19,6 +20,7 @@ __all__ = [
     "Record",
     "Source",
     "bzp_award",
+    "bzp_counter",
     "bzp_lot_outcome",
     "bzp_notice",
     "eu_funds_project",
