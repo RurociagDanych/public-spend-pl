@@ -1,6 +1,6 @@
 import gzip
 import json
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
@@ -174,7 +174,11 @@ def contract(number=CONTRACT, **extra):
 
 
 class Api:
-    """The list and stats services over invented notices, two per page."""
+    """The list and stats services over invented notices, two per page.
+
+    As the real ones: ``stats`` counts whole days with both ends included, and the list takes
+    everything before the end plus one day.
+    """
 
     def __init__(self, *notices, stats=None, fail=None):
         self.notices = list(notices)
@@ -188,14 +192,30 @@ class Api:
         self.requests.append((split.path.rsplit("/", 1)[1], query))
         if self.fail:
             return Response(self.fail)
+        start = datetime.fromisoformat(query["PublicationDateFrom"])
+        end = datetime.fromisoformat(query["PublicationDateTo"])
+
+        def published(n):
+            return datetime.fromisoformat(n["publicationDate"]).replace(tzinfo=None)
+
         if split.path.endswith("stats"):
             counts = self.stats
             if counts is None:
-                kinds = [n["noticeType"] for n in self.notices]
+                days = start.date(), end.date()
+                kinds = [
+                    n["noticeType"]
+                    for n in self.notices
+                    if days[0] <= published(n).date() <= days[1]
+                ]
                 counts = {kind: kinds.count(kind) for kind in set(kinds)}
             rows = [{"noticeType": k, "numberOfNotices": v} for k, v in counts.items()]
             return Response(200, json.dumps(rows).encode())
-        found = [n for n in self.notices if n["noticeType"] == query["NoticeType"]]
+        found = [
+            n
+            for n in self.notices
+            if n["noticeType"] == query["NoticeType"]
+            and start <= published(n) < end + timedelta(days=1)
+        ]
         if "SearchAfter" in query:
             found = found[[n["objectId"] for n in found].index(query["SearchAfter"]) + 1 :]
         return Response(200, json.dumps(found[:2]).encode())
@@ -237,7 +257,7 @@ def test_requests_use_day_windows_without_offset_and_search_after():
 
     window = {
         "PublicationDateFrom": "2026-01-05T00:00:00",
-        "PublicationDateTo": "2026-01-06T00:00:00",
+        "PublicationDateTo": "2026-01-05T00:00:00",
     }
     lists = [query for path, query in api.requests if path == "notice"]
     assert lists[0] == {"NoticeType": "TenderResultNotice", "PageSize": "2", **window}
@@ -252,6 +272,33 @@ def test_a_count_below_the_stats_is_not_a_finished_day():
         run(api)
 
     assert [path for path, _ in api.requests].count("stats") == 2
+
+
+def test_a_day_holds_only_the_notices_published_on_it():
+    next_day = {"publicationDate": "2026-01-06T00:00:00.5Z"}
+    api = Api(single(), contract(), single() | next_day | {"objectId": "next"})
+
+    items = run(api)
+
+    assert len(records(items, "award")) == 1
+
+
+@pytest.mark.parametrize("published", ["2026-01-06T08:00:00Z", None])
+def test_a_listed_notice_of_another_day_stops_the_day(published):
+    api = Api(contract())
+
+    def transport(url, headers, timeout):
+        if "NoticeType=ContractNotice" not in url:
+            return api(url, headers, timeout)
+        return Response(200, json.dumps([contract(publicationDate=published)]).encode())
+
+    with pytest.raises(collect.Incomplete, match="another day"):
+        run(transport)
+
+
+def test_a_count_above_the_stats_is_not_a_finished_day():
+    with pytest.raises(collect.Incomplete):
+        run(Api(single(), contract(), stats={"ContractNotice": 1}))
 
 
 def test_a_missing_page_is_empty_but_the_stats_still_decide():

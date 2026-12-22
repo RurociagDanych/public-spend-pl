@@ -1,7 +1,8 @@
 """Fetch the contract and result notices of one publication day into filtered items.
 
-A day is complete only when the number of notices listed per type reaches ``notice/stats``.
-A day window is midnight to midnight without a UTC offset: ``stats`` misreads an offset.
+A day is complete only when the notices listed per type are as many as ``notice/stats`` counts
+and all of them were published on that day, which the service cuts in UTC. A day window is
+sent without a UTC offset: ``stats`` misreads an offset.
 Contract notices are kept as first published; later changes, such as a moved deadline, are
 published as notices of another type, which is not read.
 """
@@ -11,7 +12,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from public_spend import privacy
@@ -41,11 +42,9 @@ def history_days(today: date | None = None) -> list[Partition]:
 
 
 def _window(day: date) -> dict[str, str]:
-    end = day + timedelta(days=1)
-    return {
-        "PublicationDateFrom": f"{day.isoformat()}T00:00:00",
-        "PublicationDateTo": f"{end.isoformat()}T00:00:00",
-    }
+    # Both ends name ``day``: the list reads one more day after the end, ``stats`` reads whole days.
+    midnight = f"{day.isoformat()}T00:00:00"
+    return {"PublicationDateFrom": midnight, "PublicationDateTo": midnight}
 
 
 def list_notices(client: Client, day: date, notice_type: str) -> list[dict]:
@@ -71,14 +70,27 @@ def list_notices(client: Client, day: date, notice_type: str) -> list[dict]:
 
 
 def day_notices(client: Client, day: date) -> dict[str, list[dict]]:
-    """The notices of both types. Raises ``Incomplete`` when two listings stay short."""
+    """The notices of both types published on ``day``.
+
+    Raises ``Incomplete`` when two listings differ from the statistics, or on a notice of another
+    day.
+    """
     for _ in range(2):
         listed = {kind: list_notices(client, day, kind) for kind in (RESULT, CONTRACT)}
         rows = json.loads(client.get(f"{URL}/stats", _window(day)))
         counted = {row["noticeType"]: row["numberOfNotices"] for row in rows}
-        if all(len(notices) >= counted.get(kind, 0) for kind, notices in listed.items()):
+        if any(_published(n) != day for notices in listed.values() for n in notices):
+            raise Incomplete("a notice of another day")
+        if all(len(notices) == counted.get(kind, 0) for kind, notices in listed.items()):
             return listed
-    raise Incomplete("fewer notices than the statistics count")
+    raise Incomplete("the list and the statistics count differently")
+
+
+def _published(notice: dict) -> date | None:
+    try:
+        return datetime.fromisoformat(notice["publicationDate"]).astimezone(UTC).date()
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def _contract(notice: dict, counts: Counter) -> Iterator[Record | Drop]:
