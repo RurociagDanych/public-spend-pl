@@ -68,11 +68,15 @@ def _read(
 
 
 def _party(party: object, role: str, known_ids: Container[str]) -> dict[str, object]:
-    reason = drop_reason(party, known_ids)
+    reason = drop_reason(party, known_ids, role == "buyer")
     if reason:
         raise _Dropped(reason)
     prefix = f"{role}_" if role else ""
-    return {f"{prefix}{name}": rule(party.get(name)) for name, rule in _PARTY.items()}
+    fields = {f"{prefix}{name}": rule(party.get(name)) for name, rule in _PARTY.items()}
+    if drop_reason(party, (), role == "buyer"):
+        # Kept by a KRS number only: the text may name a person, KRS supplies the name.
+        fields[f"{prefix}name"] = None
+    return fields
 
 
 @_guarded(Source.KRS)
@@ -136,7 +140,10 @@ def bzp_award(parsed: Mapping, known_ids: Container[str]) -> Record:
 
 @_guarded(Source.BZP)
 def bzp_lot_outcome(parsed: Mapping, known_ids: Container[str]) -> Record:
-    """The internal result of one BZP lot, the same whoever won. No party is read."""
+    """The internal result of one BZP lot, the same whoever won. No party is read.
+
+    Parsers pass 1 as the lot number of an undivided tender.
+    """
     rules = {
         "contract_notice_number": values.bzp_notice_number,
         "lot_number": values.lot_number,
@@ -147,6 +154,8 @@ def bzp_lot_outcome(parsed: Mapping, known_ids: Container[str]) -> Record:
     }
     required = ("contract_notice_number", "lot_number", "outcome", "published_on")
     fields = _read(parsed, rules, required)
+    if fields["contract_notice_number"] == clean(parsed.get("notice_number")):
+        raise _Dropped(Reason.MALFORMED)
     cancelled = fields["outcome"] == "cancelled"
     basis = values.cancellation_basis(parsed.get("cancellation_basis")) if cancelled else None
     return seal(Source.BZP, "lot_outcome", fields | {"cancellation_basis": basis})

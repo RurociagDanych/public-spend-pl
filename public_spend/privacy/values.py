@@ -31,7 +31,7 @@ _VOIVODESHIPS = {
         "zachodniopomorskie",
     )
 }
-_STREET = re.compile(r"(?<!\w)(?:ul|al|os|pl)\.|(?<!\w)(?:ulica|aleja|osiedle)(?!\w)")
+_STREET = re.compile(r"(?<!\w)(?:ul|al|os|pl|ulica|aleja|osiedle|plac)(?!\w)")
 _CITATION = re.compile(
     r"\bart\.? ?(\d{1,3}[a-z]?)(?: ust\.? ?\d{1,2})?(?: pkt\.? ?(\d{1,2}))?(?!\w)"
 )

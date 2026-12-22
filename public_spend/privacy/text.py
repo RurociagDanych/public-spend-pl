@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
 MAX_TEXT = 300
@@ -26,3 +27,10 @@ def clean(value: object) -> str | None:
 def fold(text: str) -> str:
     """Lowercase and remove Polish diacritics, so one pattern covers every spelling."""
     return text.casefold().translate(_PLAIN)
+
+
+def squash(text: str) -> str:
+    """Compatibility form with plain dashes and single spaces, for the PESEL search."""
+    return " ".join(
+        re.sub(r"[\u2010-\u2015\u2212]", "-", unicodedata.normalize("NFKC", text)).split()
+    )

@@ -379,3 +379,198 @@ def test_a_drop_leaves_only_a_counter():
     for _ in range(2):
         counter.add(privacy.bzp_award(lot(party(PERSON))), day)
     assert dict(counter.counts) == {(Source.BZP, day, Reason.NO_LEGAL_FORM): 2}
+
+
+# Review round: each row fails without the rule it names.
+P1, P2 = PESEL[:6], PESEL[6:]
+
+
+@pytest.mark.parametrize("gap", ["\u00a0", "  ", "\u2013", "\u2212"])
+def test_pesel_is_found_behind_unusual_separators(gap):
+    assert drop_reason({"name": f"Testowa {P1}{gap}{P2} sp. z o.o."}, ()) is Reason.PESEL
+
+
+NOT_A_COMPANY = [
+    "Fundacja Testowa biuro@",
+    "Fundacja Testowa www.example.com",
+    "Fundacja Testowa tel 1",
+    "Fundacja Testowa fax 1",
+    "Fundacja Testowa kom 1",
+    "Fundacja Testowa ul. Testowa 1",
+    "Fundacja Testowa al. Testowa 1",
+    "Fundacja Testowa os. Testowe 1",
+    "Testowa ulica Testowa sp. z o.o.",
+    "Fundacja Testowa 00-000 Testów",
+    "Fundacja Testowa PESEL",
+    "Fundacja Testowa 000 000 000",
+    "Gmina Testowo reprezentowana przez Osoba Testowa",
+    "1. Osoba Testowa 2. Testowa sp. z o.o.",
+    "1) Osoba Testowa Test Ltd",
+    "Osoba Testowa wraz z Testowa sp. z o.o.",
+]
+PERSONS = [
+    "Osoba Testowa JDG Test Ltd",
+    "Osoba Testowa CEIDG Test Ltd",
+    "Osoba Testowa jednoosobowa firma Test Ltd",
+    "Osoba Testowa osoba fizyczna Test Ltd",
+    "Pan Osoba Testowa Test Ltd",
+]
+
+
+@pytest.mark.parametrize("name", NOT_A_COMPANY)
+def test_contact_address_and_person_text_is_dropped(name):
+    for buyer in (False, True):
+        assert drop_reason({"name": name}, (), buyer) is Reason.MIXED
+
+
+@pytest.mark.parametrize("name", PERSONS)
+def test_sole_trader_markers(name):
+    assert drop_reason({"name": name}, ()) is Reason.SOLE_TRADER
+
+
+def test_civil_partnership_written_without_dots():
+    assert drop_reason({"name": "Osoba Testowa s c Testowa S.A."}, ()) is Reason.CIVIL_PARTNERSHIP
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Testowa S.A. w Testowie",
+        "Testowa sp. z o.o. we Wrocławiu",
+        "Testowa S.A. z siedzibą w Testowie Dolnym",
+        "Miejski Zakład Komunikacji w Testowie",
+        "Miejski Zakład Gospodarki Testowej",
+        "Gminny Zakład Wodociągów w Testowie",
+        "Gminny Zakład Usług Komunalnych w Testowie",
+        "Powiatowy Zakład Opieki Zdrowotnej",
+        "Gminny Zakład Komunalny w Testowie",
+    ],
+)
+def test_seat_suffix_institute_and_public_service_are_kept(name):
+    assert drop_reason({"name": name}, ()) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Miejski Zakład Pogrzebowy Osoba Testowa",
+        "Regionalny Zakład Kominiarski Osoba Testowa",
+        "Testowa w Testowie",
+    ],
+)
+def test_trade_workshop_is_not_a_public_body(name):
+    assert drop_reason({"name": name}, ()) is Reason.NO_LEGAL_FORM
+
+
+def _cases(template, words):
+    return [template.format(word) for word in words.split(",")]
+
+
+BUYERS = [
+    "Szpital w Testowie",
+    *_cases(
+        "Zespół {} w Testowie",
+        "Szkół,Szkolno-Przedszkolny,Opieki Zdrowotnej,Placówek,Żłobków,Przedszkoli,Składnic",
+    ),
+    *_cases(
+        "Zarząd {} w Testowie",
+        "Dróg,Budynków,Zasobu,Zieleni,Infrastruktury,Transportu,Nieruchomości,Inwestycji",
+    ),
+    *_cases(
+        "Zakład {} w Testowie",
+        "Karny,Gospodarowania,Gospodarki,Wodociągów,Usług Komunalnych,Opieki",
+    ),
+    *_cases("Dom {} w Testowie", "Pomocy,Kultury,Dziecka"),
+    *_cases(
+        "Ośrodek {} w Testowie",
+        "Pomocy,Kultury,Sportu,Szkolenia,Szkolno-Wychowawczy,Wsparcia,Rehabilitacji,Doradztwa",
+    ),
+    *_cases(
+        "Centrum {} w Testowie",
+        "Usług,Kultury,Opiekuńczo-Mieszkalne,Kształcenia,Sportu,Rekreacji,Zdrowia,Onkologii,"
+        "Pomocy,Badań",
+    ),
+    *_cases("Szkoła {} w Testowie", "Podstawowa,Główna,Wyższa,Policji"),
+    *_cases("Przedszkole {} w Testowie", "nr 1,Miejskie,Publiczne,Samorządowe"),
+    "Akademia Testowa",
+    "Izba Administracji Skarbowej",
+    *_cases("Agencja {} Testowa", "Mienia,Restrukturyzacji,Rozwoju"),
+    *_cases("Kancelaria {}", "Sejmu,Senatu,Prezesa,Prezydenta"),
+    *_cases(
+        "{} w Testowie", "Filharmonia,Muzeum,Teatr,Biblioteka,Opera,Instytut,Inspektorat,Oddział"
+    ),
+    *_cases("Stacja {} w Testowie", "Sanitarno-Epidemiologiczna,Pogotowia Ratunkowego"),
+    *_cases("{} w Testowie", "Żłobek,Żłobki,Bursa"),
+    "Miasto Testów Nad Testem",
+    "1 Akademia Testowa",
+    "Samodzielna Miejska Akademia Testowa",
+    *_cases(
+        "{} Akademia Testowa",
+        "Publiczna,Miejska,Gminna,Miejsko-Gminna,Powiatowa,Wojewódzka,Państwowa,Narodowa,"
+        "Krajowa,Regionalna,Centralna,Specjalistyczna,Uniwersytecka,Kliniczna,Wojskowa,"
+        "Samorządowa,Specjalna,Integracyjna,Młodzieżowa,Komunalna,Akademicka,Dolnośląska,"
+        "Kujawsko-Pomorska,Lubelska,Lubuska,Łódzka,Małopolska,Mazowiecka,Opolska,Podkarpacka,"
+        "Podlaska,Pomorska,Śląska,Świętokrzyska,Warmińsko-Mazurska,Wielkopolska,"
+        "Zachodniopomorska",
+    ),
+    *_cases("{} Teatr Testowy", "Miejski,Miejskie,Publiczny,Publiczne"),
+    "Instytut Testowy PAN",
+]
+
+
+@pytest.mark.parametrize("name", BUYERS)
+def test_public_buyer_is_kept_as_a_buyer_only(name):
+    assert drop_reason({"name": name}, (), True) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Szpital w Testowie",
+        "Akademia Testowa",
+        "Centrum Usług Testowych",
+        "Niepubliczne Przedszkole Osoba Testowa",
+        "Szkoła Językowa Osoba Testowa",
+        "Centrum Medyczne Osoba Testowa",
+    ],
+)
+def test_wide_buyer_rules_do_not_cover_these(name):
+    buyer = "Osoba" not in name
+    assert drop_reason({"name": name}, (), not buyer) is Reason.NO_LEGAL_FORM
+
+
+def test_buyer_rules_apply_to_the_buyer_role_in_a_record():
+    school = party("Akademia Testowa")
+    assert privacy.bzp_award(lot(party()) | {"buyer": school}).fields["buyer_name"]
+    assert privacy.bzp_award(lot(school)) == Drop(Source.BZP, Reason.NO_LEGAL_FORM)
+
+
+def test_name_kept_by_number_only_is_blanked():
+    for role, name in (("winner", PERSON), ("buyer", PERSON)):
+        record = privacy.bzp_award(lot(party()) | {role: party(name)}, {NIP})
+        assert (record.fields[f"{role}_name"], record.fields[f"{role}_nip"]) == (None, NIP)
+    company = INPUTS[privacy.krs_company] | {"name": PERSON}
+    assert privacy.krs_company(company, {NIP}).fields["name"] is None
+    assert privacy.bzp_award(lot(party()), {NIP}).fields["winner_name"] == COMPANY
+
+
+@pytest.mark.parametrize(
+    "street",
+    [
+        "ul Testowa",
+        "Testów al Testowa",
+        "os Testowe",
+        "pl Testowy",
+        "plac Testowy",
+        "ulica Testowa",
+        "osiedle Testowe",
+    ],
+)
+def test_street_without_a_dot_is_not_a_locality(street):
+    record = privacy.krs_company(INPUTS[privacy.krs_company] | {"locality": street})
+    assert record.fields["locality"] is None
+
+
+def test_lot_outcome_refuses_the_result_number_as_the_contract_number():
+    parsed = lot(None) | {"contract_notice_number": RESULT_NUMBER}
+    assert privacy.bzp_lot_outcome(parsed) == Drop(Source.BZP, Reason.MALFORMED)

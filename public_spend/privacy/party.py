@@ -10,7 +10,7 @@ from collections.abc import Container, Mapping
 
 from public_spend.privacy.identifiers import has_pesel, normalise_nip, normalise_regon
 from public_spend.privacy.records import Reason
-from public_spend.privacy.text import clean, fold
+from public_spend.privacy.text import clean, fold, squash
 
 _POLISH_FORMS = (
     r"sp\.? ?z ?o\.? ?o\.?",
@@ -78,10 +78,39 @@ _OPENINGS = (
     r"samodzielny publiczny",
     r"spzoz",
     r"(?:gminny|miejski|powiatowy|wojewodzki|panstwowy|narodowy|regionalny) "
-    r"(?:osrodek|zaklad|zarzad|zespol|szpital|urzad|inspektorat|fundusz|instytut|dom pomocy)",
+    r"(?:osrodek|zarzad|zespol|szpital|urzad|inspektorat|fundusz|instytut|dom pomocy"
+    r"|zaklad (?:komunikacji|gospodarki|wodociagow|uslug komunalnych|opieki|komunalny))",
     r"szpital (?:powiatowy|wojewodzki|specjalistyczny|uniwersytecki|kliniczny)",
     r"zespol szkol",
     r"szkola podstawowa nr",
+)
+
+# Contracting authorities only: a winner with such a name can be a sole trader.
+_BUYER_ADJECTIVE = (
+    r"(?:(?:\d+|(?:samodzieln|publiczn|miejsk|gminn|miejsko-gminn|powiatow|wojewodzk|panstwow|narodow"
+    r"|krajow|regionaln|centraln|specjalistyczn|uniwersyteck|kliniczn|wojskow|samorzadow|specjaln"
+    r"|integracyjn|mlodziezow|komunaln|akademick|dolnoslask|kujawsko-pomorsk|lubelsk|lubusk|lodzk"
+    r"|malopolsk|mazowieck|opolsk|podkarpack|podlask|pomorsk|slask|swietokrzysk|warminsko-mazursk"
+    r"|wielkopolsk|zachodniopomorsk)(?:i|y|a|e|ie)) ){0,3}"
+)
+_BUYER_OPENINGS = (
+    r"szpital",
+    r"zespol (?:szkol|szkolno|opieki|placowek|zlobkow|przedszkoli|skladnic)",
+    r"zarzad (?:drog|budynkow|zasobu|zieleni|infrastruktury|transportu|nieruchomosci|inwestycji)",
+    r"zaklad (?:karny|gospodarowania|gospodarki|wodociagow|uslug komunalnych|opieki)",
+    r"dom (?:pomocy|kultury|dziecka)",
+    r"osrodek (?:pomocy|kultury|sportu|szkolenia|szkolno|wsparcia|rehabilitacji|doradztwa)",
+    r"centrum (?:uslug|kultury|opiekunczo|ksztalcenia|sportu|rekreacji|zdrowia|onkologii|pomocy"
+    r"|badan)",
+    r"szkola (?:podstawowa|glowna|wyzsza|policji)",
+    r"przedszkole (?:nr|miejskie|publiczne|samorzadowe)",
+    r"akademia",
+    r"izba administracji",
+    r"agencja (?:mienia|restrukturyzacji|rozwoju)",
+    r"kancelaria (?:sejmu|senatu|prezesa|prezydenta)",
+    r"(?:filharmonia|muzeum|teatr|biblioteka|opera|instytut|inspektorat|oddzial)",
+    r"stacja (?:sanitarno|pogotowia)",
+    r"(?:zlobek|zlobki|bursa|miasto)",
 )
 
 
@@ -95,14 +124,22 @@ _CAPITAL = _ending(_CAPITAL_FORMS)
 _FOREIGN = _ending(_FOREIGN_FORMS)
 _ABROAD = _ending(_ABROAD_FORMS)
 _OPENING = re.compile(rf"(?:{'|'.join(_OPENINGS)})(?= \S)")
+_BUYER = re.compile(rf"{_BUYER_ADJECTIVE}(?:{'|'.join(_BUYER_OPENINGS)})(?!\w)")
 _WHOLE_NAMES = ("zaklad ubezpieczen spolecznych",)
 _STATUS = re.compile(r" w (?:likwidacji|upadlosci(?: likwidacyjnej)?|restrukturyzacji)$")
+_SEAT = re.compile(r" (?:z siedziba )?we? [\w-]+(?: [\w-]+)?$")
 
-_CIVIL = re.compile(r"(?<!\w)(?:s\. ?c\.?|sc)(?!\w)|spolk[ai] cywiln")
+_CIVIL = re.compile(r"(?<!\w)(?:s[. ] ?c\.?|sc)(?!\w)|spolk[ai] cywiln")
 _SOLE_TRADER = re.compile(
-    r"prowadzac|dzialalnosc gospodarcz|dzialajac|pod firma|wlasciciel|w spadku|\bpan(?:i|a)?\b"
+    r"prowadzac|jednoosobow|osoba fizyczna|\bceidg\b|\bjdg\b|dzialalnosc gospodarcz|dzialajac"
+    r"|pod firma|wlasciciel|w spadku|\bpan(?:i|a)?\b(?!$)"
 )
-_MIXED = re.compile(r"konsorcj|consorti|\blider|\boraz\b|[;|+/]")
+_MIXED = re.compile(r"konsorcj|consorti|\blider|\boraz\b|wraz z|reprezent|(?:^| )\d ?[.)] |[;|+/]")
+_NOT_A_NAME = re.compile(
+    r"@|www\.|(?<!\w)(?:tel|fax|kom)\b|(?<!\w)(?:ul|al|os)\.|\bulica\b|\d{2}-\d{3}(?!\d)"
+    r"|\bpesel\b"
+    r"|\d(?:[ .-]?\d){8}"
+)
 
 
 def _split_forms(name: str, abroad: bool) -> tuple[str, bool]:
@@ -139,7 +176,7 @@ def is_abroad(country: object) -> bool:
     return bool(text) and text.upper() not in ("PL", "POL", "POLSKA", "POLAND")
 
 
-def drop_reason(party: object, known_ids: Container[str]) -> Reason | None:
+def drop_reason(party: object, known_ids: Container[str], buyer: bool = False) -> Reason | None:
     """Return why ``party`` must be dropped, or None when it is a legal entity.
 
     ``known_ids`` holds the NIP and REGON numbers of companies already stored from KRS. A known
@@ -147,7 +184,7 @@ def drop_reason(party: object, known_ids: Container[str]) -> Reason | None:
     """
     if not isinstance(party, Mapping):
         return Reason.MALFORMED
-    if party.get("pesel") or any(has_pesel(value) for value in _values(party)):
+    if party.get("pesel") or any(has_pesel(squash(value)) for value in _values(party)):
         return Reason.PESEL
     name = clean(party.get("name"))
     if not name:
@@ -159,6 +196,11 @@ def drop_reason(party: object, known_ids: Container[str]) -> Reason | None:
         return Reason.CIVIL_PARTNERSHIP
     if _SOLE_TRADER.search(folded):
         return Reason.SOLE_TRADER
+    if _NOT_A_NAME.search(folded):
+        return Reason.MIXED
+    seat = _SEAT.search(folded)
+    if seat and _split_forms(name[: seat.start()], False)[1]:
+        name = name[: seat.start()]
     head, has_form = _split_forms(name, is_abroad(party.get("country")))
     if _MIXED.search(folded) or "," in head:
         return Reason.MIXED
@@ -169,6 +211,8 @@ def drop_reason(party: object, known_ids: Container[str]) -> Reason | None:
     if any(number and number in known_ids for number in ids):
         return None
     if has_form and re.search(r"\w", head):
+        return None
+    if buyer and _BUYER.match(fold(head)):
         return None
     if _OPENING.match(fold(head)) or fold(head) in _WHOLE_NAMES:
         return None
