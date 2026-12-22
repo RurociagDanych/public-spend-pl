@@ -591,3 +591,38 @@ def test_report_names_why_an_outcome_is_not_linked():
         "not_collected": 1,
         "linked": 1,
     }
+
+
+PUBLIC_BUYER = "Testowe Centrum Danych"
+
+
+@pytest.mark.parametrize(("name", "kind"), [(PUBLIC_BUYER, "1.1.1"), ("4. Wojskowy Test", "1.1.6")])
+def test_a_public_body_buyer_is_kept_on_notices_and_awards(name, kind):
+    extra = {"organizationName": name, "clientType": kind}
+
+    items = run(Api(contract(**extra), single() | extra))
+
+    assert records(items, "contract_notice")[0]["buyer_name"] == name
+    assert records(items, "award")[0]["buyer_name"] == name
+    assert "public_body" not in str([dict(i.fields) for i in items if isinstance(i, Record)])
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "reason"),
+    [
+        (PERSON, "1.1.1", Reason.NO_LEGAL_FORM),
+        (PUBLIC_BUYER, "1.5", Reason.NO_LEGAL_FORM),
+        (PUBLIC_BUYER, None, Reason.NO_LEGAL_FORM),
+        (f"Centrum Testowe {PERSON} s.c.", "1.1.1", Reason.CIVIL_PARTNERSHIP),
+        (f"Centrum Testowe prowadzone: {PERSON}, jednoosobowo", "1.1.1", Reason.SOLE_TRADER),
+        (f"Centrum Testowe {PLANTED[1]}", "1.1.1", Reason.MIXED),
+        (f"Centrum Testowe {PESEL}", "1.1.1", Reason.PESEL),
+    ],
+)
+def test_the_public_body_class_keeps_no_person_and_no_contact_data(name, kind, reason):
+    extra = {"organizationName": name, "clientType": kind}
+
+    items = run(Api(contract(**extra), single() | extra))
+
+    assert records(items, "contract_notice") == records(items, "award") == []
+    assert items.count(Drop(Source.BZP, reason)) == 2

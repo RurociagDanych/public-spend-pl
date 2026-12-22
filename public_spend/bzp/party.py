@@ -61,6 +61,9 @@ def party(name: object, raw_id: object, city: object, province: object, country:
 
 
 def buyer(notice: Mapping) -> dict:
-    """The contracting authority of a notice."""
+    """The contracting authority of a notice. ``public_body`` is not stored: the filter reads it."""
     keys = ("Name", "NationalId", "City", "Province", "Country")
-    return party(*(notice.get(f"organization{key}") for key in keys))
+    kind = notice.get("clientType")
+    # The classes 1.1.x are the authorities of the public finance sector.
+    public = isinstance(kind, str) and kind.startswith("1.1.")
+    return party(*(notice.get(f"organization{key}") for key in keys)) | {"public_body": public}

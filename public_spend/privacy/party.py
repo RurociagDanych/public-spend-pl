@@ -129,7 +129,7 @@ _FOREIGN = _ending(_FOREIGN_FORMS)
 _ABROAD = _ending(_ABROAD_FORMS)
 _OPENING = re.compile(rf"(?:{'|'.join(_OPENINGS)})(?= \S)")
 _BUYER = re.compile(rf"{_BUYER_ADJECTIVE}(?:{'|'.join(_BUYER_OPENINGS)})(?!\w)")
-# A buyer that TED classes as a public authority or body still needs a word naming an institution.
+# A buyer that its source calls a public body still needs a word naming an institution.
 _PUBLIC_WORD = re.compile(
     r"\b(?:szpital|centrum|zespol|osrodek|zaklad|instytut|agencja|dyrekcja|komenda|baza|oddzial"
     r"|biuro|nadlesnictwo|uniwersytet|akademia|politechnika|gmina|urzad|wojskowy|strazy"
