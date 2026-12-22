@@ -13,7 +13,7 @@ from public_spend.privacy.records import Reason
 from public_spend.privacy.text import clean, fold, squash
 
 _POLISH_FORMS = (
-    r"sp\.? ?z ?o\.? ?o\.?",
+    r"sp\.? ?z\.? ?o\.? ?o\.?",
     r"spolka z ograniczona odpowiedzialnoscia",
     r"spolka z o\.? ?o\.?",
     r"s\. ?a\.?",
@@ -23,6 +23,9 @@ _POLISH_FORMS = (
     r"sp(?:\. ?| )j\.?",
     r"spolka jawna",
     r"sp(?:\. ?| )k\.?",
+    r"sp\.? ?k\. ?a\.?",
+    r"sp\.? jawna",
+    r"sp\.? komandytowa",
     r"spolka komandytowa",
     r"s\. ?k\. ?a\.?",
     r"spolka komandytowo ?- ?akcyjna",
@@ -110,6 +113,7 @@ _BUYER_OPENINGS = (
     r"kancelaria (?:sejmu|senatu|prezesa|prezydenta)",
     r"(?:filharmonia|muzeum|teatr|biblioteka|opera|instytut|inspektorat|oddzial)",
     r"stacja (?:sanitarno|pogotowia)",
+    r"(?:regionalna )?baza (?:logistyczna|lotnictwa|morska)",
     r"(?:zlobek|zlobki|bursa|miasto)",
 )
 
@@ -125,6 +129,14 @@ _FOREIGN = _ending(_FOREIGN_FORMS)
 _ABROAD = _ending(_ABROAD_FORMS)
 _OPENING = re.compile(rf"(?:{'|'.join(_OPENINGS)})(?= \S)")
 _BUYER = re.compile(rf"{_BUYER_ADJECTIVE}(?:{'|'.join(_BUYER_OPENINGS)})(?!\w)")
+# A buyer that TED classes as a public authority or body still needs a word naming an institution.
+_PUBLIC_WORD = re.compile(
+    r"\b(?:szpital|centrum|zespol|osrodek|zaklad|instytut|agencja|dyrekcja|komenda|baza|oddzial"
+    r"|biuro|nadlesnictwo|uniwersytet|akademia|politechnika|gmina|urzad|wojskowy|strazy"
+    r"|narodowy bank)\b"
+)
+# The number that opens the name of a military unit is not a list of parties.
+_UNIT_NUMBER = re.compile(r"\d{1,3} ?\. ?(?=wojskow|regionaln|baza )")
 _WHOLE_NAMES = ("zaklad ubezpieczen spolecznych",)
 _STATUS = re.compile(r" w (?:likwidacji|upadlosci(?: likwidacyjnej)?|restrukturyzacji)$")
 _SEAT = re.compile(r" (?:z siedziba )?we? [\w-]+(?: [\w-]+)?$")
@@ -199,6 +211,11 @@ def drop_reason(
         return Reason.MIXED if _CONTACT.search(fold(name)) else None
     # Quotes are stripped so that a quoted form or marker is read like a bare one.
     name = " ".join(re.sub(r"[\"'„”“«»]", " ", name).split())
+    # A stray closing comma, and a second form glued to the first one.
+    name = re.sub(r"(?i)(?<=o\.o\.)(?=sp)", " ", name.rstrip(" ,"))
+    number = _UNIT_NUMBER.match(fold(name)) if buyer else None
+    if number:
+        name = name[number.end() :]
     folded = fold(name)
     if _CIVIL.search(folded):
         return Reason.CIVIL_PARTNERSHIP
@@ -206,6 +223,8 @@ def drop_reason(
         return Reason.SOLE_TRADER
     if _NOT_A_NAME.search(folded):
         return Reason.MIXED
+    if buyer and party.get("public_body") is True and _PUBLIC_WORD.search(folded):
+        return None
     seat = _SEAT.search(folded)
     if seat and _split_forms(name[: seat.start()], False)[1]:
         name = name[: seat.start()]

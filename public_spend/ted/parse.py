@@ -15,6 +15,11 @@ from public_spend.ted.identifiers import polish_identifiers
 
 _ROOT = "{urn:oasis:names:specification:ubl:schema:xsd:ContractAwardNotice-2}ContractAwardNotice"
 _WON = "selec-w"
+# Buyer legal types that no natural person can have. Undertakings, subsidised entities and
+# holders of special rights are left out.
+_PUBLIC_TYPES = frozenset(
+    {"cga", "ra", "la", "body-pl", "body-pl-cga", "body-pl-ra", "body-pl-la", "grp-p-aut"}
+)
 
 
 @dataclass(frozen=True)
@@ -70,6 +75,27 @@ def _party(organisation: ET.Element) -> dict[str, object]:
     }
 
 
+def _public_bodies(root: ET.Element) -> set[str | None]:
+    """The organisations that the notice classes as a public authority or body."""
+    return {
+        _text(party, "Party/PartyIdentification/ID")
+        for party in _find(root, "ContractingParty")
+        for code in _find(party, "ContractingPartyType/PartyTypeCode")
+        if code.get("listName") == "buyer-legal-type" and code.text in _PUBLIC_TYPES
+    }
+
+
+def _framework(lot: ET.Element | None) -> bool:
+    """True for a framework agreement: each of its winners can carry the same ceiling."""
+    codes = lot.iter() if lot is not None else ()
+    return any(
+        code.tag.endswith("}ContractingSystemTypeCode")
+        and code.get("listName") == "framework-agreement"
+        and code.text != "none"
+        for code in codes
+    )
+
+
 def _cpv(element: ET.Element | None) -> str | None:
     path = "ProcurementProject/MainCommodityClassification/ItemClassificationCode"
     return _text(element, path)
@@ -110,6 +136,7 @@ def parse_notice(body: bytes) -> list[Award]:
         "notice_id": f"{_text(root, 'ID')}-{_text(root, 'VersionID')}",
         "changes_notice": changed[0].text if changed else None,
     }
+    public = _public_bodies(root)
     awards = []
     for lot_result in _find(result, "LotResult"):
         if _text(lot_result, "TenderResultCode") != _WON:
@@ -138,6 +165,7 @@ def parse_notice(body: bytes) -> list[Award]:
                         "value": amounts[0].text if amounts else None,
                         "currency": amounts[0].get("currencyID") if amounts else None,
                         "tender_id": key,
+                        "framework": _framework(lots.get(lot)),
                         "tenderers": len(tenderers),
                         "awarded_on": min(
                             filter(None, (_date(c, "AwardDate") for c in signed)), default=None
@@ -146,7 +174,9 @@ def parse_notice(body: bytes) -> list[Award]:
                             filter(None, (_date(c, "IssueDate") for c in signed)), default=None
                         ),
                     },
-                    buyer=_party(organisations[buyer]) if buyer else None,
+                    buyer=_party(organisations[buyer]) | {"public_body": buyer in public}
+                    if buyer
+                    else None,
                     winners=[_party(organisations[_text(t, "ID")]) for t in tenderers],
                 )
             )

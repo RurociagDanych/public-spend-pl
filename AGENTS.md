@@ -29,6 +29,8 @@
 - A party is dropped unless a rule proves it is a legal entity. Change a rule together with a test.
 - Never log parsed values or response bodies. `lot_outcome` records are internal.
 - Known limit: a person joined to a company name by `i` or a dash before the legal form is kept.
+- Known limit: the public body class of a buyer is the publisher's claim; a person mislabelled so,
+  with an institution word in the name, is kept.
 
 ## Fixtures
 

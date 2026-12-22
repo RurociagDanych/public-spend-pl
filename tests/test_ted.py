@@ -8,9 +8,11 @@ from decimal import Decimal
 import pytest
 
 from public_spend import __main__ as cli
+from public_spend import privacy
 from public_spend.fetch import Client, Response
 from public_spend.landing import Partition, partition_path
 from public_spend.privacy import Drop, Reason, Record, Source
+from public_spend.privacy.party import drop_reason
 from public_spend.ted import collect
 from public_spend.ted.identifiers import polish_identifiers
 from public_spend.ted.parse import parse_notice
@@ -282,3 +284,49 @@ def test_a_listed_notice_missing_from_the_package_leaves_the_day_unfinished():
 def test_history_is_the_finished_days_of_twelve_months():
     days = collect.history_days(date(2026, 12, 22))
     assert (days[0].day, days[-1].day, len(days)) == (date(2025, 12, 22), date(2026, 12, 21), 365)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Testowe Centrum Danych", "4. Wojskowy Szpital Testowy", "Gmina Testowo, Urzad Testowy"],
+)
+def test_a_public_body_buyer_is_kept(name):
+    buyer = {"name": name, "public_body": True}
+    assert drop_reason(buyer, (), True) is None
+
+
+@pytest.mark.parametrize(
+    "buyer",
+    [
+        {"name": "Anna Testowa", "public_body": True},
+        {"name": "Centrum Testowe Anna Testowa", "public_body": False},
+        {"name": "Centrum Testowe Anna Testowa s.c.", "public_body": True},
+        {"name": "2. Anna Testowa", "public_body": False},
+    ],
+)
+def test_a_person_stays_dropped_as_a_buyer(buyer):
+    assert drop_reason(buyer, (), True) is not None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Test sp. z o.o.,",
+        "Test sp. z.o.o",
+        "Test sp.z o.o.sp.k.",
+        "Test sp. z o. o. sp. k. a.",
+        "Test sp. komandytowa",
+    ],
+)
+def test_common_legal_form_spellings_keep_a_company(name):
+    assert drop_reason({"name": name}, ()) is None
+
+
+def test_a_framework_agreement_is_marked():
+    plain = records(notice())
+    assert not any(r.fields["framework"] for r in plain if isinstance(r, privacy.Record))
+    code = tag("ContractingSystemTypeCode", "fa-wo-rc", listName="framework-agreement")
+    marked = records(
+        notice().replace(b"</ProcurementProjectLot>", code.encode() + b"</ProcurementProjectLot>")
+    )
+    assert all(r.fields["framework"] for r in marked if isinstance(r, privacy.Record))

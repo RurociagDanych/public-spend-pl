@@ -43,6 +43,8 @@ Lands the award notices of Polish buyers of the last 365 finished days, one file
 day, with one row per winner and lot. A rerun resumes and adds the days that are new. A row of a
 joint tender carries the value only once: join its parties by `publication_number` and
 `tender_id`. A row whose `changes_notice` is set corrects an earlier notice, which stays stored.
+Each winner of a `framework` agreement can carry the same ceiling: in a sum count equal values once
+per notice and lot.
 
 ## BZP
 
