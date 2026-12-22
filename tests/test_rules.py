@@ -161,6 +161,13 @@ def test_lint_error_is_refused(repo):
     assert "bad.py:1: ruff:F401" in checks.check_staged(repo)
 
 
+def test_sql_is_allowed_in_the_dbt_project_only(repo):
+    stage(repo, "transform/models/one.sql", "select 1\n")
+    assert checks.check_staged(repo) == []
+    stage(repo, "dump.sql", "select 1\n")
+    assert checks.check_staged(repo) == ["dump.sql:1: file-type"]
+
+
 def test_value_in_a_file_name_is_not_echoed(repo):
     stage(repo, f"{DENIED}.md", "fine\n")
     problems = checks.check_staged(repo)

@@ -14,6 +14,8 @@ from gates.identity import identity_problems, message_form_problems
 # Allowed file types. Everything else (data, dumps, notebooks, archives, env files) is refused.
 ALLOWED_SUFFIXES = {".py", ".md", ".toml", ".yml", ".yaml"}
 HOOKS = {"pre-commit", "commit-msg", "pre-push"}
+# SQL is allowed for the dbt project only, so a database dump elsewhere stays refused.
+SQL_DIR = "transform"
 ALLOWED_NAMES = HOOKS | {".gitignore", ".python-version", "LICENSE", "uv.lock"}
 MAX_BYTES = 200_000
 MESSAGE_FILE = ".commit-message"
@@ -32,7 +34,11 @@ def _file_rules(entry: Entry, data: bytes) -> list[str]:
         rules.append("file-mode")
     if (
         path.parts[0] == "data"
-        or (path.name not in ALLOWED_NAMES and path.suffix not in ALLOWED_SUFFIXES)
+        or not (
+            path.name in ALLOWED_NAMES
+            or path.suffix in ALLOWED_SUFFIXES
+            or (path.suffix == ".sql" and path.parts[0] == SQL_DIR)
+        )
     ):
         rules.append("file-type")
     if len(data) > MAX_BYTES:
