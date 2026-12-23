@@ -137,7 +137,7 @@ def main() -> int:
         return 2
     data_dir = Path(directory)
     # Artificial rows must never mix with fetched ones.
-    if (data_dir / "landing").exists() or (data_dir / "portal.duckdb").exists():
+    if data_dir.exists() and any(data_dir.iterdir()):
         print(f"demo: {data_dir} already holds data, use an empty directory", file=sys.stderr)
         return 2
     seed(data_dir, datetime.now(UTC).date())

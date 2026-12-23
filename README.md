@@ -46,16 +46,17 @@ flowchart LR
 
 ## What is left out, and why
 
-- **Natural persons and sole traders.** A party is dropped unless a rule shows it is a legal entity;
-  only the drop is counted. So buyer totals are lower than what was spent.
+- **Natural persons and sole traders.** A party is dropped unless a rule on its name or register
+  legal form takes it for a legal entity; of a dropped party only the drop is counted. So buyer
+  totals are lower than what was spent. The name rules can be wrong ([known gaps](#known-gaps)).
 - **Street addresses and persons named in register extracts.** Not in the field allowlist. Company
   names that contain a surname stay.
 - **Tender and project titles.** Free text can name people. Awards link to the official notice.
 - **Response bodies.** Never written to disk.
 - **Links by name.** A match on name alone is a guess while the register is incomplete, so it is
   computed but not published.
-- **Some amounts from totals.** Framework ceilings, implausibly large values, repeats and BZP copies
-  of TED awards are not added up ([rules](docs/DATA_MODEL.md#rules-for-totals)).
+- **Some amounts from totals.** TED framework ceilings, implausibly large values, repeats and exact
+  BZP copies of TED awards are not added up. BZP does not mark frameworks ([rules](docs/DATA_MODEL.md#rules-for-totals)).
 
 ## Other places to look
 
@@ -66,8 +67,9 @@ notices), [e-Zamowienia](https://ezamowienia.gov.pl/) (BZP notices) and
 [Rejestr.io](https://rejestr.io/) already combines register data with EU grants and state aid, and
 also covers persons, their connections and financial statements (as its site said on 2026-12-23).
 
-This project is narrower. It puts tender awards next to grants per company, leaves persons out,
-states what each total omits, and publishes the whole pipeline as code.
+This project is narrower. It covers tender awards and EU grants in one place (grants are not yet
+linked to companies), aims to leave persons out, states what its totals omit, and publishes the
+whole pipeline as code.
 
 ## Quick start
 
@@ -82,7 +84,8 @@ uv run python -m public_spend.portal
 ```
 
 Open <http://127.0.0.1:8000/> and search for `Testowa`. The portal is in Polish. To start over,
-delete `data/demo`. Real data: see [Operations](docs/OPERATIONS.md#daily-run); the first daily run
+delete `data/demo`. Use another data
+directory for real data, or invented and fetched rows mix. Real data: see [Operations](docs/OPERATIONS.md#daily-run); the first daily run
 takes hours.
 
 ## Configuration
@@ -138,6 +141,8 @@ are in [Operations](docs/OPERATIONS.md#containers).
 - The reuse terms of BZP are unclear ([details](docs/DATA_SOURCES.md#bzp)).
 - The filter keeps a person joined to a company name before its legal form, and trusts the
   publisher when it calls a buyer a public body.
+- It also keeps a name that opens like a public body, foundation or cooperative even when a
+  person's name follows, so a sole trader with such a trade name passes.
 - The web app has no TLS, rate limit or thread limit of its own.
 - The containers were checked with artificial data only, not against live KRS or BZP.
 - Hosted CI has not run yet; no check enforces source file length.

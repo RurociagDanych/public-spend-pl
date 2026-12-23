@@ -52,7 +52,8 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 - Add up `summable_value` (`summable_eu_amount` for grants) only, and `summable_company_value` for
   a company, per currency. Nothing is
   converted. `value` is the amount as published; `value_status` says why it is not summed.
-- `framework`: a framework agreement gives a ceiling, not spending, so it enters no total.
+- `framework`: a framework agreement gives a ceiling, not spending, so a TED row marked as one
+  enters no total. BZP rows carry no such mark, so BZP totals can hold ceilings.
 - Joint bids: one row carries the value, so a buyer or month counts it once; the other bidders are
   `joint_partner`. The notices do not give the shares, so no company total holds a joint bid: show
   those awards beside the total. `joint_bid` marks them.
@@ -61,7 +62,8 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
   a lost decimal comma or a NIP typed as the value, but some are real. The row stays with its
   published amount and is counted in `monthly_summary` and `source_status`. Say next to a total
   that it leaves these out; wrong amounts below the limit remain.
-- An award to a sole trader is never stored, so it is missing from the total of its buyer.
+- An award to a party the filter takes for a sole trader is not stored, so it is missing from the
+  total of its buyer. The name rules can miss one.
 - `repeated`: a TED row with the procedure, winner, lot, value, currency and contract date of a row
   in a later notice, which keeps the value. Buyers list earlier contracts again in new notices.
 - TED and BZP overlap: a BZP row with the buyer, winner, value, currency and contract date of a

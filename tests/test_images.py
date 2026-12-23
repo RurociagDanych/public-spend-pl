@@ -37,10 +37,21 @@ def test_a_screenshot_without_metadata_is_allowed():
         png(chunk(b"iCCP", b"name\0\0")),
         png(chunk(b"gAMA", b"free text here")),
         png() + b"trailing",
+        png(chunk(b"PLTE", b"/ho" b"me/someone secret")),
+        png(chunk(b"sRGB", b"a"), chunk(b"sRGB", b"b")),
+        png(chunk(b"IDAT", zlib.compress(b"\0\0")), chunk(b"IDAT", b"text")),
     ],
 )
 def test_a_screenshot_with_metadata_is_refused(data):
     assert rules("docs/images/page.png", data) == ["image-metadata"]
+
+
+def test_image_data_that_is_not_pixels_is_refused():
+    start = png()[:33]
+    end = chunk(b"IEND")
+    assert rules("docs/a.png", start + chunk(b"IDAT", b"plain text") + end) == ["image-format"]
+    hidden = chunk(b"IDAT", zlib.compress(b"\0\0") + b"plain text")
+    assert rules("docs/a.png", start + hidden + end) == ["image-metadata"]
 
 
 def test_images_elsewhere_or_in_another_format_are_refused():
