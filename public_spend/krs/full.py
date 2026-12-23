@@ -150,6 +150,11 @@ class _Run:
             self.report(f"krs {partition.name}: written")
         self.record(path, partition.name, kind, numbers)
 
+    def raise_upper(self, highest: int) -> None:
+        if self.state["upper"] < highest <= 2 * FULL_RANGE:
+            self.state["upper"] = highest
+            self.save_state()
+
     def refresh(self) -> None:
         """Once a day, fetch the bulletins that are new and move the upper bound."""
         today = self.today()
@@ -159,7 +164,7 @@ class _Run:
         first = date.fromisoformat(self.state["refresh_from"])
         self.collector.today = today
         try:
-            highest = refresh_days(
+            refresh_days(
                 self.data_dir,
                 self.collector,
                 self.register,
@@ -167,17 +172,14 @@ class _Run:
                 today,
                 today,
                 lambda line: None,
+                self.raise_upper,
             )
         except SourceStopped:
             raise
         except FetchError as error:
-            # One broken bulletin must not hold up the range; it is asked again tomorrow.
+            # Broken bulletins must not hold up the range; they are asked again tomorrow.
             self.report(str(error))
-            highest = 0
         self.checked_on = today
-        if self.state["upper"] < highest <= 2 * FULL_RANGE:
-            self.state["upper"] = highest
-            self.save_state()
         day = first
         while day < today:
             partition = Partition.of_day(day)
@@ -196,16 +198,19 @@ class _Run:
             self.check_disk()
             try:
                 body = self.register.bulletin(day)
+                numbers = None if body is None else bulletin_numbers(body)
             except SourceStopped:
                 raise
-            except FetchError as error:
-                # Only the order suffers: the blocks cover every number.
-                self.report(f"krs {day}: {error}")
-                body = None
-            if body is None:
+            except (FetchError, ValueError) as error:
+                # Only the order suffers: the blocks cover every number. A ValueError can
+                # quote the body.
+                problem = error if isinstance(error, FetchError) else "not a list of numbers"
+                self.report(f"krs {day}: {problem}")
+                numbers = None
+            if numbers is None:
                 missing.append(day)
             else:
-                found.update(map(int, bulletin_numbers(body)))
+                found.update(map(int, numbers))
             if day.day == 1:
                 self.report(f"krs: bulletins read up to {day}, {len(found)} numbers")
             day += timedelta(days=1)

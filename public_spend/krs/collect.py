@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from public_spend import privacy
-from public_spend.fetch import SourceStopped
+from public_spend.fetch import FetchError, SourceStopped
 from public_spend.krs.api import EARLIEST_BULLETIN, Register
 from public_spend.krs.extract import parse_extract
 from public_spend.landing import (
@@ -141,22 +141,36 @@ def refresh_days(
     last: date,
     today: date,
     report: Callable[[str], None],
-) -> int:
-    """``refresh`` for a caller that holds the lock; returns the highest number listed."""
-    day, highest = max(first, EARLIEST_BULLETIN), 0
+    seen: Callable[[int], None] = lambda highest: None,
+) -> None:
+    """``refresh`` for a caller that holds the lock.
+
+    ``seen`` gets the highest number of a bulletin before its file exists, so a kill cannot lose
+    it. A broken bulletin does not hold up the later days; they are all tried, then it raises.
+    """
+    day, failed, status = max(first, EARLIEST_BULLETIN), [], None
     while day <= min(last, today - timedelta(days=1)):
         partition = Partition.of_day(day)
         path = partition_path(data_dir, Source.KRS, partition)
         if path.exists():
             report(f"krs {partition.name}: already finished")
         else:
-            body = register.bulletin(day)
-            if body is None and today - day <= timedelta(days=_UNSETTLED_DAYS):
-                report(f"krs {partition.name}: no bulletin yet")
-            else:
+            try:
+                body = register.bulletin(day)
                 numbers = [] if body is None else bulletin_numbers(body)
-                write_partition(path, Source.KRS, partition, collector.collect(numbers))
-                highest = max([highest, *map(int, numbers)])
-                report(f"krs {partition.name}: written")
+            except SourceStopped:
+                raise
+            except (FetchError, ValueError) as error:
+                failed.append(partition.name)
+                # A ValueError is a 200 or 204 that is not a list.
+                status = getattr(error, "status", 200)
+            else:
+                if body is None and today - day <= timedelta(days=_UNSETTLED_DAYS):
+                    report(f"krs {partition.name}: no bulletin yet")
+                else:
+                    seen(max(map(int, numbers), default=0))
+                    write_partition(path, Source.KRS, partition, collector.collect(numbers))
+                    report(f"krs {partition.name}: written")
         day += timedelta(days=1)
-    return highest
+    if failed:
+        raise FetchError(Source.KRS, status, f"bulletins failed: {', '.join(failed)}")

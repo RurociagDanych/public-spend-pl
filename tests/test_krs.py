@@ -378,3 +378,28 @@ def test_full_run_reuses_the_sample_retries_errors_and_resumes(
     assert f"numbers in error: 1\n  {bad}" in text
     with pytest.raises(full.DiskFull):
         go(1e12)
+
+
+def test_broken_bulletins_neither_stop_the_run_nor_hide_later_days(
+    small_sample, monkeypatch, tmp_path
+):
+    for module in (collect, full):
+        monkeypatch.setattr(module, "FULL_RANGE", 20)
+    monkeypatch.setattr(full, "BLOCK", 10)
+    monkeypatch.setattr(full, "EARLIEST_BULLETIN", date(2026, 12, 18))
+    days = [date(2026, 12, day) for day in (18, 19, 20, 21)]
+    answers = {days[0].isoformat(): Response(204), days[1].isoformat(): Response(200, b"[]")}
+    service = Service(lambda url: answers.get(number_of(url)) or found(url))
+    now = [days[2]]
+
+    def go():
+        full.run(tmp_path, service.register(), lambda: now[0], lambda line: None, 0)
+
+    go()  # the empty answer of the 18th is not a list
+    # The next day: the 18th is still broken, the 20th lists a number above the bound.
+    now[0] = days[3]
+    answers[days[2].isoformat()] = Response(200, b"[35]")
+    go()
+    assert partition_path(tmp_path, Source.KRS, Partition.of_day(days[2])).exists()
+    assert not partition_path(tmp_path, Source.KRS, Partition.of_day(days[0])).exists()
+    assert "of 40 numbers" in full.status(tmp_path)
