@@ -8,6 +8,7 @@ named here are read, so contact points and free text never leave the XML.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from decimal import Decimal, InvalidOperation
 
 from public_spend.ted.award import Award, UnknownFormat
 from public_spend.ted.identifiers import polish_identifiers
@@ -119,6 +120,19 @@ def _defence_date(block: ET.Element) -> str | None:
     return f"{parts[0]}-{int(parts[1]):02d}-{int(parts[2]):02d}"
 
 
+def _defence_value(final: ET.Element | None) -> str | None:
+    """The final value without VAT, as every other form states it; None when that is unknown."""
+    value = _attribute(final, "VALUE_COST", "FMTVAL")
+    if value is None or _first(final, "INCLUDING_VAT") is None:
+        return value
+    rate = _text(final, "INCLUDING_VAT/VAT_PRCT") or ""
+    try:
+        net = Decimal(value) / (1 + Decimal(rate.strip().replace(",", ".")) / 100)
+        return str(net.quantize(Decimal("0.01")))
+    except (InvalidOperation, ZeroDivisionError):
+        return None
+
+
 def _defence(form: ET.Element, notice: dict) -> list[Award]:
     content = _first(form, "FD_CONTRACT_AWARD_DEFENCE")
     profile = _first(
@@ -165,7 +179,7 @@ def _defence(form: ET.Element, notice: dict) -> list[Award]:
             continue
         # The final value only: the block also holds the estimate, and can hold a range.
         final = _first(block, "CONTRACT_VALUE_INFORMATION/COSTS_RANGE_AND_CURRENCY_WITH_VAT_RATE")
-        value = _attribute(final, "VALUE_COST", "FMTVAL")
+        value = _defence_value(final)
         awards.append(
             Award(
                 notice

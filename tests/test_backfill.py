@@ -13,6 +13,7 @@ from public_spend.pipeline import __main__ as command
 from public_spend.pipeline import backfill, quality
 from public_spend.pipeline import daily as pipeline
 from public_spend.privacy import Source
+from public_spend.ted.collect import Incomplete
 
 FIRST, LAST = date(2021, 1, 30), date(2021, 2, 2)
 NAMES = ["2021-01-30", "2021-01-31", "2021-02-01", "2021-02-02"]
@@ -107,6 +108,41 @@ def test_days_failing_in_a_row_leave_the_source(tmp_path, fake, monkeypatch):
     assert any("ValueError" in line for line in lines)
 
 
+def test_days_known_as_broken_do_not_block_the_days_after_them(tmp_path, fake, monkeypatch):
+    monkeypatch.setattr(backfill, "MAX_FAILED_REQUESTS", 2)
+    fake.broken = {name: FetchError(Source.TED, 500) for name in NAMES[:2]}
+    assert not run(tmp_path)[0] and landed(tmp_path) == {}
+    run(tmp_path)
+    assert sorted(landed(tmp_path)) == NAMES[2:]
+
+
+def test_a_month_count_that_fails_leaves_the_later_months_alone(tmp_path, fake, monkeypatch):
+    def count(client, first, last):
+        if first == FIRST:
+            raise Incomplete("search timed out")
+        return fake.count(client, first, last)
+
+    monkeypatch.setitem(backfill._COUNT, Source.TED, count)
+    done, lines = run(tmp_path)
+    assert not done and sorted(landed(tmp_path)) == NAMES[2:]
+    assert "ted 2021-01: not checked: Incomplete" in lines
+
+
+def test_a_month_after_a_held_one_is_compared_with_the_last_published(tmp_path, monkeypatch):
+    landing = tmp_path / "landing" / "ted"
+    landing.mkdir(parents=True)
+    for name in ("2020-11-30", "2020-12-31", "2021-02-01"):
+        (landing / f"{name}.jsonl.gz").touch()
+    awards = {"2020-11": 100, "2020-12": 5}
+    monkeypatch.setattr(
+        quality,
+        "month_stats",
+        lambda source, files: {"awards": awards[next(iter(files)).name[:7]]},
+    )
+    one = backfill._Run(tmp_path, Source.TED, None, str, _no_sleep, False)
+    assert one._before([Partition.of_day(date(2021, 2, 1))]) == {"awards": 100}
+
+
 def test_a_month_that_does_not_match_the_source_is_not_published(tmp_path, fake):
     fake.total = 9
     done, lines = run(tmp_path)
@@ -169,13 +205,13 @@ def test_the_daily_run_asks_again_for_a_recent_empty_day(tmp_path, monkeypatch, 
         assert len(fake.fetched) == calls
 
 
-def stats(awards=100, drop=0.3, value=0.1, **nulls):
+def stats(awards=100, drop=0.3, value=0.1, listed=10, **nulls):
     shares = {"value": value, "cpv": 0.0, "winner_name": 0.0} | nulls
     return {
         "awards": awards,
         "drop_share": drop,
         "null_share": shares,
-        "listed": 10,
+        "listed": listed,
         "uncounted_files": 0,
     }
 
@@ -188,10 +224,12 @@ def stats(awards=100, drop=0.3, value=0.1, **nulls):
         (stats(drop=0.6), "drop share"),
         (stats(value=0.5), "value is empty"),
         (stats(awards=5, cpv=1.0), None),
+        (stats(awards=0, drop=1.0, listed=2000), "only 0 awards"),
+        (stats(awards=30, listed=2000), "only 30 awards"),
     ],
 )
 def test_month_checks(found, problem):
-    failed = quality.problems(found, stats(), 10)
+    failed = quality.problems(found, stats(), found["listed"])
     assert failed == [] if problem is None else problem in failed[0]
 
 

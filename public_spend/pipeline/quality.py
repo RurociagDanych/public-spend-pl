@@ -18,9 +18,11 @@ _KEY_FIELDS = ("published_on", "buyer_name", "winner_name", "cpv")
 # How far a share may move from the month before.
 MAX_DROP_DRIFT = 0.15
 MAX_VALUE_DRIFT = 0.25
+# Awards per listed notice, as a share of the earlier rate; less means that awards got lost.
+MIN_AWARD_RATE = 0.2
 # Fewer awards than this give shares too noisy to judge.
 _MIN_AWARDS = 20
-_MIN_REFERENCE = 100
+MIN_REFERENCE = 100
 
 
 def month_stats(source: Source, files: Iterable[Path]) -> dict:
@@ -54,25 +56,32 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
 def problems(found: dict, before: dict | None, source_total: int | None) -> list[str]:
     """Why a month must not be published; empty when it may.
 
-    ``before`` are the counts of the month before, ``source_total`` what the publisher counts for
-    the same days, or None when a day is missing and the two cannot be compared.
+    ``before`` are the counts of the last month published before, ``source_total`` what the
+    publisher counts for the same days, or None when a day is missing and the two cannot be
+    compared.
     """
     failed = []
     comparable = source_total is not None and not found["uncounted_files"]
     if comparable and found["listed"] != source_total:
         failed.append(f"days list {found['listed']} notices, the source counts {source_total}")
+    if found["listed"] >= MIN_REFERENCE:
+        usual = 0.0
+        if before and before["awards"] >= MIN_REFERENCE and not before["uncounted_files"]:
+            usual = before["awards"] / before["listed"]
+        if not found["awards"] or found["awards"] / found["listed"] < MIN_AWARD_RATE * usual:
+            failed.append(f"only {found['awards']} awards in {found['listed']} notices")
     if found["awards"] < _MIN_AWARDS:
         return failed
     nulls = found["null_share"]
     for name, share in nulls.items():
         if name != "value" and share > MAX_NULL_SHARE:
             failed.append(f"{name} is empty in {share:.0%} of awards")
-    if before is None or before["awards"] < _MIN_REFERENCE:
+    if before is None or before["awards"] < MIN_REFERENCE:
         return failed
     drop, earlier = found["drop_share"], before["drop_share"]
     if abs(drop - earlier) > MAX_DROP_DRIFT:
-        failed.append(f"drop share {drop:.0%}, {earlier:.0%} the month before")
+        failed.append(f"drop share {drop:.0%}, {earlier:.0%} before")
     empty, earlier = nulls["value"], before["null_share"]["value"]
     if empty - earlier > MAX_VALUE_DRIFT:
-        failed.append(f"value is empty in {empty:.0%} of awards, {earlier:.0%} the month before")
+        failed.append(f"value is empty in {empty:.0%} of awards, {earlier:.0%} before")
     return failed

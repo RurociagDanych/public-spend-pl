@@ -81,7 +81,7 @@ def standard(element="F03_2014", lots="<LOT_DIVISION/>"):
     )
 
 
-def defence():
+def defence(vat=""):
     operator = tag(
         "ECONOMIC_OPERATOR_NAME_ADDRESS",
         tag(
@@ -101,6 +101,7 @@ def defence():
             tag(
                 "COSTS_RANGE_AND_CURRENCY_WITH_VAT_RATE",
                 '<VALUE_COST FMTVAL="100.50">100,50</VALUE_COST>',
+                vat,
                 CURRENCY="PLN",
             ),
         ),
@@ -148,6 +149,18 @@ def test_a_defence_award_takes_the_final_value():
     assert (f["lot_number"], f["value"], f["currency"]) == (3, Decimal("100.50"), "PLN")
     assert (f["buyer_name"], f["winner_name"]) == ("Gmina Testowo", "Alfa Testowa sp. z o.o.")
     assert f["concluded_on"] == date(2022, 3, 1)
+
+
+@pytest.mark.parametrize(
+    ("vat", "net"),
+    [
+        ("<EXCLUDING_VAT/>", Decimal("100.50")),
+        (tag("INCLUDING_VAT", tag("VAT_PRCT", "23,00")), Decimal("81.71")),
+        ("<INCLUDING_VAT/>", None),
+    ],
+)
+def test_a_defence_value_is_stored_without_vat(vat, net):
+    assert rows(defence(vat))[0].fields["value"] == net
 
 
 def test_a_pesel_in_an_old_notice_drops_the_winner():

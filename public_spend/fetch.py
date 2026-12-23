@@ -126,13 +126,18 @@ class Client:
         self._failures = 0
         self._stopped: SourceStopped | None = None
 
-    def get(self, url: str, params: Mapping[str, object] | None = None) -> bytes:
+    def get(
+        self, url: str, params: Mapping[str, object] | None = None, *, isolated: bool = False
+    ) -> bytes:
         """Return the body of a successful GET; raises as ``fetch`` does."""
-        return self.fetch(url, params).body
+        attempts = self._policy.max_failures - 1 if isolated else None
+        return self.fetch(url, params, attempts=attempts, isolated=isolated).body
 
-    def post(self, url: str, document: object) -> bytes:
+    def post(self, url: str, document: object, *, isolated: bool = False) -> bytes:
         """``get`` for a JSON POST that only reads, so that a retry is safe."""
-        return self.fetch(url, data=json.dumps(document).encode()).body
+        attempts = self._policy.max_failures - 1 if isolated else None
+        data = json.dumps(document).encode()
+        return self.fetch(url, data=data, attempts=attempts, isolated=isolated).body
 
     def fetch(
         self,
@@ -193,6 +198,10 @@ class Client:
             self._back_off(status, response.retry_after if response else None)
             failed += 1
             if failed == attempts and not self._stopped:
+                if status == 429:
+                    # A throttle concerns the source, never one resource.
+                    self._stopped = SourceStopped(self.source, status, "throttled")
+                    raise self._stopped
                 raise FetchError(self.source, status)
 
     def _send(self, url: str, data: bytes | None) -> Response | None:

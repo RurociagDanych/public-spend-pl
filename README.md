@@ -77,12 +77,12 @@ with the collectors, filter, files and checks of the daily run. It takes about 1
 nearly all of it for BZP, and under 2 GB of disk. A build over all these years peaks near 1.7 GB of
 memory and takes about 4 minutes on two cores. Stop it at any time: the same command goes on where
 it stopped, and asks again for every day that is missing. `gaps` lists those days with the reason
-and sends no request; both exit 1 while there is one. `--replace` fetches published days again.
+and sends no request; both exit 1 while there is one. `--replace` fetches published days again, from the start of the range each time.
 
 Days are fetched into `backfill/` of the data directory and published one month at a time, when the
 month passes: the days list as many notices as the source counts for them, at most 5% of the awards
-lack a date, buyer, winner, number or CPV, and the drop share and the share without a value stay
-near those of the month before. A held month is reported and leaves the published files as they
+lack a date, buyer, winner, number or CPV, the awards per notice do not collapse, and the drop share and the share without a value stay
+near those of the last month published before. A held month is reported and leaves the published files as they
 are. Look at `pipeline/backfill/<source>/<month>.json`; then run again with `--replace` for a wrong
 count, or with `--accept <YYYY-MM>` when the change is in the source.
 

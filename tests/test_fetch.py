@@ -118,6 +118,18 @@ def test_stops_and_sends_nothing_more(answers):
     assert len(fake.requests) == len(answers)
 
 
+def test_an_isolated_request_that_fails_leaves_the_client_working():
+    fake = Fake(*[Response(500)] * 4, Response(200), *[Response(429)] * 4)
+    client = fake.client()
+    with pytest.raises(FetchError) as caught:
+        client.get(URL, isolated=True)
+    assert not isinstance(caught.value, SourceStopped)
+    client.get(URL)
+    # A throttle is never about one resource.
+    with pytest.raises(SourceStopped):
+        client.get(URL, isolated=True)
+
+
 def test_failures_count_across_requests_until_a_success():
     fake = Fake(*[Response(500)] * 4, Response(200), *[Response(500)] * 4)
     client = fake.client()

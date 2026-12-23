@@ -53,7 +53,7 @@ def list_notices(client: Client, day: date, notice_type: str) -> list[dict]:
     query = {"NoticeType": notice_type, **_window(day), "PageSize": PAGE_SIZE}
     for _ in range(_MAX_PAGES):
         try:
-            page = json.loads(client.get(URL, query))
+            page = json.loads(client.get(URL, query, isolated=True))
         except FetchError as error:
             # The service can answer 404 for no notices; the stats decide whether that is true.
             if error.status != 404:
@@ -72,7 +72,7 @@ def list_notices(client: Client, day: date, notice_type: str) -> list[dict]:
 def count_notices(client: Client, first: date, last: date) -> int:
     """How many notices of the read types BZP counts from ``first`` to ``last``, both included."""
     window = _window(first) | {"PublicationDateTo": _window(last)["PublicationDateTo"]}
-    rows = json.loads(client.get(f"{URL}/stats", window))
+    rows = json.loads(client.get(f"{URL}/stats", window, isolated=True))
     return sum(r["numberOfNotices"] for r in rows if r["noticeType"] in (CONTRACT, RESULT))
 
 
@@ -84,7 +84,7 @@ def day_notices(client: Client, day: date) -> dict[str, list[dict]]:
     """
     for _ in range(2):
         listed = {kind: list_notices(client, day, kind) for kind in (RESULT, CONTRACT)}
-        rows = json.loads(client.get(f"{URL}/stats", _window(day)))
+        rows = json.loads(client.get(f"{URL}/stats", _window(day), isolated=True))
         counted = {row["noticeType"]: row["numberOfNotices"] for row in rows}
         if any(_published(n) != day for notices in listed.values() for n in notices):
             raise Incomplete("a notice of another day")

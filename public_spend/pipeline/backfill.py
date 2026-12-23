@@ -133,6 +133,9 @@ class _Run:
     def _fetch_day(self, day: Partition) -> None:
         job = JOBS[self.source]
         published = partition_path(self.data_dir, self.source, day)
+        record = _record(self.data_dir, "failed", self.source.value, day.name)
+        # Days known as broken must not add up to an outage, or no rerun gets past them.
+        known = record.exists()
 
         def checked(new: Path, old: Path) -> None:
             check(self.source, new, old if old.exists() else published)
@@ -157,8 +160,10 @@ class _Run:
             self.report(f"{self.source} {day.name}: not written: {type(error).__name__}")
             written = False
         if written:
-            _record(self.data_dir, "failed", self.source.value, day.name).unlink(missing_ok=True)
-        self.failures = 0 if written else self.failures + 1
+            record.unlink(missing_ok=True)
+            self.failures = 0
+        elif not known:
+            self.failures += 1
         if self.failures >= MAX_FAILED_REQUESTS:
             raise SourceStopped(self.source, None, "stopped after failed days in a row")
 
@@ -170,11 +175,18 @@ class _Run:
         return None
 
     def _before(self, days: list[Partition]) -> dict | None:
-        """The counts of the published month before this one."""
-        month = f"{days[0].day.replace(day=1) - timedelta(days=1):%Y-%m}"
+        """The counts of the last published month before this one with enough awards to compare.
+
+        Not only the month just before: after a held month the next one would pass unchecked.
+        """
         landing = self.data_dir / "landing" / self.source.value
-        files = sorted(landing.glob(f"{month}-??.jsonl.gz"))
-        return quality.month_stats(self.source, files) if files else None
+        files = sorted(landing.glob("????-??-??.jsonl.gz"), reverse=True)
+        earlier = [path for path in files if path.name[:7] < _month_name(days)]
+        for _, month in groupby(earlier, lambda path: path.name[:7]):
+            found = quality.month_stats(self.source, month)
+            if found["awards"] >= quality.MIN_REFERENCE:
+                return found
+        return None
 
     def _judge(self, days: list[Partition], accept: bool) -> None:
         staged = [d for d in days if partition_path(self.staging, self.source, d).exists()]
@@ -223,7 +235,14 @@ class _Run:
         for day in days:
             if self._due(day):
                 self._locked_source(partial(self._fetch_day, day))
-        self._locked_source(partial(self._judge, days, accept))
+        try:
+            self._locked_source(partial(self._judge, days, accept))
+        except SourceStopped:
+            raise
+        except Exception as error:
+            # The days stay staged for the next run; the message can quote a response.
+            month = _month_name(days)
+            self.report(f"{self.source} {month}: not checked: {type(error).__name__}")
 
 
 def gaps(data_dir: Path, first: date, last: date, sources: Sequence[Source] = SOURCES) -> list[str]:
@@ -291,7 +310,7 @@ def backfill(
                     report(f"{run.source}: left for a later run: {error}")
                     runs.remove(run)
                 except Exception as error:
-                    # A month count that cannot be read; its message can quote a response.
+                    # The message can quote a response.
                     report(f"{run.source}: left for a later run: {type(error).__name__}")
                     runs.remove(run)
         left = gaps(data_dir, first, last, sources)

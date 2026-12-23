@@ -59,7 +59,7 @@ def _search(client: Client, first: date, last: date, page: int, limit: int) -> d
         "paginationMode": "PAGE_NUMBER",
         "onlyLatestVersions": False,
     }
-    answer = json.loads(client.post(SEARCH_URL, query))
+    answer = json.loads(client.post(SEARCH_URL, query, isolated=True))
     if answer.get("timedOut"):
         raise Incomplete("search timed out")
     return answer
@@ -94,7 +94,7 @@ def day_notices(client: Client, day: date) -> Iterator[bytes]:
         package = f"{int(issue_year)}{int(serial):05d}"
         issues.setdefault(package, set()).add((int(notice), int(year)))
     for package, wanted in sorted(issues.items()):
-        body = io.BytesIO(client.get(f"{PACKAGE_URL}/{package}"))
+        body = io.BytesIO(client.get(f"{PACKAGE_URL}/{package}", isolated=True))
         with tarfile.open(fileobj=body, mode="r|gz") as archive:
             for member in archive:
                 # Older packages do not pad the number in a file name with zeros.
