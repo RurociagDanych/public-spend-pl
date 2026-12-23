@@ -20,6 +20,7 @@ from public_spend.landing import (
     write_partition,
 )
 from public_spend.privacy import Drop, Record, Source
+from public_spend.tally import QualityError
 
 FULL_RANGE = 1_300_000
 SAMPLE_SIZE = 10_000
@@ -27,7 +28,7 @@ SEED = 20261222
 BATCH = 100
 _ERRORS_IN_A_ROW = 5
 # A bulletin missing this recently may only be late, so the day is asked for again.
-_UNSETTLED_DAYS = 3
+UNSETTLED_DAYS = 3
 
 
 class Collector:
@@ -50,6 +51,7 @@ class Collector:
                 "retrieved_on": self.today,
                 "requests": self._register.requests - requests,
                 "seconds": round(self._register.clock() - started),
+                "numbers": len(numbers),
             }
         )
 
@@ -142,6 +144,7 @@ def refresh_days(
     today: date,
     report: Callable[[str], None],
     seen: Callable[[int], None] = lambda highest: None,
+    check: Callable[[Path, Path], None] | None = None,
 ) -> None:
     """``refresh`` for a caller that holds the lock.
 
@@ -165,12 +168,19 @@ def refresh_days(
                 # A ValueError is a 200 or 204 that is not a list.
                 status = getattr(error, "status", 200)
             else:
-                if body is None and today - day <= timedelta(days=_UNSETTLED_DAYS):
+                if body is None and today - day <= timedelta(days=UNSETTLED_DAYS):
                     report(f"krs {partition.name}: no bulletin yet")
                 else:
                     seen(max(map(int, numbers), default=0))
-                    write_partition(path, Source.KRS, partition, collector.collect(numbers))
-                    report(f"krs {partition.name}: written")
+                    items = collector.collect(numbers)
+                    try:
+                        write_partition(path, Source.KRS, partition, items, check)
+                    except QualityError:
+                        failed.append(partition.name)
+                        status = 200
+                        report(f"krs {partition.name}: failed its checks, not written")
+                    else:
+                        report(f"krs {partition.name}: written")
         day += timedelta(days=1)
     if failed:
         raise FetchError(Source.KRS, status, f"bulletins failed: {', '.join(failed)}")

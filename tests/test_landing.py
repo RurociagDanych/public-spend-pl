@@ -149,6 +149,8 @@ def test_no_planted_value_reaches_disk_or_output(tmp_path, monkeypatch, capsys, 
 
     def collect(client, partition):
         parsed = json.loads(client.get("https://example.test/notice"))
+        for name in ("listed_notices", "result_notices"):
+            yield privacy.bzp_counter({"counter": name, "count": len(parsed)})
         yield from map(privacy.bzp_award, parsed)
         if broken and partition == PARTITIONS[1]:
             raise KeyError(PLANTED["person"])
@@ -175,8 +177,8 @@ def test_no_planted_value_reaches_disk_or_output(tmp_path, monkeypatch, capsys, 
         assert value.encode() not in contents
         assert value not in output
     written = rows(partition_path(data, Source.BZP, PARTITIONS[0]))
-    assert [row["kind"] for row in written] == ["award", "drops", "drops"]
-    assert sum(row["count"] for row in written[1:]) == 2
+    assert [row["kind"] for row in written] == ["counter", "counter", "award", "drops", "drops"]
+    assert sum(row["count"] for row in written[3:]) == 2
     assert partition_path(data, Source.BZP, PARTITIONS[1]).exists() is not broken
 
 

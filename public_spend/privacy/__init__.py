@@ -11,6 +11,7 @@ from public_spend.privacy.filter import (
     krs_company,
     krs_lookup,
     ted_award,
+    ted_counter,
 )
 from public_spend.privacy.records import Drop, DropCounter, Reason, Record, Source
 
@@ -30,4 +31,5 @@ __all__ = [
     "krs_company",
     "krs_lookup",
     "ted_award",
+    "ted_counter",
 ]

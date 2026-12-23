@@ -278,8 +278,9 @@ def test_the_command_lands_a_day_from_search_and_package(tmp_path, monkeypatch, 
     path = partition_path(tmp_path, Source.TED, partition)
     text = gzip.decompress(path.read_bytes()).decode()
     rows = [json.loads(line) for line in text.splitlines()]
-    assert [row["kind"] for row in rows] == ["award"] * 3 + ["drops"] * 2
-    assert {row["reason"] for row in rows[3:]} == {"malformed", "sole_trader"}
+    assert [row["kind"] for row in rows] == ["award"] * 3 + ["counter"] * 2 + ["drops"]
+    assert [row["fields"]["count"] for row in rows[3:5]] == [2, 1]
+    assert rows[5]["reason"] == "sole_trader"
     output = "".join(capsys.readouterr())
     for value in (*PLANTED, "tytul"):
         assert value not in text + output

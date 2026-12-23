@@ -110,8 +110,9 @@ def krs_lookup(parsed: Mapping, known_ids: Container[str]) -> Record:
 @_guarded(Source.KRS)
 def krs_batch(parsed: Mapping, known_ids: Container[str]) -> Record:
     """The cost of one run of KRS numbers: when, how many requests and how long."""
-    rules = {"retrieved_on": values.iso_date, "requests": values.count, "seconds": values.count}
-    return seal(Source.KRS, "batch", _read(parsed, rules, tuple(rules)))
+    required = {"retrieved_on": values.iso_date, "requests": values.count, "seconds": values.count}
+    rules = required | {"numbers": values.count}
+    return seal(Source.KRS, "batch", _read(parsed, rules, tuple(required)))
 
 
 @_guarded(Source.EU_FUNDS)
@@ -218,6 +219,13 @@ def bzp_counter(parsed: Mapping, known_ids: Container[str]) -> Record:
     """How often something happened while one day was read; names and counts only."""
     rules = {"counter": values.counter, "count": values.count}
     return seal(Source.BZP, "counter", _read(parsed, rules, tuple(rules)))
+
+
+@_guarded(Source.TED)
+def ted_counter(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """How many notices one day listed and how many were unreadable; names and counts only."""
+    rules = {"counter": values.counter, "count": values.count}
+    return seal(Source.TED, "counter", _read(parsed, rules, tuple(rules)))
 
 
 @_guarded(Source.TED)

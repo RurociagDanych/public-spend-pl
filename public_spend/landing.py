@@ -89,9 +89,16 @@ def source_lock(data_dir: Path, source: Source) -> Iterator[None]:
 
 
 def write_partition(
-    path: Path, source: Source, partition: Partition, items: Iterable[Record | Drop]
+    path: Path,
+    source: Source,
+    partition: Partition,
+    items: Iterable[Record | Drop],
+    check: Callable[[Path, Path], None] | None = None,
 ) -> None:
-    """Write one partition file atomically. The caller holds the ``source_lock``."""
+    """Write one partition file atomically. The caller holds the ``source_lock``.
+
+    ``check`` gets the new file and the final path before the rename; raising keeps the old file.
+    """
     temporary = path.with_name(f".{path.name}.tmp")
     drops = DropCounter()
     try:
@@ -112,6 +119,8 @@ def write_partition(
                         print(json.dumps(row, default=str), file=text)
             raw.flush()
             os.fsync(raw.fileno())
+        if check:
+            check(temporary, path)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -131,6 +140,7 @@ def land(
     replace: bool = False,
     report: Callable[[str], None] = lambda line: None,
     skip: type[Exception] | tuple[type[Exception], ...] = (),
+    check: Callable[[Path, Path], None] | None = None,
 ) -> int:
     """Write every unfinished partition, or every listed one when ``replace`` is set.
 
@@ -146,7 +156,7 @@ def land(
                 report(f"{source} {partition.name}: already finished")
                 continue
             try:
-                write_partition(path, source, partition, collect(partition))
+                write_partition(path, source, partition, collect(partition), check)
             except skip:
                 skipped += 1
                 report(f"{source} {partition.name}: incomplete, not written")

@@ -163,6 +163,8 @@ def collect(client: Client, partition: Partition) -> Iterator[Record | Drop]:
     """The filtered notices of one publication day, then the counters of that day."""
     listed = day_notices(client, partition.day)
     counts: Counter[str] = Counter()
+    found = sum(map(len, listed.values()))
+    yield privacy.bzp_counter({"counter": "listed_notices", "count": found})
     for notice in listed[CONTRACT]:
         yield from _contract(notice, counts)
     for notice in listed[RESULT]:

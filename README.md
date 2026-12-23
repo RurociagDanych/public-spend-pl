@@ -24,6 +24,58 @@ uv run python -m gates check
 
 Runs ruff, the tests, and the gates over every commit. CI runs the same command.
 
+## Daily run
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.pipeline daily
+```
+
+Refreshes the KRS numbers of the new bulletins, lands the missing TED and BZP days (and the last
+seven BZP days again), lands a changed EU Funds list, then builds, tests and publishes the
+[marts](#marts). The first run on an empty directory fetches twelve months, which takes hours.
+
+A source that fails does not stop the others: the portal keeps its older data and, after a few days
+(longer for KRS and EU Funds), says on its pages how old it is. A source is `deferred`, which is no
+failure, while another command holds its lock, such as `krs run`, which reads the bulletins itself.
+So only one process at a time sends requests to KRS. After an HTTP 403 or 429 the source gets no
+request from the daily run for 6 hours.
+
+| Exit | Meaning |
+|---|---|
+| 0 | every source fetched or deferred, and published |
+| 1 | a source or the build failed; see the log and the run manifest |
+| 2 | wrong arguments or no data directory |
+| 6 | another daily run is active |
+
+`pipeline/runs/<start time>.json` in the data directory is the manifest of a run: per source the
+status, the partitions written and missing, and the counts `source` (notices, list rows or bulletin
+numbers the publisher listed), `parsed`, `kept`, `dropped` by reason and `errors`.
+`pipeline/manifest/<source>/` holds the same counts per landing file. `source` equals
+`parsed + errors`; in EU Funds and KRS each parsed row is `kept` or `dropped`, while a TED or BZP
+notice can give several rows. Files landed before the counts existed are listed as `unverified`;
+`--replace` fetches them again.
+
+A new file is not written when its counts do not reconcile, more than 3 and more than 5% of its
+records are unreadable, or a refetch lists less than half as much as before. The marts are not
+published when a test fails or a source would lose more than 20% of its published rows; the old
+files stay online. If such a loss is right, delete `portal.duckdb` and run again; if a bad landing
+file caused it, delete that file.
+
+## Containers
+
+```sh
+docker compose up -d --build
+```
+
+`web` serves the portal on `127.0.0.1:8000` (`PORTAL_PORT` changes it) and `job` does one daily run;
+both use one image, run as a non-root user and share the `data` volume. The portal answers 503 until
+the first run has published. Schedule later runs with cron, after 02:00 UTC, when the day before is
+over in UTC and in Poland:
+
+```cron
+30 3 * * * cd <checkout> && docker compose run --rm -T job
+```
+
 ## Fetch
 
 ```sh
@@ -31,7 +83,8 @@ PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend <krs|eu_fun
 ```
 
 Filtered rows land in compressed files, one per source and day, number range or list file. A rerun skips
-finished partitions; `--replace` fetches them again. Response bodies are never written to disk.
+finished partitions; `--replace` fetches them again. A new file passes the checks of the
+[daily run](#daily-run). Response bodies are never written to disk.
 
 ## EU Funds
 
@@ -124,7 +177,8 @@ PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.marts
 
 Builds every dbt model and runs its data tests in a work directory, then renames two files over the
 old ones: `public_spend.duckdb`, internal, with every model, and `portal.duckdb`, the only file to
-publish, with the tables below. A failed build or an unexpected column keeps the old files. The
+publish, with the tables below. A failed build, an unexpected column or a source that loses more
+than 20% of its rows keeps the old files. The
 column list is in `public_spend/marts/publish.py`. A full build reads all landing files again.
 
 | Table | One row per |

@@ -15,6 +15,7 @@ from public_spend.eu_funds import collect as eu_funds
 from public_spend.fetch import Client, FetchError
 from public_spend.landing import AlreadyRunning, Partition, land
 from public_spend.privacy import Drop, Record, Source
+from public_spend.tally import QualityError, check
 from public_spend.ted import collect as ted
 
 DATA_DIR_ENV = "PUBLIC_SPEND_DATA_DIR"
@@ -33,8 +34,17 @@ class Job:
 JOBS: dict[Source, Job] = {
     Source.BZP: Job(bzp.history_days, bzp.collect, bzp.Incomplete),
     Source.EU_FUNDS: Job(eu_funds.newest_files, eu_funds.collect),
-    Source.TED: Job(ted.history_days, ted.collect),
+    Source.TED: Job(ted.history_days, ted.collect, ted.Incomplete),
 }
+
+
+def _errors(skip: type[Exception] | tuple[type[Exception], ...]) -> tuple[type[Exception], ...]:
+    return skip if isinstance(skip, tuple) else (skip,)
+
+
+def skipped_errors(job: Job) -> tuple[type[Exception], ...]:
+    """What leaves one partition for the next run: the source's own errors and failed checks."""
+    return (*_errors(job.skip), QualityError)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -62,7 +72,8 @@ def main(argv: list[str] | None = None) -> int:
             lambda partition: job.collect(client, partition),
             replace=args.replace,
             report=partial(print, flush=True),
-            skip=job.skip,
+            skip=skipped_errors(job),
+            check=partial(check, args.source),
         )
     except (AlreadyRunning, FetchError) as error:
         print(error, file=sys.stderr)

@@ -1,0 +1,67 @@
+"""Run manifests: one entry per landing file and one document per run, written atomically."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+
+from public_spend.fetch import USER_AGENT
+from public_spend.privacy import Source
+from public_spend.tally import tally
+
+
+def now() -> str:
+    """The current time in UTC."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def save(path: Path, value: object) -> None:
+    """Replace ``path`` with ``value`` as JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp")
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(value, handle, indent=1)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def partition_entry(data_dir: Path, source: Source, landed: Path) -> dict:
+    """The manifest entry of a landing file, counted again only when the file has changed."""
+    name = landed.name.removesuffix(".jsonl.gz")
+    path = data_dir / "pipeline" / "manifest" / source.value / f"{name}.json"
+    modified = landed.stat().st_mtime_ns
+    if path.exists():
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        if entry["file_modified_ns"] == modified:
+            return entry
+    entry = {"source_name": source.value, "partition": name, **asdict(tally(landed, source))}
+    # The counting code, not necessarily the one that wrote an older file.
+    entry |= {"parser_version": USER_AGENT, "recorded_at": now(), "file_modified_ns": modified}
+    save(path, entry)
+    return entry
+
+
+def totals(entries: Iterable[dict]) -> dict:
+    """Sums over partition entries; files without a source count are listed, not summed."""
+    sums: Counter[str] = Counter()
+    dropped: Counter[str] = Counter()
+    unverified, unreconciled = [], []
+    for entry in entries:
+        sums["partitions"] += 1
+        if entry["source"] is None:
+            unverified.append(entry["partition"])
+            continue
+        if not entry["reconciles"]:
+            unreconciled.append(entry["partition"])
+        for key in ("source", "parsed", "kept", "errors"):
+            sums[key] += entry[key]
+        dropped.update(entry["dropped"])
+    counts = {key: sums[key] for key in ("partitions", "source", "parsed", "kept", "errors")}
+    counts["dropped"] = dict(sorted(dropped.items()))
+    return counts | {"unverified": unverified, "unreconciled": unreconciled}

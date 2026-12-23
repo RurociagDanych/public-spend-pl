@@ -98,13 +98,17 @@ def filtered(award: Award) -> Iterator[Record | Drop]:
 
 
 def collect(client: Client, partition: Partition) -> Iterator[Record | Drop]:
-    """The filtered awards of one publication day."""
+    """The filtered awards of one publication day, then the counters of that day."""
+    listed = unreadable = 0
     for body in day_notices(client, partition.day):
+        listed += 1
         try:
             awards = parse_notice(body)
         except Exception:
-            # Counted as one malformed record; the message could quote the notice.
-            yield privacy.ted_award({})
+            # Counted only; the message could quote the notice.
+            unreadable += 1
             continue
         for award in awards:
             yield from filtered(award)
+    for name, count in (("listed_notices", listed), ("fail_notice", unreadable)):
+        yield privacy.ted_counter({"counter": name, "count": count})
