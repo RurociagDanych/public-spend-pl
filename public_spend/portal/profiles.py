@@ -1,0 +1,253 @@
+"""The company page and the buyer page."""
+
+from __future__ import annotations
+
+from urllib.parse import quote
+
+from public_spend.portal import layout, records, text
+from public_spend.portal.data import Reader
+from public_spend.portal.html import Html, join, tag
+
+_AWARD = (
+    "select a.*, b.name as buyer_name, c.name as company_name from award as a "
+    "join buyer as b using (buyer_id) left join company as c on c.krs = a.winner_krs "
+)
+_ORDER = " order by published_on desc, award_id limit ? offset ?"
+
+
+def _facts(pairs: list[tuple[str, object]]) -> Html:
+    return tag(
+        "dl",
+        [tag("div", tag("dt", key), tag("dd", value)) for key, value in pairs if value],
+        class_="register",
+    )
+
+
+def _slice(current: int, count: int) -> tuple[int, int, int]:
+    """The page inside the list, then its limit and offset."""
+    current = min(current, max(1, -(-count // layout.PAGE_SIZE)))
+    return current, layout.PAGE_SIZE, (current - 1) * layout.PAGE_SIZE
+
+
+def _buyer_link(row: dict) -> Html:
+    href = f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}"
+    return tag("a", row["buyer_name"], href=href)
+
+
+def _winner(row: dict) -> object:
+    if row["winner_krs"]:
+        return tag("a", row["winner_name"], href=f"/firmy/{row['winner_krs']}")
+    return row["winner_name"] or "wykonawca bez nazwy"
+
+
+def company(reader: Reader, krs: str, parameters: dict) -> Html | None:
+    """The body of ``/firmy/<krs>``, or None when there is no such company."""
+    found = reader.one("select * from company where krs = ?", krs)
+    if found is None:
+        return None
+    register = _facts(
+        [
+            ("KRS", found["krs"]),
+            ("NIP", found["nip"]),
+            ("REGON", found["regon"]),
+            ("Forma prawna", found["legal_form"]),
+            ("W rejestrze od", found["registered_on"] and text.day(found["registered_on"])),
+            ("Miejscowość", found["locality"]),
+            ("Województwo", found["voivodeship"]),
+            ("Główne PKD", found["pkd_main"]),
+            ("Stan", text.COMPANY_STATUS.get(found["status"], found["status"])),
+        ]
+    )
+    return join(
+        tag("p", "Spółka z KRS", class_="kicker"),
+        tag("h1", found["name"]),
+        register,
+        tag(
+            "p",
+            "Stan z chwili pobrania. Sprawdź w ",
+            tag(
+                "a",
+                "wyszukiwarce KRS",
+                href="https://wyszukiwarka-krs.ms.gov.pl/",
+                rel="noreferrer",
+            ),
+            ".",
+        ),
+        _company_awards(reader, krs, parameters),
+        _company_grants(reader, krs, parameters),
+        _probable(reader, krs),
+    )
+
+
+def _company_awards(reader: Reader, krs: str, parameters: dict) -> Html:
+    totals = reader.rows(
+        "select source, currency, count(*) as records, "
+        "sum(summable_company_value) as value, count(summable_company_value) as counted, "
+        "count(*) filter (joint_bid) as joint "
+        "from award where winner_krs = ? group by all order by source desc, currency",
+        krs,
+    )
+    count = sum(row["records"] for row in totals)
+    heading = tag("h2", "Zamówienia publiczne", id="u")
+    if not count:
+        return tag(
+            "section",
+            heading,
+            layout.empty(
+                "Brak udzieleń powiązanych numerem NIP lub REGON.",
+                "To nie dowodzi, że spółka ich nie ma: dane obejmują ograniczony okres, "
+                "a część ogłoszeń nie podaje numerów.",
+            ),
+        )
+    figures = [
+        layout.total(
+            row["source"],
+            text.short_money(row["value"], row["currency"]),
+            f"W sumie: {text.number(row['counted'])} z {text.number(row['records'])} pozycji",
+            row["joint"] and f"Obok sumy, pozycje z ofert wspólnych: {row['joint']}",
+            text.AWARD_LIMIT_NOTE,
+        )
+        for row in totals
+        if row["currency"]
+    ]
+    current, limit, offset = _slice(parameters["u"], count)
+    rows = reader.rows(_AWARD + "where a.winner_krs = ?" + _ORDER, krs, limit, offset)
+    return tag(
+        "section",
+        heading,
+        tag("div", figures, class_="totals"),
+        layout.notes(text.JOINT_NOTE),
+        records.listing([records.award(r, _buyer_link(r), company=True) for r in rows]),
+        layout.pages(f"/firmy/{krs}", parameters, "u", current, count),
+    )
+
+
+def _company_grants(reader: Reader, krs: str, parameters: dict) -> Html:
+    totals = reader.rows(
+        "select currency, count(*) as records, sum(summable_value) as value, "
+        "sum(summable_eu_amount) as eu, count(summable_value) as counted "
+        'from "grant" where beneficiary_krs = ? group by currency order by currency',
+        krs,
+    )
+    count = sum(row["records"] for row in totals)
+    heading = tag("h2", "Projekty z Funduszy Europejskich", id="d")
+    if not count:
+        return tag(
+            "section",
+            heading,
+            layout.empty(
+                "Brak projektów powiązanych z tą spółką.",
+                "Listy projektów nie podają NIP, więc bez powiązania po nazwie zwykle nie da "
+                "się przypisać ich do spółki.",
+            ),
+        )
+    figures = [
+        layout.total(
+            "eu_funds",
+            text.short_money(row["value"], row["currency"]),
+            f"w tym z UE: {text.short_money(row['eu'], row['currency'])}",
+            f"{row['counted']} z {row['records']} projektów w sumie",
+            text.GRANT_LIMIT_NOTE,
+        )
+        for row in totals
+        if row["currency"]
+    ]
+    current, limit, offset = _slice(parameters["d"], count)
+    rows = reader.rows(
+        'select * from "grant" where beneficiary_krs = ? '
+        "order by started_on desc nulls last, grant_id limit ? offset ?",
+        krs,
+        limit,
+        offset,
+    )
+    return tag(
+        "section",
+        heading,
+        tag("div", figures, class_="totals"),
+        records.listing([records.grant(row) for row in rows]),
+        layout.pages(f"/firmy/{krs}", parameters, "d", current, count),
+    )
+
+
+def _probable(reader: Reader, krs: str) -> Html | None:
+    """Links by name, present in the file only when the marts switch publishes them."""
+    awards = reader.rows(
+        _AWARD + "where a.winner_probable_krs = ?" + _ORDER, krs, layout.PAGE_SIZE, 0
+    )
+    grants = reader.rows(
+        'select * from "grant" where beneficiary_probable_krs = ? '
+        "order by started_on desc nulls last, grant_id limit ?",
+        krs,
+        layout.PAGE_SIZE,
+    )
+    if not awards and not grants:
+        return None
+    return tag(
+        "section",
+        tag("h2", "Prawdopodobne powiązania (tylko po nazwie)"),
+        tag(
+            "p",
+            "Niepotwierdzone numerem i niewliczane do żadnej sumy. Mogą dotyczyć innego "
+            f"podmiotu. Pokazujemy najwyżej {layout.PAGE_SIZE} najnowszych z każdej listy.",
+            class_="warning",
+        ),
+        records.listing(
+            [records.award(r, _buyer_link(r), company=True) for r in awards]
+            + [records.grant(r) for r in grants]
+        ),
+    )
+
+
+def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
+    """The body of ``/zamawiajacy/<id>``, or None when there is no such buyer."""
+    found = reader.one("select * from buyer where buyer_id = ?", buyer_id)
+    if found is None:
+        return None
+    totals = reader.rows(
+        "select source, currency, count(*) as records, sum(summable_value) as value, "
+        "count(summable_value) as counted from award where buyer_id = ? "
+        "group by all order by source desc, currency",
+        buyer_id,
+    )
+    count = sum(row["records"] for row in totals)
+    figures = [
+        layout.total(
+            row["source"],
+            text.short_money(row["value"], row["currency"]),
+            f"W sumie: {text.number(row['counted'])} z {text.number(row['records'])} pozycji",
+            text.AWARD_LIMIT_NOTE,
+        )
+        for row in totals
+        if row["currency"]
+    ]
+    current, limit, offset = _slice(parameters["u"], count)
+    rows = reader.rows(_AWARD + "where a.buyer_id = ?" + _ORDER, buyer_id, limit, offset)
+    return join(
+        tag("p", "Zamawiający", class_="kicker"),
+        tag("h1", found["name"]),
+        _facts(
+            [
+                ("NIP", found["nip"]),
+                ("REGON", found["regon"]),
+                (
+                    "Spółka w KRS",
+                    found["krs"] and tag("a", found["krs"], href=f"/firmy/{found['krs']}"),
+                ),
+            ]
+        ),
+        tag(
+            "section",
+            tag("h2", "Udzielone zamówienia", id="u"),
+            tag("div", figures, class_="totals"),
+            layout.notes(
+                text.SOLE_TRADER_NOTE,
+                "Oferta wspólna liczy się tu raz. TED i BZP pokazujemy osobno.",
+            ),
+            records.listing([records.award(r, _winner(r), company=False) for r in rows])
+            if rows
+            else layout.empty("Brak udzieleń w tym wydaniu danych."),
+            layout.pages(
+                f"/zamawiajacy/{quote(buyer_id, safe=':')}", parameters, "u", current, count
+            ),
+        ),
+    )

@@ -1,0 +1,93 @@
+"""Polish wording for numbers, amounts, dates and the codes of the marts."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from urllib.parse import quote
+
+NBSP = "\N{NO-BREAK SPACE}"
+
+# The limits of transform/dbt_project.yml; a test keeps the two equal.
+AWARD_LIMITS = (1_000_000_000, 250_000_000)
+GRANT_LIMITS = (10_000_000_000, 2_500_000_000)
+
+AWARD_LIMIT_NOTE = (
+    "Bez zamówień powyżej 1 mld zł (250 mln w innej walucie) i bez wartości umów ramowych."
+)
+GRANT_LIMIT_NOTE = "Bez projektów powyżej 10 mld zł (2,5 mld w innej walucie)."
+SOLE_TRADER_NOTE = (
+    "Udzielenia dla jednoosobowych działalności nie są w ogóle zapisywane, "
+    "więc sumy zamawiających są zaniżone."
+)
+JOINT_NOTE = "Oferty wspólne nie są wliczane do sum spółek: ogłoszenia nie podają udziałów."
+
+SOURCES = {
+    "ted": "TED (zamówienia unijne)",
+    "bzp": "BZP (zamówienia krajowe)",
+    "eu_funds": "Fundusze Europejskie",
+    "krs": "Rejestr KRS",
+}
+VALUE_STATUS = {
+    "counted": "liczone do sumy",
+    "framework": "umowa ramowa (pułap), poza sumą",
+    "out_of_range": "powyżej limitu, poza sumą",
+    "joint_partner": "oferta wspólna, kwota przy innym wykonawcy",
+    "repeated": "powtórzone w nowszym ogłoszeniu, poza sumą",
+    "also_in_ted": "ta sama umowa w TED, poza sumą",
+    "no_value": "brak kwoty",
+}
+COMPANY_STATUS = {
+    "active": "aktywna",
+    "liquidation": "w likwidacji",
+    "suspended": "działalność zawieszona",
+    "bankrupt": "w upadłości",
+}
+_MONTHS = "sty lut mar kwi maj cze lip sie wrz paź lis gru".split()
+
+
+def number(value: int | Decimal, places: int = 0) -> str:
+    """Group thousands with spaces and use a decimal comma."""
+    rounded = Decimal(value).quantize(Decimal(1).scaleb(-places), ROUND_HALF_UP)
+    return f"{rounded:,}".replace(",", NBSP).replace(".", ",")
+
+
+def money(value: Decimal | None, currency: str | None = "PLN") -> str:
+    """The exact amount with its currency, or a dash."""
+    if value is None:
+        return "brak"
+    unit = "zł" if currency == "PLN" else currency or "(brak waluty)"
+    return f"{number(value, 2)}{NBSP}{unit}"
+
+
+def short_money(value: Decimal | None, currency: str = "PLN") -> str:
+    """A headline amount rounded to millions or billions."""
+    if value is None:
+        value = Decimal(0)
+    unit = "zł" if currency == "PLN" else currency
+    for size, name in ((10**9, "mld"), (10**6, "mln")):
+        if abs(value) >= size:
+            return f"{number(value / size, 1)}{NBSP}{name}{NBSP}{unit}"
+    return money(value, currency)
+
+
+def day(value: date | None) -> str:
+    """A date as DD.MM.YYYY, or a dash."""
+    return "brak" if value is None else f"{value:%d.%m.%Y}"
+
+
+def month(value: date) -> str:
+    """A short month name with its year."""
+    return f"{_MONTHS[value.month - 1]}{NBSP}{value.year}"
+
+
+def notice_url(source: str, notice_number: str | None) -> str | None:
+    """The address of the official notice."""
+    if not notice_number:
+        return None
+    if source == "ted":
+        return f"https://ted.europa.eu/pl/notice/-/detail/{quote(notice_number, safe='')}"
+    return (
+        "https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/"
+        f"{quote(notice_number, safe='')}"
+    )

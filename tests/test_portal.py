@@ -1,0 +1,240 @@
+"""The portal over a tiny artificial published file."""
+
+import re
+import threading
+import urllib.request
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from public_spend.marts.publish import ALLOWED
+from public_spend.portal import text
+from public_spend.portal.__main__ import serve
+from public_spend.portal.app import SECURITY_HEADERS, Portal
+
+KRS = "0009000001"
+BUYER = "nip:0000000000"
+TODAY = date(2026, 1, 8)
+_TYPED = {
+    "int": "awards_won grants_received awards lot_number files records counted_records "
+    "out_of_range_records missing_days landed_records published_records superseded_or_repeated "
+    "dropped_by_filter unreadable out_of_range_values",
+    "decimal(20, 2)": "value eu_amount summable_value total_value total_eu_amount "
+    "summable_eu_amount summable_company_value",
+    "date": "registered_on published_on awarded_on concluded_on started_on ended_on month "
+    "first_date last_date",
+    "boolean": "joint_bid framework",
+}
+TYPES = {column: kind for kind, columns in _TYPED.items() for column in columns.split()}
+
+
+def _award(number: int, value: int, counted: int | None, **extra) -> dict:
+    return {
+        "award_id": f"ted:{number}",
+        "source": "ted",
+        "notice_number": f"{number}-2026",
+        "published_on": date(2026, 1, 5),
+        "buyer_id": BUYER,
+        "winner_name": "Alfa <Testowa> sp. z o.o.",
+        "winner_krs": KRS,
+        "joint_bid": False,
+        "value": value,
+        "currency": "PLN",
+        "summable_value": counted,
+        "summable_company_value": counted,
+        "value_status": "counted",
+        **extra,
+    }
+
+
+def _source(source: str, last: date) -> dict:
+    zero = dict.fromkeys(ALLOWED["source_status"], 0)
+    return zero | {"source": source, "first_date": date(2026, 1, 1), "last_date": last}
+
+
+ROWS = {
+    "company": [
+        {"krs": KRS, "name": "ŁĄKA TESTOWA SPÓŁKA", "awards_won": 30, "grants_received": 0}
+    ],
+    "buyer": [{"buyer_id": BUYER, "name": "Gmina Testowa", "awards": 30}],
+    "award": [
+        *[_award(n, 100, 100) for n in range(1, 28)],
+        _award(28, 5000, 5000, joint_bid=True, summable_company_value=None),
+        _award(29, 7000, None, value_status="framework", summable_company_value=None),
+        _award(
+            30,
+            9000,
+            9000,
+            winner_krs=None,
+            summable_company_value=None,
+            winner_probable_krs=KRS,
+        ),
+    ],
+    "monthly_summary": [
+        {
+            "month": date(2026, 1, 1),
+            "source": "ted",
+            "currency": "PLN",
+            "records": 30,
+            "counted_records": 29,
+            "total_value": 16700,
+        }
+    ],
+    "source_status": [_source("ted", date(2026, 1, 7)), _source("bzp", date(2025, 12, 1))],
+}
+
+
+def _publish(path: Path, rows: dict) -> None:
+    with duckdb.connect(path) as connection:
+        for table, columns in ALLOWED.items():
+            listed = ", ".join(f'"{c}" {TYPES.get(c, "varchar")}' for c in columns)
+            connection.execute(f'create table "{table}" ({listed})')
+            for row in rows.get(table, []):
+                assert set(row) <= set(columns), table
+                marks = ", ".join("?" * len(columns))
+                connection.execute(
+                    f'insert into "{table}" values ({marks})', [row.get(c) for c in columns]
+                )
+
+
+@pytest.fixture(scope="module")
+def portal(tmp_path_factory) -> Portal:
+    path = tmp_path_factory.mktemp("portal") / "portal.duckdb"
+    _publish(path, ROWS)
+    return Portal(path, today=lambda: TODAY)
+
+
+def get(app: Portal, path: str, query: str = "", method: str = "GET") -> tuple[int, str, dict]:
+    seen = {}
+
+    def start(status, headers):
+        seen.update(status=int(status.split()[0]), headers=dict(headers))
+
+    environ = {
+        "REQUEST_METHOD": method,
+        "PATH_INFO": path.encode().decode("latin-1"),
+        "QUERY_STRING": query,
+    }
+    body = b"".join(app(environ, start)).decode()
+    return seen["status"], body.replace(text.NBSP, " "), seen["headers"]
+
+
+@pytest.mark.parametrize("path", ["/", "/firmy", "/dane", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"])
+def test_every_page_is_polish_secured_and_needs_no_script(portal, path):
+    status, body, headers = get(portal, path)
+    assert status == 200
+    assert '<html lang="pl">' in body and body.count("<h1") == 1
+    assert "<script" not in body and " style=" not in body
+    assert dict(SECURITY_HEADERS).items() <= headers.items()
+    assert "Set-Cookie" not in headers
+    assert 'src="' not in body and 'href="/style.css"' in body
+    assert "Dane mogą być nieaktualne" in body
+
+
+def test_company_totals_leave_out_joint_bids_frameworks_and_links_by_name(portal):
+    _, body, _ = get(portal, f"/firmy/{KRS}")
+    assert "2 700,00 zł" in body and "W sumie: 27 z 29 pozycji" in body
+    assert "pozycje z ofert wspólnych: 1" in body
+    assert text.AWARD_LIMIT_NOTE in body and text.JOINT_NOTE in body
+    assert "https://ted.europa.eu/pl/notice/-/detail/29-2026" in body
+    assert "Alfa <" not in body
+
+
+def test_probable_links_are_labelled_apart_and_absent_without_data(portal, tmp_path):
+    _, body, _ = get(portal, f"/firmy/{KRS}")
+    confirmed, probable = body.split("Prawdopodobne powiązania")
+    assert "30-2026" in probable and "30-2026" not in confirmed and "niewliczane" in probable
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS | {"award": ROWS["award"][:1]})
+    assert "Prawdopodobne" not in get(Portal(path), f"/firmy/{KRS}")[1]
+
+
+def test_buyer_counts_a_joint_bid_once_and_pages_the_list(portal):
+    _, body, _ = get(portal, f"/zamawiajacy/{BUYER}")
+    assert "16 700,00 zł" in body and text.SOLE_TRADER_NOTE in body
+    assert "Strona 1 z 2" in body and "Alfa &lt;Testowa&gt;" in body
+    _, last, _ = get(portal, f"/zamawiajacy/{BUYER}", "u=999999")
+    assert "Strona 2 z 2" in last and last.count('class="record ted"') == 5
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("q=łąka+testowa", True),
+        ("q=LAKA", True),
+        (f"q={KRS}", True),
+        ("q=%27+or+1%3D1+--", False),
+        ("q=%25%25%25", False),
+    ],
+)
+def test_search_folds_polish_letters_and_takes_input_as_text(portal, query, found):
+    status, body, _ = get(portal, "/firmy", query)
+    assert status == 200
+    assert (f"/firmy/{KRS}" in body) == found
+    assert ("Brak wyników" in body) != found
+
+
+def test_search_is_bounded(portal):
+    assert "co najmniej 3 znaki" in get(portal, "/firmy", "q=ab")[1]
+    assert 'value="' + "x" * 100 + '"' in get(portal, "/firmy", "q=" + "x" * 500)[1]
+    assert get(portal, "/firmy", "q=" + "x" * 2000)[0] == 400
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "status"),
+    [
+        ("/brak", "GET", 404),
+        ("/firmy/0009999999", "GET", 404),
+        ("/zamawiajacy/name:ff", "GET", 404),
+        ("/", "POST", 405),
+    ],
+)
+def test_refusals_are_designed_pages(portal, path, method, status):
+    found, body, headers = get(portal, path, method=method)
+    assert found == status and "<h1" in body and "Content-Security-Policy" in headers
+
+
+@pytest.mark.parametrize("content", [None, "not a database", "old schema"])
+def test_a_missing_broken_or_old_file_is_a_designed_503(tmp_path, content):
+    path = tmp_path / "portal.duckdb"
+    if content == "old schema":
+        with duckdb.connect(path) as connection:
+            connection.execute("create table company (krs varchar)")
+    elif content:
+        path.write_text(content)
+    status, body, _ = get(Portal(path), "/")
+    assert status == 503 and "Dane chwilowo niedostępne" in body
+
+
+def test_an_empty_file_has_empty_states_and_a_rebuild_is_picked_up(tmp_path):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, {})
+    app = Portal(path)
+    assert "Nie ma jeszcze danych" in get(app, "/")[1]
+    assert "Rejestr spółek jest jeszcze pusty" in get(app, "/firmy")[1]
+    assert "brak danych w tym wydaniu" in get(app, "/dane")[1]
+    _publish(tmp_path / "new", ROWS)
+    (tmp_path / "new").replace(path)
+    assert "Gmina Testowa" in get(app, "/")[1]
+
+
+def test_the_server_logs_neither_addresses_nor_search_terms(portal, capfd):
+    with serve(portal, "127.0.0.1", 0) as server:
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/firmy?q=tajemnica"
+        with urllib.request.urlopen(url) as response:
+            assert response.headers["Server"] == "portal"
+        server.shutdown()
+    assert capfd.readouterr() == ("", "")
+
+
+def test_the_printed_limits_and_the_switch_are_those_of_the_marts():
+    project = (Path(__file__).parents[1] / "transform" / "dbt_project.yml").read_text()
+    limits = dict(re.findall(r"(\w+_max_\w+): (\d+)", project))
+    assert text.AWARD_LIMITS == (int(limits["award_max_pln"]), int(limits["award_max_other"]))
+    assert text.GRANT_LIMITS == (int(limits["grant_max_pln"]), int(limits["grant_max_other"]))
+    assert text.number(Decimal("1234.5"), 2) == f"1{text.NBSP}234,50"
+    assert "show_probable_links: false" in project

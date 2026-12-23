@@ -1,9 +1,8 @@
 # Public Spend PL
 
 A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
-Work in progress: the repository holds its cleanliness gates, the privacy filter and the base of
-the fetch step. KRS, BZP, TED and EU Funds have collectors, and a dbt project on DuckDB links
-their parties to register companies and builds the tables of the portal.
+Work in progress. KRS, BZP, TED and EU Funds have collectors, a dbt project on DuckDB links their
+parties to register companies and builds the tables of the portal, and a small web app shows them.
 
 ## Setup
 
@@ -157,10 +156,26 @@ Rules for totals:
 - TED and BZP overlap: a BZP row with the buyer, winner, value, currency and contract date of a
   counted TED row is `also_in_ted`. A procedure described differently in the two is not found, so
   show totals per source, as `monthly_summary` does.
-- Only NIP and REGON links are published; a name match never reaches these tables.
+- Only NIP and REGON links are published. The `*_probable_krs` columns stay empty while
+  `show_probable_links` in `transform/dbt_project.yml` is false. Turn it on only after the full
+  KRS run: the portal then lists those links apart, labelled, outside every total.
 - A buyer is its NIP; a REGON seen with one NIP only counts as that NIP; without a number it is
   its name. Units that publish under one NIP are one buyer.
 - Months are those of publication for awards and of the project start for grants.
+
+## Portal
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.portal [--port 8000]
+```
+
+A read-only web app in Polish over `portal.duckdb`: overview, company search, company, buyer, and
+data and method. No JavaScript, cookies or outside assets, and no access log. Set
+`PUBLIC_SPEND_CONTACT_URL` to the address for error reports shown on the data page. A rebuild of
+the marts is picked up without a restart; a file of an older version answers 503.
+
+It listens on `127.0.0.1`. To publish it, put a reverse proxy in front for TLS, HSTS and rate
+limits, and keep addresses and query strings out of the proxy log too.
 
 ## Link
 

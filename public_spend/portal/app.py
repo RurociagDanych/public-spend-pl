@@ -1,0 +1,154 @@
+"""The WSGI application: routes, designed error states and security headers."""
+
+from __future__ import annotations
+
+import re
+import sys
+import traceback
+from collections.abc import Callable, Iterable
+from datetime import date
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from public_spend.portal import layout
+from public_spend.portal.data import Database, Unavailable
+from public_spend.portal.html import Html, join, tag
+from public_spend.portal.method import method
+from public_spend.portal.overview import overview
+from public_spend.portal.profiles import buyer, company
+from public_spend.portal.search import MAX_PAGE, search
+from public_spend.portal.style import CSS
+
+MAX_QUERY_STRING = 1000
+_LIST_PAGES = 100_000
+_COMPANY = re.compile(r"/firmy/(\d{10})")
+_BUYER = re.compile(r"/zamawiajacy/((?:nip|regon|name):[0-9a-f]{1,32})")
+SECURITY_HEADERS = [
+    (
+        "Content-Security-Policy",
+        "default-src 'none'; style-src 'self'; img-src data:; form-action 'self'; "
+        "base-uri 'none'; frame-ancestors 'none'",
+    ),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "no-referrer"),
+    ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+]
+_STATUS = {
+    200: "200 OK",
+    400: "400 Bad Request",
+    404: "404 Not Found",
+    405: "405 Method Not Allowed",
+    500: "500 Internal Server Error",
+    503: "503 Service Unavailable",
+}
+_HTML = "text/html; charset=utf-8"
+
+
+def _error(status: int, heading: str, explanation: str) -> tuple[int, str, str]:
+    body = join(
+        tag("h1", heading),
+        layout.empty(explanation),
+        tag("p", tag("a", "Wróć na stronę główną", href="/")),
+    )
+    return status, _HTML, layout.page(heading, "", body)
+
+
+def _page_number(parameters: dict[str, list[str]], name: str, last: int) -> int:
+    value = parameters.get(name, ["1"])[0]
+    return min(max(int(value), 1), last) if re.fullmatch(r"\d{1,7}", value) else 1
+
+
+class Portal:
+    """The application over one published file."""
+
+    def __init__(
+        self,
+        database: Path,
+        contact_url: str | None = None,
+        today: Callable[[], date] = date.today,
+    ) -> None:
+        self.database = Database(database)
+        self.contact_url = contact_url
+        self.today = today
+
+    def __call__(self, environ: dict, start_response: Callable) -> Iterable[bytes]:
+        """Answer one request. Nothing about the visitor or the query is logged."""
+        try:
+            status, kind, text = self._answer(environ)
+        except Unavailable:
+            status, kind, text = _error(
+                503,
+                "Dane chwilowo niedostępne",
+                "Nie możemy teraz odczytać bazy. Spróbuj ponownie za kilka minut.",
+            )
+        except Exception as error:
+            # The message can quote a search term, so only the type and the place are written.
+            frame = traceback.extract_tb(error.__traceback__)[-1]
+            print(
+                f"portal: {type(error).__name__} at {Path(frame.filename).name}:{frame.lineno}",
+                file=sys.stderr,
+            )
+            status, kind, text = _error(
+                500, "Coś poszło nie tak", "Nie udało się przygotować tej strony."
+            )
+        body = text.encode()
+        cache = "public, max-age=3600" if kind != _HTML else "no-cache"
+        headers = [
+            ("Content-Type", kind),
+            ("Content-Length", str(len(body))),
+            ("Cache-Control", cache),
+            *SECURITY_HEADERS,
+        ]
+        if status == 405:
+            headers.append(("Allow", "GET, HEAD"))
+        start_response(_STATUS[status], headers)
+        return [] if environ["REQUEST_METHOD"] == "HEAD" else [body]
+
+    def _answer(self, environ: dict) -> tuple[int, str, str]:
+        if environ["REQUEST_METHOD"] not in ("GET", "HEAD"):
+            return _error(405, "Tylko odczyt", "Ten serwis przyjmuje wyłącznie odczyty.")
+        # PEP 3333 hands the path over as latin-1.
+        path = environ.get("PATH_INFO", "/").encode("latin-1").decode("utf-8", "replace")
+        if path == "/style.css":
+            return 200, "text/css; charset=utf-8", CSS
+        query = environ.get("QUERY_STRING", "")
+        if len(query) > MAX_QUERY_STRING:
+            return _error(400, "Zbyt długie zapytanie", "Skróć wyszukiwane hasło.")
+        parameters = parse_qs(query)
+        company_id, buyer_id = _COMPANY.fullmatch(path), _BUYER.fullmatch(path)
+        if not (path in ("/", "/firmy", "/dane") or company_id or buyer_id):
+            return self._not_found()
+        lists = {name: _page_number(parameters, name, _LIST_PAGES) for name in ("u", "d")}
+        with self.database.read() as reader:
+            status = reader.rows("select source, last_date from source_status")
+            body: Html | None
+            if path == "/":
+                title, section, body = "Przegląd", "/", overview(reader, self.today())
+            elif path == "/firmy":
+                title, section = "Spółki", "/firmy"
+                body = search(
+                    reader,
+                    parameters.get("q", [""])[0],
+                    _page_number(parameters, "s", MAX_PAGE),
+                )
+            elif path == "/dane":
+                title, section, body = "Dane i metoda", "/dane", method(reader, self.contact_url)
+            elif company_id:
+                title, section = "Spółka", ""
+                body = company(reader, company_id[1], lists)
+            else:
+                title, section = "Zamawiający", ""
+                body = buyer(reader, buyer_id[1], lists)
+        if body is None:
+            return self._not_found()
+        stale = layout.stale_sources(status, self.today())
+        return 200, _HTML, layout.page(title, section, body, stale=stale)
+
+    def _not_found(self) -> tuple[int, str, str]:
+        return _error(
+            404,
+            "Nie ma takiej strony",
+            "Adres jest błędny albo tej spółki lub zamawiającego nie ma w bieżącym wydaniu danych.",
+        )

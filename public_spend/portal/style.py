@@ -1,0 +1,102 @@
+"""The one style sheet: system fonts, no outside assets."""
+
+CSS = """\
+:root {
+  --paper: #f5f2ea; --card: #fffdf8; --ink: #17211f; --soft: #4d5a57; --line: #d8d2c3;
+  --accent: #0d5a48; --ted: #1d4e80; --bzp: #94460f; --eu: #55409a;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Noto Serif", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.55 var(--sans);
+  overflow-wrap: break-word; }
+a { color: var(--accent); text-underline-offset: .18em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid #b8720a; outline-offset: 2px; }
+.wrap { max-width: 62rem; margin: 0 auto; padding: 0 1.1rem; }
+.skip { position: absolute; left: -999rem; }
+.skip:focus { left: .5rem; top: .5rem; background: var(--card); padding: .5rem 1rem; z-index: 1; }
+header { border-top: 6px solid var(--accent); border-bottom: 1px solid var(--line);
+  background: var(--card); }
+header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .25rem 1.5rem; padding-top: .6rem; padding-bottom: .6rem; }
+.brand { font: 700 1.25rem var(--serif); color: var(--ink); text-decoration: none; }
+.brand span { background: var(--accent); color: #fff; padding: .05rem .35rem; border-radius: 3px; }
+nav ul { display: flex; gap: 1.1rem; list-style: none; margin: 0; padding: 0; }
+nav a { display: inline-block; padding: .4rem 0; }
+header nav a { color: var(--ink); text-decoration: none; }
+header nav a[aria-current] { border-bottom: 3px solid var(--accent); }
+main { padding-top: 1.75rem; padding-bottom: 3rem; }
+h1, h2, h3 { font-family: var(--serif); line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(1.45rem, 6vw, 2.7rem); margin: 0 0 .75rem; letter-spacing: -.01em; }
+h2 { font-size: 1.45rem; margin: 2.75rem 0 .9rem; padding-bottom: .35rem;
+  border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.05rem; margin: 0 0 .25rem; }
+.lead { font-size: 1.15rem; color: var(--soft); max-width: 42rem; }
+.kicker { margin: 0 0 .3rem; color: var(--accent); font-weight: 600; }
+.search label { display: block; font-weight: 600; margin-bottom: .35rem; }
+.search .row { display: flex; gap: .5rem; max-width: 36rem; }
+input, button { font: inherit; padding: .65rem .8rem; border-radius: 6px; }
+input { flex: 1; min-width: 0; border: 1px solid #77807d; background: #fff; color: var(--ink); }
+button { border: 0; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+.ted { --tone: var(--ted); } .bzp { --tone: var(--bzp); } .eu_funds { --tone: var(--eu); }
+.krs { --tone: var(--accent); }
+.totals, .charts, .sources { display: grid; gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); }
+.total, .chart, .source, .register, .empty { min-width: 0; background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px; padding: 1rem 1.1rem; }
+.sources { grid-template-columns: repeat(auto-fit, minmax(min(25rem, 100%), 1fr)); }
+.total, .source, .chart { border-top: 4px solid var(--tone); }
+.total h3 { color: var(--tone); }
+.figure { font: 700 2.1rem/1.15 var(--serif); margin: .4rem 0; font-variant-numeric: tabular-nums; }
+.detail { margin: .2rem 0; font-size: .875rem; color: var(--soft); }
+.notes { color: var(--soft); font-size: .925rem; padding-left: 1.1rem; max-width: 48rem; }
+.chart { margin: 0; }
+figcaption { font-weight: 600; color: var(--tone); }
+svg { display: block; width: 100%; height: 8rem; fill: var(--tone);
+  border-bottom: 1px solid var(--ink); }
+.axis { display: flex; justify-content: space-between; margin: .25rem 0 .5rem; font-size: .8rem;
+  color: var(--soft); }
+summary { cursor: pointer; padding: .3rem 0; }
+details ul { list-style: none; padding: 0; margin: 0; font-variant-numeric: tabular-nums; }
+details li, .ranking li { display: flex; justify-content: space-between; gap: 1rem;
+  padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.ranking { padding: 0; list-style: none; }
+.ranking span { white-space: nowrap; color: var(--soft); }
+.records { list-style: none; padding: 0; margin: 1rem 0; }
+.record { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .35rem 1.5rem;
+  background: var(--card); border: 1px solid var(--line);
+  border-left: 4px solid var(--tone, var(--accent));
+  border-radius: 6px; padding: .8rem 1rem; margin-bottom: .6rem; }
+.record > div:first-child { flex: 1 1 20rem; min-width: 0; }
+.record h3 { font: 600 1rem/1.35 var(--sans); }
+.amount { margin: 0; font-weight: 700; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.status { margin: 0; font-size: .85rem; color: var(--soft); max-width: 16rem; }
+.facts { display: flex; flex-wrap: wrap; gap: .1rem .9rem; margin: .25rem 0 0; font-size: .875rem;
+  color: var(--soft); width: 100%; }
+.facts a { display: inline-block; padding: .1rem 0; }
+dl { margin: 0; }
+.register { display: grid; gap: .8rem 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }
+dt { font-size: .8rem; color: var(--soft); }
+dd { margin: 0; font-weight: 600; }
+.source dl > div { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0;
+  border-bottom: 1px solid var(--line); }
+.source dt { flex: 0 0 45%; font-size: .875rem; }
+.source dd { flex: 1; min-width: 0; text-align: right; }
+.pages { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: center; }
+.pages a { padding: .5rem 0; }
+.banner { margin: 0 0 1.25rem; }
+.banner, .warning { background: #fff1cc; border: 1px solid #c99a1e; border-radius: 6px;
+  padding: .7rem 1rem; }
+.empty p { margin: .25rem 0; }
+blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid var(--line);
+  color: var(--soft); }
+footer { border-top: 1px solid var(--line); padding: 1.25rem 0 2rem; font-size: .875rem;
+  color: var(--soft); }
+@media (min-width: 40rem) {
+  .record > div:last-child { text-align: right; }
+  .record .status { margin-left: auto; }
+}
+"""
