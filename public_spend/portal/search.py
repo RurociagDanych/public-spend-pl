@@ -52,8 +52,8 @@ def search(reader: Reader, query: str, current: int) -> Html:
             tag("h2", "Brak wyników"),
             layout.empty(
                 "Nie znaleźliśmy takiej spółki.",
-                "Sprawdź pisownię lub numer. Rejestr może być jeszcze niepełny, a "
-                "jednoosobowych działalności nie ma tu w ogóle.",
+                "Sprawdź pisownię lub numer. Rejestr może być jeszcze niepełny. Szukamy tylko "
+                "w KRS, a jednoosobowe działalności do niego nie należą.",
             ),
         )
     shown = min(count, MAX_PAGE * layout.PAGE_SIZE)

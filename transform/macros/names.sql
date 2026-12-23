@@ -1,3 +1,6 @@
+-- The marker of a masked person, public_spend.privacy.MASKED; a test keeps the two equal.
+{% macro is_masked(name) %}({{ name }} = '[masked]'){% endmacro %}
+
 -- One spelling per name: lower case, no quotes, dots or commas, and each legal form as one word.
 -- Diacritics stay: dropping them would join different names.
 {% macro canonical_name(value) %}

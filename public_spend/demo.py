@@ -21,7 +21,7 @@ from public_spend.privacy import Record, Source
 DAYS = 90
 _ZOO = "SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ"
 _COMPANIES = ("ALFA", "BETA", "GAMMA", "DELTA")
-_BUYERS = ("Gmina Testowa", "Szpital Testowy", "Uniwersytet Testowy")
+_BUYERS = ("Gmina Testowa", "Szpital Testowy", "Muzeum Testowe")
 
 
 def _checked(stem: str, weights: tuple[int, ...]) -> str:
@@ -41,6 +41,8 @@ def _nip(number: int) -> str:
 
 
 def _winner(index: int) -> dict[str, object]:
+    if index % 9 == 8:
+        return {"name": "Usługi Testowe Anna Testowa", "country": "POL"}
     company = index % len(_COMPANIES)
     name = f"{_COMPANIES[company].title()} Testowa sp. z o.o."
     return {"name": name, "nip": _nip(company + 1), "country": "POL"}

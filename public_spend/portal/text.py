@@ -6,6 +6,8 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import quote
 
+from public_spend.privacy import MASKED
+
 NBSP = "\N{NO-BREAK SPACE}"
 
 # The limits of transform/dbt_project.yml; a test keeps the two equal.
@@ -17,10 +19,12 @@ AWARD_LIMIT_NOTE = (
     "BZP ich nie oznacza."
 )
 GRANT_LIMIT_NOTE = "Bez projektów powyżej 10 mld zł (2,5 mld w innej walucie)."
-SOLE_TRADER_NOTE = (
-    "Udzielenia dla jednoosobowych działalności nie są w ogóle zapisywane, "
-    "więc sumy zamawiających są zaniżone."
+PRIVACY_NOTE = (
+    "Nazwę z imieniem i nazwiskiem osoby zastępujemy napisem „nazwa ukryta”; kwota zostaje "
+    "w sumach. Oficjalne ogłoszenie może tę nazwę podawać."
 )
+MASKED_NAME = "Osoba fizyczna lub jej firma (nazwa ukryta)"
+MASKED_GROUP = "Podmioty z nazwą ukrytą"
 JOINT_NOTE = "Oferty wspólne nie są wliczane do sum spółek: ogłoszenia nie podają udziałów."
 
 SOURCES = {
@@ -45,6 +49,11 @@ COMPANY_STATUS = {
     "bankrupt": "w upadłości",
 }
 _MONTHS = "sty lut mar kwi maj cze lip sie wrz paź lis gru".split()
+
+
+def party(name: str | None, missing: str) -> str:
+    """A party name as shown; a masked person has the same words everywhere."""
+    return MASKED_NAME if name == MASKED else name or missing
 
 
 def number(value: int | Decimal, places: int = 0) -> str:

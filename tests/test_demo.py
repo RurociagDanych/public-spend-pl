@@ -15,8 +15,11 @@ def test_demo_lands_every_source_and_never_writes_beside_other_data(tmp_path, mo
     assert demo.main() == 0 and built == [data]
     for source in Source:
         files = sorted((data / "landing" / source).glob("*.jsonl.gz"))
-        assert files and all(tally(path, source).kept for path in files)
+        assert files and sum(tally(path, source).kept for path in files)
         assert not any(tally(path, source).dropped for path in files)
+        # A first look shows a masked winner too.
+        masked = sum(tally(path, source).masked for path in files)
+        assert bool(masked) == (source in (Source.TED, Source.BZP))
     assert demo.main() == 2 and "already holds data" in capsys.readouterr().err
     assert built == [data]
 

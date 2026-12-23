@@ -1,16 +1,29 @@
-"""Decide from a party name and identifiers whether a party is a legal entity.
+"""Decide from a party name and what its source says whether its data is personal data.
 
-The default is to drop: a wrong decision should hide a company rather than show a person.
+Data of legal entities and public bodies is not, so it is stored in full. The name of a person is
+replaced by a marker. A party that is neither can be a sole trader under a trade name: the name is
+stored, its numbers and seat are not.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Container, Mapping
+from enum import Enum
 
 from public_spend.privacy.identifiers import has_pesel, normalise_nip, normalise_regon
+from public_spend.privacy.person import Person, find_person
 from public_spend.privacy.records import Reason
 from public_spend.privacy.text import clean, fold, squash
+
+
+class Standing(Enum):
+    """What may be stored of a party."""
+
+    ENTITY = "everything"
+    UNPROVEN = "the name only"
+    PERSON = "nothing"
+
 
 _POLISH_FORMS = (
     r"sp\.? ?z\.? ?o\.? ?o\.?",
@@ -54,6 +67,43 @@ _FOREIGN_FORMS = (
 # Short forms that double as Polish words or initials count only for a party from abroad.
 _ABROAD_FORMS = (r"ag", r"ab", r"as", r"a\.s\.?", r"se", r"kg", r"sas", r"sa", r"sia")
 
+# Openings that a trade name can copy ("Uniwersytet Malucha") count only before one of these words.
+_UNIVERSITY = (
+    r"(?:artystyczn|bielsk|dolnoslask|ekonomiczn|gdansk|humanistyczn|jagiellonsk|kalisk|lodzk|medyczn"
+    r"|morsk|muzyczn|opolsk|papiesk|pedagogiczn|pomorsk|przyrodnicz|radomsk|rolnicz|rzeszowsk|slask"
+    r"|szczecinsk|technologiczn|warminsk|warszawsk|wroclawsk|zielonogorsk)(?:i|y|o)"
+    r"|adama mickiewicza|fryderyka chopina|ignatianum|im|jana (?:dlugosza|kochanowskiego)"
+    r"|kardynala stefana|kazimierza wielkiego|komisji edukacji|marii curie|mikolaja kopernika"
+    r"|dsw|swps|vizja|wsb|wsei|w"
+)
+_TECHNICAL_UNIVERSITY = (
+    r"(?:bialostock|bydgosk|czestochowsk|gdansk|koszalinsk|krakowsk|lodzk|lubelsk|morsk|opolsk"
+    r"|poznansk|rzeszowsk|slask|swietokrzysk|warszawsk|wroclawsk)a"
+)
+_MINISTRY = (
+    r"administracji|aktywow|cyfryzacji|edukacji|energii|finansow|funduszy|gospodarki|infrastruktury"
+    r"|inwestycji|klimatu|kultury|nauki|obrony|rodziny|rolnictwa|rozwoju|spraw|sportu"
+    r"|sprawiedliwosci|srodowiska|zdrowia"
+)
+_OFFICE = (
+    r"do|dozoru|gminy|komisji|komunikacji|kontroli|lotnictwa|m|marszalkowski|miasta|miejski|morski"
+    r"|ochrony|panstwowej|patentowy|pracy|prokuratorii|regulacji|statystyczny|transportu|zamowien"
+    r"|zeglugi"
+)
+_LOCAL_BODY = (
+    r"osrodek(?= (?:administracyjny|dokumentacji|doskonalenia|edukacji|kultury|lecznictwa|medycyny"
+    r"|metodyczny|obslugi|polityki|pomocy|profilaktyki|psychiatrii|rehabilitacji|rekreacji|rozwoju"
+    r"|ruchu|sportu|terapii|upowszechniania|wspierania|zapobiegania|zdrowia)\b)"
+    r"|zarzad(?= (?:budynkow|drog|drogowy|gospodarki|komunalny|lokalami|lokali|mienia"
+    r"|nieruchomosci|oswiaty|placowek|ulic|uslug|zasobow)\b)"
+    r"|zespol(?= (?:edukacji|ekonomiczno|gospodarki|komunalny|ksztalcenia|lecznictwa|nr|obslugi"
+    r"|ochrony|opieki|osrodkow|oswiatowy|oswiaty|placowek|poradni|przychodni|specjalistyczn(?:y|ej)"
+    r"|specjalnych|szkol|szpitali|uslug|zakladow|zlobkow)\b)"
+    r"|instytut(?= (?:architektury|dziedzictwa|fryderyka chopina|geologiczny|geriatrii"
+    r"|kardiologii|kultury|lekow|medyczny|muzeow|muzyki|onkologii|polskiego|weterynaryjny"
+    r"|wolnosci|wydawniczy|zdrowia)\b)"
+)
+
 # Forms that open a name.
 _OPENINGS = (
     r"fundacja",
@@ -67,11 +117,11 @@ _OPENINGS = (
     r"powiat",
     r"wojewodztwo",
     r"skarb panstwa",
-    r"urzad",
-    r"ministerstwo",
+    rf"urzad(?= (?:{_OFFICE})\b)",
+    rf"ministerstwo(?= (?:{_MINISTRY})\b)",
     r"starostwo",
-    r"uniwersytet",
-    r"politechnika",
+    rf"uniwersytet(?= (?:{_UNIVERSITY})\b)",
+    rf"politechnika(?= (?:{_TECHNICAL_UNIVERSITY})\b)",
     r"sad (?:rejonowy|okregowy|apelacyjny|najwyzszy)",
     r"prokuratura",
     r"komenda (?:glowna|stoleczna|wojewodzka|powiatowa|miejska)",
@@ -81,7 +131,7 @@ _OPENINGS = (
     r"samodzielny publiczny",
     r"spzoz",
     r"(?:gminny|miejski|powiatowy|wojewodzki|panstwowy|narodowy|regionalny) "
-    r"(?:osrodek|zarzad|zespol|szpital|urzad|inspektorat|fundusz|instytut|dom pomocy"
+    rf"(?:{_LOCAL_BODY}|szpital|urzad|inspektorat|fundusz|dom pomocy"
     r"|zaklad (?:komunikacji|gospodarki|wodociagow|uslug komunalnych|opieki|komunalny))",
     r"szpital (?:powiatowy|wojewodzki|specjalistyczny|uniwersytecki|kliniczny)",
 )
@@ -127,7 +177,7 @@ _FOREIGN = _ending(_FOREIGN_FORMS)
 _ABROAD = _ending(_ABROAD_FORMS)
 _OPENING = re.compile(rf"(?:{'|'.join(_OPENINGS)})(?= \S)")
 _BUYER = re.compile(rf"{_BUYER_ADJECTIVE}(?:{'|'.join(_BUYER_OPENINGS)})(?!\w)")
-# A buyer that its source calls a public body still needs a word naming an institution.
+# Without a word naming an institution a buyer called a public body must not look like a person.
 _PUBLIC_WORD = re.compile(
     r"\b(?:szpital|centrum|zespol|osrodek|zaklad|instytut|agencja|dyrekcja|komenda|baza|oddzial"
     r"|biuro|nadlesnictwo|uniwersytet|akademia|politechnika|gmina|urzad|wojskowy|strazy"
@@ -174,14 +224,18 @@ _SEAT = re.compile(r" (?:z siedziba )?we? [\w-]+(?: [\w-]+)?$")
 _CIVIL = re.compile(r"(?<!\w)(?:s[. ] ?c\.?|sc)(?!\w)|spolk[ai] cywiln")
 _SOLE_TRADER = re.compile(
     r"prowadzac|jednoosobow|osoba fizyczna|\bceidg\b|\bjdg\b|dzialalnosc gospodarcz|dzialajac"
-    r"|pod firma|wlasciciel|w spadku|\bpan(?:i|a)?\b(?!$)"
+    r"|prowadzon[aey] przez|pod firma|\bwlasciciel(?:ka|em)?\b|w spadku|\bpan(?:i|a)?\b(?!$)"
 )
 _MIXED = re.compile(r"konsorcj|consorti|\blider|\boraz\b|wraz z|reprezent|(?:^| )\d ?[.)] |[;|+/]")
+# Where contact data, an address, a number or a representative starts; the rest is cut off.
 _NOT_A_NAME = re.compile(
-    r"@|www\.|(?<!\w)(?:tel|fax|kom)\b|(?<!\w)(?:ul|al|os)\.|\bulica\b|\d{2}-\d{3}(?!\d)"
-    r"|\bpesel\b"
-    r"|\d(?:[ .-]?\d){8}"
+    r"[\s,;:(-]*(?:\S*@|https?:|www\.|(?<!\w)(?:tel|fax|kom)\b[.:]* ?[+(]?\d"
+    r"|(?<!\w)(?:ul|al|os)\.|\bulica\b|\d{2}-\d{3}(?!\d)|\bpesel\b|\breprezentowan"
+    r"|(?:\b(?:nip|regon|krs)\b\W*)?\+?\d(?:[ .-]?\d){8})",
+    re.IGNORECASE,
 )
+# Longer texts are descriptions, not names.
+_MAX_UNPROVEN = 150
 _CONTACT = re.compile(r"@|www\.|https?:|(?<!\w)ul\.")
 
 
@@ -223,31 +277,15 @@ def local_government(name: object) -> str | None:
     """The local government of a "Gmina X / its unit" name, else None. The unit is not returned."""
     head, _, unit = (clean(name) or "").partition("/")
     head, unit = head.strip(), fold(unit).strip()
-    if "/" in unit or not _LOCAL_UNIT.match(unit) or not _LOCAL_GOVERNMENT.fullmatch(fold(head)):
+    if "/" in unit or _SOLE_TRADER.search(unit):
+        return None
+    if not _LOCAL_UNIT.match(unit) or not _LOCAL_GOVERNMENT.fullmatch(fold(head)):
         return None
     return head
 
 
-def drop_reason(
-    party: object, known_ids: Container[str], buyer: bool = False, registered: bool = False
-) -> Reason | None:
-    """Return why ``party`` must be dropped, or None when it is a legal entity.
-
-    ``known_ids`` holds the NIP and REGON numbers of companies already stored from KRS. A known
-    number replaces only the legal form in the name, never an always-drop rule. ``registered``
-    marks a KRS record whose register legal form proves one legal entity: the name rules, which
-    read free text of other sources, do not apply to it.
-    """
-    if not isinstance(party, Mapping):
-        return Reason.MALFORMED
-    if party.get("pesel") or any(has_pesel(squash(value)) for value in _values(party)):
-        return Reason.PESEL
-    name = clean(party.get("name"))
-    if not name:
-        return Reason.MALFORMED
-    if registered:
-        # A register name belongs to one proven entity; only contact data is still refused.
-        return Reason.MIXED if _CONTACT.search(fold(name)) else None
+def _is_entity(name: str, party: Mapping, known_ids: Container[str], buyer: bool) -> bool:
+    """True when the source, a legal form, a known number or the opening proves no person."""
     # Quotes are stripped so that a quoted form or marker is read like a bare one.
     name = " ".join(re.sub(r"[\"'„”“«»]", " ", name).split())
     # A stray closing comma, and a second form glued to the first one.
@@ -257,29 +295,72 @@ def drop_reason(
         name = name[number.end() :]
     folded = fold(name)
     if _CIVIL.search(folded):
-        return Reason.CIVIL_PARTNERSHIP
+        return False
+    person = find_person(folded)
+    if buyer and party.get("public_body") is True:
+        if not person or (person is Person.INFLECTED and _PUBLIC_WORD.search(folded)):
+            return True
     if _SOLE_TRADER.search(folded):
-        return Reason.SOLE_TRADER
-    if _NOT_A_NAME.search(folded):
-        return Reason.MIXED
-    if buyer and party.get("public_body") is True and _PUBLIC_WORD.search(folded):
-        return None
+        return False
     seat = _SEAT.search(folded)
     if seat and _split_forms(name[: seat.start()], False)[1]:
         name = name[: seat.start()]
     head, has_form = _split_forms(name, is_abroad(party.get("country")))
-    if _MIXED.search(folded) or "," in head:
-        return Reason.MIXED
-    # A legal form left before the end means two entities in one text.
-    if _ANY_POLISH.search(fold(head)):
-        return Reason.MIXED
+    # A comma or a legal form left before the end means two entities in one text.
+    if _MIXED.search(folded) or "," in head or _ANY_POLISH.search(fold(head)):
+        return False
+    if has_form and re.search(r"\w", head):
+        return True
+    # An institution can have a patron, so only the nominative speaks against it from here on.
+    if person is Person.NOMINATIVE:
+        return False
     ids = (normalise_nip(party.get("nip")), normalise_regon(party.get("regon")))
     if any(number and number in known_ids for number in ids):
+        return person is None
+    opening = _OPENING.match(fold(head)) or (buyer and _BUYER.match(fold(head)))
+    return bool(opening) or fold(head) in _WHOLE_NAMES
+
+
+def judge(
+    party: object, known_ids: Container[str] = (), buyer: bool = False
+) -> tuple[Standing, str] | None:
+    """What may be stored of ``party`` and its name without contact data; None without a name.
+
+    ``known_ids`` holds the NIP and REGON numbers of companies already stored from KRS.
+    """
+    if not isinstance(party, Mapping):
         return None
-    if has_form and re.search(r"\w", head):
+    raw = party.get("name")
+    if not isinstance(raw, str) or not raw.strip():
         return None
-    if buyer and _BUYER.match(fold(head)):
-        return None
-    if _OPENING.match(fold(head)) or fold(head) in _WHOLE_NAMES:
+    name = clean(raw)
+    if party.get("natural_person") or party.get("pesel") or not name:
+        return Standing.PERSON, ""
+    if any(has_pesel(squash(value)) for value in _values(party)):
+        return Standing.PERSON, ""
+    contact = _NOT_A_NAME.search(name)
+    kept = name[: contact.start()] if contact else name
+    if not re.search(r"\w", kept):
+        return Standing.PERSON, ""
+    if _is_entity(kept, party, known_ids, buyer):
+        return Standing.ENTITY, kept
+    folded = fold(name)
+    if _SOLE_TRADER.search(folded) or find_person(folded) or len(kept) > _MAX_UNPROVEN:
+        return Standing.PERSON, ""
+    return Standing.UNPROVEN, kept
+
+
+def register_drop_reason(party: object, registered: bool) -> Reason | None:
+    """Why a KRS record is dropped, or None. ``registered``: its legal form is of one entity."""
+    if not isinstance(party, Mapping):
+        return Reason.MALFORMED
+    if party.get("pesel") or any(has_pesel(squash(value)) for value in _values(party)):
+        return Reason.PESEL
+    name = clean(party.get("name"))
+    if not name:
+        return Reason.MALFORMED
+    if _CONTACT.search(fold(name)):
+        return Reason.MIXED
+    if registered or _is_entity(name, party, (), False):
         return None
     return Reason.NO_LEGAL_FORM

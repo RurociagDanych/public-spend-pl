@@ -11,7 +11,7 @@ from public_spend.link.report import link_report
 from public_spend.marts import build as marts_build
 from public_spend.marts.build import DATABASE, build
 from public_spend.marts.publish import ALLOWED, PUBLISHED, UnexpectedColumns
-from public_spend.privacy import Drop, Reason, Record, Source
+from public_spend.privacy import MASKED, Drop, Reason, Record, Source
 
 DAY = date(2026, 1, 5)
 PROCEDURE = "-".join(("0" * 8, "0000", "4000", "8000", "0" * 11 + "{}"))
@@ -227,11 +227,18 @@ def data_dir(tmp_path_factory):
     award = privacy.bzp_award(AWARD)
     # The first repeats TED 201; the second was signed on another day, so it is another contract.
     copies = [_bzp_copy(11), _bzp_copy(12, concluded_on=date(2026, 1, 6))]
+    person = {"name": "Anna Testowa", "nip": nip(1), "regon": COMPANIES[1][3]}
+    masked = [
+        # Two persons win one lot at one price: two awards. The one of 13 has a masked buyer.
+        _bzp_copy(14, winner=person, value="40"),
+        _bzp_copy(14, winner=person, value="40"),
+        _bzp_copy(13, winner=person, buyer=person, value="7"),
+    ]
     land(
         path,
         Source.BZP,
         [Partition.of_day(DAY)],
-        lambda _: [notice, award, *copies, Drop(Source.BZP, Reason.SOLE_TRADER)],
+        lambda _: [notice, award, *copies, *masked, Drop(Source.BZP, Reason.MALFORMED)],
     )
     # The day before returns the same notices again, and a result under a later number.
     again = privacy.bzp_award({**AWARD, "notice_number": "2026/BZP 00000003"})
@@ -249,7 +256,7 @@ def data_dir(tmp_path_factory):
             path,
             Source.EU_FUNDS,
             Partition.of_resource(3, resource, DAY),
-            [_project(2, f"{name} sp. z o.o.", "2000000000")],
+            [_project(2, f"{name} sp. z o.o.", "2000000000"), _project(3, "Jan Testowy", "5")],
         )
     assert build(path, quiet=True), "a model or a dbt test failed"
     return path
@@ -288,7 +295,8 @@ def test_every_source_is_staged_and_only_the_newest_list_counts(data_dir):
     rows = _rows(
         data_dir,
         "select source, record, role, state, coalesce(confirmed_krs, probable_krs) "
-        "from party_link where source <> 'ted' and row_id not in "
+        "from party_link join stg_party using (party_id, source, record, role, row_id) "
+        f"where source <> 'ted' and name <> '{MASKED}' and row_id not in "
         "(select row_id from stg_bzp_award where buyer_nip is not null) order by all",
     )
     assert rows == [
@@ -318,7 +326,8 @@ def test_a_changed_notice_is_marked_superseded(data_dir):
 
 def test_a_repeated_result_is_superseded_and_repeated_rows_count_once(data_dir):
     query = (
-        "select notice_number, superseded from stg_bzp_award where buyer_nip is null order by all"
+        "select notice_number, superseded from stg_bzp_award where buyer_nip is null "
+        "and notice_number < '2026/BZP 00000009' order by all"
     )
     assert _rows(data_dir, query) == [("2026/BZP 00000002", True), ("2026/BZP 00000003", False)]
     query = "select count(*) from stg_ted_award where publication_number = '1-2026'"
@@ -331,7 +340,7 @@ def test_a_company_the_register_no_longer_returns_is_not_a_candidate(data_dir):
 
 def test_report_counts_each_state_without_names(data_dir):
     report = link_report(data_dir)
-    assert "eu_funds project beneficiary: 2; confirmed 0 (0.0%), probable 2 (100.0%)" in report
+    assert "eu_funds project beneficiary: 3; confirmed 0 (0.0%), probable 2 (66.7%)" in report
     assert "Testow" not in report
 
 
@@ -352,7 +361,7 @@ def test_each_award_is_summed_once_or_says_why_not(data_dir):
     query = (
         "select notice_number, winner_name, value::int, value_status, joint_bid from award "
         "where notice_number like '20_-2026' and notice_number <> '204-2026' "
-        "or notice_number like '2026/BZP 0000001_' order by all"
+        "or notice_number like '2026/BZP 0000001_' and winner_krs is not null order by all"
     )
     assert _published(data_dir, query) == [
         ("201-2026", "Alfa sp. z o.o.", 500, "counted", False),
@@ -378,12 +387,31 @@ def test_each_award_is_summed_once_or_says_why_not(data_dir):
     ]
 
 
+def test_masked_parties_count_in_totals_and_are_linked_to_nothing(data_dir):
+    query = (
+        "select notice_number, buyer_id, winner_name, winner_krs, summable_value::int "
+        f"from award where winner_name = '{MASKED}' order by all"
+    )
+    assert _published(data_dir, query) == [
+        ("2026/BZP 00000013", "masked", MASKED, None, 7),
+        ("2026/BZP 00000014", f"nip:{nip(70)}", MASKED, None, 40),
+        ("2026/BZP 00000014", f"nip:{nip(70)}", MASKED, None, 40),
+    ]
+    query = "select name, nip, regon, krs, awards from buyer where buyer_id = 'masked'"
+    assert _published(data_dir, query) == [(MASKED, None, None, None, 1)]
+    linked = (
+        "select distinct state from party_link join stg_party using (party_id) "
+        f"where name = '{MASKED}'"
+    )
+    assert _rows(data_dir, linked) == [("absent",)]
+
+
 def test_buyer_and_company_totals(data_dir):
     query = (
         "select buyer.awards, sum(summable_value)::int from award join buyer using (buyer_id) "
         f"where buyer.nip = '{nip(70)}' group by all"
     )
-    assert _published(data_dir, query) == [(10, 1280)]
+    assert _published(data_dir, query) == [(12, 1360)]
     query = (
         "select awards_won, grants_received, sum(summable_company_value)::int from company "
         f"join award on winner_krs = krs where krs = '{krs(1)}' and buyer_id = 'nip:{nip(70)}' "
@@ -407,6 +435,7 @@ def test_grants_and_months_leave_out_amounts_out_of_range(data_dir):
         "select value_status, summable_value::int, beneficiary_krs from \"grant\" order by all"
     )
     assert _published(data_dir, query) == [
+        ("counted", 5, None),
         ("counted", 2000000000, None),
         ("out_of_range", None, None),
     ]
@@ -415,8 +444,8 @@ def test_grants_and_months_leave_out_amounts_out_of_range(data_dir):
         "where currency = 'PLN' order by all"
     )
     assert _published(data_dir, query) == [
-        ("bzp", 500, 0),
-        ("eu_funds", 2000000000, 1),
+        ("bzp", 587, 0),
+        ("eu_funds", 2000000005, 1),
         ("ted", 780, 1),
     ]
 
@@ -424,13 +453,14 @@ def test_grants_and_months_leave_out_amounts_out_of_range(data_dir):
 def test_source_status_reconciles_landed_published_and_dropped(data_dir):
     query = (
         "select source, landed_records - published_records - superseded_or_repeated, "
-        "superseded_or_repeated > 0, dropped_by_filter from source_status order by source"
+        "superseded_or_repeated > 0, dropped_by_filter, masked_records "
+        "from source_status order by source"
     )
     assert _published(data_dir, query) == [
-        ("bzp", 0, True, 1),
-        ("eu_funds", 0, True, 0),
-        ("krs", 0, True, 0),
-        ("ted", 0, True, 0),
+        ("bzp", 0, True, 1, 3),
+        ("eu_funds", 0, True, 0, 2),
+        ("krs", 0, True, 0, 0),
+        ("ted", 0, True, 0, 0),
     ]
 
 

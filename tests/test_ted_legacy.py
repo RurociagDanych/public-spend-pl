@@ -8,7 +8,7 @@ from test_ted import NIP, PESEL, PLANTED, REGON, Ted, package, ref, tag
 
 from public_spend.fetch import Client
 from public_spend.landing import Partition
-from public_spend.privacy import Record, Source
+from public_spend.privacy import MASKED, Source
 from public_spend.ted import collect
 from public_spend.ted.award import UnknownFormat
 from public_spend.ted.parse import parse_notice
@@ -163,9 +163,10 @@ def test_a_defence_value_is_stored_without_vat(vat, net):
     assert rows(defence(vat))[0].fields["value"] == net
 
 
-def test_a_pesel_in_an_old_notice_drops_the_winner():
+def test_a_pesel_in_an_old_notice_masks_the_winner():
     body = standard().replace(f"NIP {NIP}".encode(), PESEL.encode())
-    assert not any(isinstance(item, Record) for item in rows(body))
+    assert {item.fields["winner_name"] for item in rows(body)} == {MASKED}
+    assert PESEL not in str([dict(item.fields) for item in rows(body)])
 
 
 def test_a_design_contest_awards_no_contract():

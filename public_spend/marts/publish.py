@@ -33,8 +33,8 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     ),
     "source_status": (
         *("source", "files", "first_date", "last_date", "missing_days", "landed_records"),
-        *("published_records", "superseded_or_repeated", "dropped_by_filter", "unreadable"),
-        "out_of_range_values",
+        *("published_records", "superseded_or_repeated", "masked_records", "dropped_by_filter"),
+        *("unreadable", "out_of_range_values"),
     ),
 }
 

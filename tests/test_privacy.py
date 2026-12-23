@@ -5,9 +5,9 @@ from decimal import Decimal
 import pytest
 
 from public_spend import privacy
-from public_spend.privacy import Drop, DropCounter, Reason, Record, Source
+from public_spend.privacy import MASKED, Drop, DropCounter, Reason, Record, Source
 from public_spend.privacy.identifiers import normalise_nip, normalise_regon
-from public_spend.privacy.party import drop_reason
+from public_spend.privacy.party import Standing, judge
 from public_spend.privacy.records import ALLOWED, PARTY_FIELDS, seal
 
 # Artificial identifiers with a valid checksum; the PESEL is assembled to pass the gates.
@@ -17,7 +17,8 @@ PESEL = "4405140" + "1359"
 NUMBER = "2026/BZP 00000001"
 RESULT_NUMBER = "2026/BZP 00000002"
 COMPANY = "Testowa sp. z o.o."
-PERSON = "Osoba Testowa Usługi"
+PERSON = "Anna Testowa Usługi"
+TRADE = "Usługi Testowe"
 
 KEPT = [
     "Testowa sp. z o.o.",
@@ -62,14 +63,23 @@ KEPT = [
     "Miasto Stołeczne Testów",
     "Miasto i Gmina Testów",
     "Miasto Testów",
+    "Miasto Nowy Sącz",
     "Powiat Testowy",
     "Województwo Testowe",
     "Skarb Państwa - Testowa Jednostka",
     "Urząd Miejski w Testowie",
-    "Ministerstwo Testów",
+    "Ministerstwo Finansów",
     "Starostwo Powiatowe w Testowie",
-    "Uniwersytet Testowy",
-    "Politechnika Testowa",
+    "Uniwersytet Przyrodniczy w Testowie",
+    "Uniwersytet Jana Kochanowskiego",
+    "Gmina Jarosław",
+    "Fundacja Anny Testowej",
+    "Miejski Zespół Szkół im. Jana Testowego",
+    "Miejski Zespół Szkół im. ks. Jana Pola",
+    "Miejski Zespół Szkół im. Konstytucji 3 Maja Testowo",
+    "Miejski Zespół Szkół św. Cyryla Testowego",
+    "Gmina Kazimierz Dolny",
+    "Politechnika Warszawska",
     "Sąd Rejonowy w Testowie",
     "Prokuratura Okręgowa w Testowie",
     "Komenda Powiatowa Policji w Testowie",
@@ -104,90 +114,153 @@ KEPT = [
 ]
 ABROAD_ONLY = ["Test AG", "Test AB", "Test AS", "Test a.s.", "Test SE", "Test KG", "Test SAS",
                "Test Sa", "Test SIA"]  # fmt: skip
-DROPPED = [
-    (PERSON, Reason.NO_LEGAL_FORM),
-    ("Osoba Testowa", Reason.NO_LEGAL_FORM),
-    ("Zespół Szkół Osoba Testowa", Reason.NO_LEGAL_FORM),
-    ("Szkoła Podstawowa nr 1 Osoba Testowa", Reason.NO_LEGAL_FORM),
-    ("Firma Handlowa Osoba Testowa", Reason.NO_LEGAL_FORM),
-    ("Osoba Testowa Sa", Reason.NO_LEGAL_FORM),
-    ("Testowa sp. z o.o. Osoba Testowa", Reason.MIXED),
-    ("Osoba Testowa Fundacja", Reason.NO_LEGAL_FORM),
-    ("Miasto Kwiatów Osoba Testowa", Reason.NO_LEGAL_FORM),
-    ("Fundacja", Reason.NO_LEGAL_FORM),
-    ("sp. z o.o.", Reason.NO_LEGAL_FORM),
-    ("prosta spółka akcyjna", Reason.NO_LEGAL_FORM),
-    ("Testowasa", Reason.NO_LEGAL_FORM),
-    ("Testowa s.c.", Reason.CIVIL_PARTNERSHIP),
-    ("Testowa S. C.", Reason.CIVIL_PARTNERSHIP),
-    ("Testowa SC", Reason.CIVIL_PARTNERSHIP),
-    ("Testowa spółka cywilna", Reason.CIVIL_PARTNERSHIP),
-    ("Wspólnicy spółki cywilnej Testowa sp. z o.o.", Reason.CIVIL_PARTNERSHIP),
-    ("Osoba Testowa prowadząca firmę Testowa S.A.", Reason.SOLE_TRADER),
-    ("Osoba Testowa działalność gospodarcza Test Ltd", Reason.SOLE_TRADER),
-    ("Osoba Testowa działająca jako Test Ltd", Reason.SOLE_TRADER),
-    ("Osoba Testowa pod firmą Testowa sp. z o.o.", Reason.SOLE_TRADER),
-    ("Pani Osoba Testowa Fundacja Test Ltd", Reason.SOLE_TRADER),
-    ("Właściciel Osoba Testowa Test Ltd", Reason.SOLE_TRADER),
-    ("Testowa S.A. w spadku", Reason.SOLE_TRADER),
-    ("Konsorcjum Testowa sp. z o.o.", Reason.MIXED),
-    ("Test consortium Ltd", Reason.MIXED),
-    ("Lider: Testowa sp. z o.o.", Reason.MIXED),
-    ("Osoba Testowa oraz Testowa sp. z o.o.", Reason.MIXED),
-    ("Osoba Testowa, Testowa sp. z o.o.", Reason.MIXED),
-    ("Osoba Testowa; Testowa S.A.", Reason.MIXED),
-    ("Osoba Testowa | Testowa S.A.", Reason.MIXED),
-    ("Osoba Testowa + Testowa S.A.", Reason.MIXED),
-    ("Osoba Testowa / Testowa S.A.", Reason.MIXED),
-    ("Osoba Testowa\nTestowa S.A.", Reason.MIXED),
-    ("Testowa sp. z o.o. i Przykładowa S.A.", Reason.MIXED),
-    ("Fundacja Testowa, Osoba Testowa", Reason.MIXED),
-    (f"Testowa sp. z o.o. {PESEL}", Reason.PESEL),
-    (f"Testowa S.A. {PESEL[:6]} {PESEL[6:]}", Reason.PESEL),
-    ("", Reason.MALFORMED),
-    ("   ", Reason.MALFORMED),
-    ("Testowa\u200b s.c. sp. z o.o.", Reason.MALFORMED),
-    ("Testowa\x00 S.A.", Reason.MALFORMED),
-    ("T" * 400 + " S.A.", Reason.MALFORMED),
+# A person is named: first name and surname in either order, inflected, foreign or as an initial.
+PERSONS = [
+    PERSON,
+    "Anna Testowa",
+    "Testowa Anna",
+    "ANNA TESTOWA",
+    "Jan i Anna Testowi",
+    "Anna Maria",
+    "Testowska Usługi Budowlane Anna",
+    "Zakład Jana Testowego",
+    "Zakład Marka Testowego",
+    "Firma Anny Testowej",
+    "Usługi z Janem Testowym",
+    "Sklep Jerzego Testowego",
+    "Oleksandr Testowy",
+    "Usługi J. Testowy",
+    "Zdzich Testowski",
+    "Szkoła im. Jana Testowego Anna Testowa",
+    "Gmina Jan Testowy",
+    "Uniwersytet Malucha Anna Testowa",
+    "Ministerstwo Dobrej Kawy Jan Testowy",
+    "Fundacja Anna Testowa",
+    "Spółdzielnia Stanisława Testowska",
+    "Zespół Szkół Anna Testowa",
+    "Testowa sp. z o.o. Anna Testowa",
+    "Anna Testowa, Testowa sp. z o.o.",
+    "Anna Testowa; Testowa S.A.",
+    "Anna Testowa\nTestowa S.A.",
+    "Anna Testowa / Testowa S.A.",
+    "1. Anna Testowa 2. Testowa sp. z o.o.",
+    "Anna Testowa oraz Testowa sp. z o.o.",
+    "Fundacja Testowa, Anna Testowa",
+    "Testowa s.c. Anna Testowa",
+    "Wspólnicy spółki cywilnej Anna Testowa Test Ltd",
+    "Anna Testowa tel. 000 000 000",
+    # The words around the name say so, whatever the name is.
+    "Osoba Testowa prowadząca firmę Testowa S.A.",
+    "Osoba Testowa działalność gospodarcza Test Ltd",
+    "Osoba Testowa działająca jako Test Ltd",
+    "Osoba Testowa pod firmą Testowa sp. z o.o.",
+    "Przedszkole prowadzone przez Osoba Testowa",
+    "Pani Osoba Testowa Test Ltd",
+    "Właściciel Osoba Testowa Test Ltd",
+    "Testowa S.A. w spadku",
+    "Osoba Testowa JDG Test Ltd",
+    "Osoba Testowa CEIDG Test Ltd",
+    "Osoba Testowa jednoosobowa firma Test Ltd",
+    "Osoba Testowa osoba fizyczna Test Ltd",
+    # Unusable or too long to be a name.
+    f"Testowa sp. z o.o. {PESEL}",
+    f"Testowa S.A. {PESEL[:6]} {PESEL[6:]}",
+    "Testowa\u200b s.c. sp. z o.o.",
+    "Testowa\x00 S.A.",
+    "T" * 400 + " S.A.",
+    "Testowa " * 20,
+    "ul. Testowa 1",
 ]
+# No person is named, but nothing shows a legal entity either.
+UNPROVEN = [
+    TRADE,
+    "Uniwersytet Malucha",
+    "Ministerstwo Dobrej Kawy",
+    "Politechnika Smaku",
+    "Urząd Dobrej Zabawy",
+    "Regionalny Ośrodek Dobrej Zabawy",
+    "Salon Fryzjerski Anna",
+    "Jan-Pol",
+    "Auto-Naprawa Testowski",
+    "P.H.U. Testex",
+    "Szkoła Językowa im. Jana Testowego",
+    "Testowa s.c.",
+    "Testowa S. C.",
+    "Testowa SC",
+    "Testowa s c",
+    "Testowa spółka cywilna",
+    "Konsorcjum Testowa sp. z o.o.",
+    "Test consortium Ltd",
+    "Lider: Testowa sp. z o.o.",
+    "Testowa sp. z o.o. i Przykładowa S.A.",
+    "Testowa sp. z o.o., Przykładowa S.A.",
+    "Testowa | Przykładowa S.A.",
+    "Testowa wraz z Przykładowa sp. z o.o.",
+    "Miejski Zakład Pogrzebowy Hades",
+    "Regionalny Zakład Kominiarski Kopeć",
+    "Miasto Kwiatów Testowych",
+    "Fundacja",
+    "sp. z o.o.",
+    "Testowasa",
+    "Testowa w Testowie",
+]
+
+
+def standing(name, known=(), buyer=False, **extra):
+    return judge({"name": name} | extra, known, buyer)[0]
 
 
 @pytest.mark.parametrize("name", KEPT)
 def test_legal_entity_is_kept(name):
-    assert drop_reason({"name": name}, frozenset()) is None
+    assert judge({"name": name}) == (Standing.ENTITY, name)
 
 
 @pytest.mark.parametrize("name", ABROAD_ONLY)
 def test_ambiguous_form_needs_a_foreign_country(name):
-    assert drop_reason({"name": name, "country": "DEU"}, frozenset()) is None
+    assert standing(name, country="DEU") is Standing.ENTITY
     for country in (None, "PL", "POL", "Polska"):
-        assert drop_reason({"name": name, "country": country}, frozenset()) is Reason.NO_LEGAL_FORM
+        assert standing(name, country=country) is Standing.UNPROVEN
 
 
-@pytest.mark.parametrize(("name", "reason"), DROPPED)
-def test_other_party_is_dropped(name, reason):
-    assert drop_reason({"name": name}, frozenset()) is reason
+@pytest.mark.parametrize("name", PERSONS)
+def test_a_person_is_masked_as_any_party(name):
+    for buyer in (False, True):
+        assert judge({"name": name}, (), buyer) == (Standing.PERSON, "")
 
 
-@pytest.mark.parametrize("party", [None, 5, "Testowa S.A.", [], {}, {"name": 5}, {"name": None}])
-def test_hostile_party_is_dropped(party):
-    assert drop_reason(party, frozenset()) is Reason.MALFORMED
+@pytest.mark.parametrize("name", UNPROVEN)
+def test_a_name_without_a_person_is_shown_but_proves_nothing(name):
+    assert judge({"name": name}) == (Standing.UNPROVEN, name)
+
+
+@pytest.mark.parametrize("name", ["Anna Testowska sp. z o.o.", "Usługi Jan Testowy S.A."])
+def test_a_company_keeps_a_name_that_holds_a_person(name):
+    assert judge({"name": name}) == (Standing.ENTITY, name)
+
+
+@pytest.mark.parametrize("party", [None, 5, "Testowa S.A.", [], {}, {"name": 5}, {"name": " "}])
+def test_party_without_a_name_is_nothing_to_store(party):
+    assert judge(party) is None
 
 
 @pytest.mark.parametrize(
-    "extra", [{"nip": PESEL}, {"other": [{"x": PESEL}]}, {"pesel": "x"}, {"regon": int(PESEL)}]
+    "extra",
+    [
+        *({"nip": PESEL}, {"other": [{"x": PESEL}]}, {"pesel": "x"}, {"regon": int(PESEL)}),
+        {"natural_person": True},
+    ],
 )
-def test_party_with_a_pesel_anywhere_is_dropped(extra):
-    assert drop_reason({"name": COMPANY} | extra, {NIP}) is Reason.PESEL
+def test_party_with_a_pesel_or_the_flag_of_a_person_is_masked(extra):
+    assert judge({"name": COMPANY} | extra, {NIP}) == (Standing.PERSON, "")
 
 
 @pytest.mark.parametrize("number", [{"nip": NIP}, {"nip": "PL 000-000-00-17"}, {"regon": REGON}])
 def test_number_of_a_stored_company_replaces_only_the_legal_form(number):
     known = {NIP, REGON}
-    assert drop_reason({"name": "Testowa"} | number, known) is None
-    assert drop_reason({"name": "Testowa"} | number, frozenset()) is Reason.NO_LEGAL_FORM
-    assert drop_reason({"name": "Testowa s.c."} | number, known) is Reason.CIVIL_PARTNERSHIP
-    assert drop_reason({"name": "Osoba Testowa, Testowa"} | number, known) is Reason.MIXED
+    assert standing(TRADE, known, **number) is Standing.ENTITY
+    assert standing(TRADE, **number) is Standing.UNPROVEN
+    assert standing("Testowa s.c.", known, **number) is Standing.UNPROVEN
+    assert standing("Zakład Jana Testowego", known, **number) is Standing.PERSON
 
 
 def test_identifiers_need_a_valid_checksum():
@@ -242,27 +315,44 @@ def test_award_keeps_normalised_allowlisted_values():
     assert set(record.fields) == ALLOWED[Source.BZP, "award"]
 
 
-@pytest.mark.parametrize("role", ["buyer", "winner"])
-def test_dropped_party_drops_the_whole_award(role):
-    for build in (privacy.bzp_award, privacy.ted_award):
-        result = build(INPUTS[privacy.ted_award] | {role: party(PERSON)})
-        assert result == Drop(result.source, Reason.NO_LEGAL_FORM)
+@pytest.mark.parametrize("role", ["buyer", "winner", "beneficiary"])
+@pytest.mark.parametrize("name", [PERSON, TRADE])
+def test_award_keeps_all_but_the_personal_data_of_its_party(role, name):
+    builds = [privacy.bzp_award, privacy.ted_award]
+    for build in builds if role != "beneficiary" else [privacy.eu_funds_project]:
+        planted = party(name, regon=REGON, country="POL", street="ul. Testowa 1")
+        whole = build(INPUTS[build] | {role: party(country="POL")}).fields
+        fields = build(INPUTS[build] | {role: planted}).fields
+        shown = name == TRADE
+        assert {key: value for key, value in fields.items() if key.startswith(role)} == {
+            f"{role}_name": TRADE if shown else MASKED,
+            f"{role}_country": "POL" if shown else None,
+            **{f"{role}_{key}": None for key in ("nip", "regon", "locality", "voivodeship")},
+        }
+        assert all(fields[key] == whole[key] for key in fields if not key.startswith(role))
 
 
-def test_every_record_kind_passes_and_drops_its_party():
+def test_every_record_kind_passes_and_never_stores_a_person():
     for build, parsed in INPUTS.items():
         assert isinstance(build(parsed), Record), build.__name__
-        if build is privacy.bzp_lot_outcome:
+        planted = {key: party(PERSON, nip=NIP) for key in ("buyer", "winner", "beneficiary")}
+        result = build(parsed | planted | {"name": PERSON})
+        if build is privacy.krs_company:
+            assert result == Drop(Source.KRS, Reason.NO_LEGAL_FORM)
             continue
-        planted = {key: party(PERSON) for key in ("buyer", "winner", "beneficiary")}
-        assert isinstance(build(parsed | planted | {"name": PERSON}), Drop), build.__name__
+        assert "Anna" not in str(dict(result.fields)) and NIP not in str(dict(result.fields))
+
+
+def test_award_without_a_party_name_is_dropped():
+    for role in ("buyer", "winner"):
+        result = privacy.bzp_award(INPUTS[privacy.bzp_award] | {role: party(None)})
+        assert result == Drop(Source.BZP, Reason.MALFORMED)
 
 
 def test_lot_outcome_does_not_depend_on_who_won():
     company = privacy.bzp_lot_outcome(lot(party()))
     trader = party(f"{PERSON} {PESEL}", nip="0000000000", locality="Osobowo")
     person = privacy.bzp_lot_outcome(lot(trader))
-    assert isinstance(privacy.bzp_award(lot(trader)), Drop)
     assert dict(person.fields) == dict(company.fields)
     assert set(person.fields) == ALLOWED[Source.BZP, "lot_outcome"]
     planted = " ".join(map(str, person.fields.values()))
@@ -381,8 +471,8 @@ def test_a_drop_leaves_only_a_counter():
     counter = DropCounter()
     day = date(2026, 12, 1)
     for _ in range(2):
-        counter.add(privacy.bzp_award(lot(party(PERSON))), day)
-    assert dict(counter.counts) == {(Source.BZP, day, Reason.NO_LEGAL_FORM): 2}
+        counter.add(privacy.bzp_award(lot(None)), day)
+    assert dict(counter.counts) == {(Source.BZP, day, Reason.MALFORMED): 2}
 
 
 # Review round: each row fails without the rule it names.
@@ -391,49 +481,21 @@ P1, P2 = PESEL[:6], PESEL[6:]
 
 @pytest.mark.parametrize("gap", ["\u00a0", "  ", "\u2013", "\u2212"])
 def test_pesel_is_found_behind_unusual_separators(gap):
-    assert drop_reason({"name": f"Testowa {P1}{gap}{P2} sp. z o.o."}, ()) is Reason.PESEL
+    assert standing(f"Testowa {P1}{gap}{P2} sp. z o.o.") is Standing.PERSON
 
 
-NOT_A_COMPANY = [
-    "Fundacja Testowa biuro@",
-    "Fundacja Testowa www.example.com",
-    "Fundacja Testowa tel 1",
-    "Fundacja Testowa fax 1",
-    "Fundacja Testowa kom 1",
-    "Fundacja Testowa ul. Testowa 1",
-    "Fundacja Testowa al. Testowa 1",
-    "Fundacja Testowa os. Testowe 1",
-    "Testowa ulica Testowa sp. z o.o.",
-    "Fundacja Testowa 00-000 Testów",
-    "Fundacja Testowa PESEL",
-    "Fundacja Testowa 000 000 000",
-    "Gmina Testowo reprezentowana przez Osoba Testowa",
-    "1. Osoba Testowa 2. Testowa sp. z o.o.",
-    "1) Osoba Testowa Test Ltd",
-    "Osoba Testowa wraz z Testowa sp. z o.o.",
-]
-PERSONS = [
-    "Osoba Testowa JDG Test Ltd",
-    "Osoba Testowa CEIDG Test Ltd",
-    "Osoba Testowa jednoosobowa firma Test Ltd",
-    "Osoba Testowa osoba fizyczna Test Ltd",
-    "Pan Osoba Testowa Test Ltd",
-]
-
-
-@pytest.mark.parametrize("name", NOT_A_COMPANY)
-def test_contact_address_and_person_text_is_dropped(name):
-    for buyer in (False, True):
-        assert drop_reason({"name": name}, (), buyer) is Reason.MIXED
-
-
-@pytest.mark.parametrize("name", PERSONS)
-def test_sole_trader_markers(name):
-    assert drop_reason({"name": name}, ()) is Reason.SOLE_TRADER
-
-
-def test_civil_partnership_written_without_dots():
-    assert drop_reason({"name": "Osoba Testowa s c Testowa S.A."}, ()) is Reason.CIVIL_PARTNERSHIP
+@pytest.mark.parametrize(
+    "tail",
+    [
+        *(" biuro@", " www.example.com", " tel 1", " fax: 1", " kom. 1", " (tel. 000)"),
+        *(" ul. Testowa 1", ", al. Testowa 1", " os. Testowe 1", " ulica Testowa", " PESEL"),
+        *(" 00-000 Testów", " 000 000 000", ", NIP: 000-000-00-17", " +00" + " 000" * 2 + " 001"),
+        " reprezentowana przez Osoba Testowa",
+    ],
+)
+def test_contact_data_and_what_follows_it_is_cut_off(tail):
+    assert judge({"name": "Fundacja Testowa" + tail}) == (Standing.ENTITY, "Fundacja Testowa")
+    assert judge({"name": TRADE + tail}) == (Standing.UNPROVEN, TRADE)
 
 
 @pytest.mark.parametrize(
@@ -451,19 +513,7 @@ def test_civil_partnership_written_without_dots():
     ],
 )
 def test_seat_suffix_institute_and_public_service_are_kept(name):
-    assert drop_reason({"name": name}, ()) is None
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "Miejski Zakład Pogrzebowy Osoba Testowa",
-        "Regionalny Zakład Kominiarski Osoba Testowa",
-        "Testowa w Testowie",
-    ],
-)
-def test_trade_workshop_is_not_a_public_body(name):
-    assert drop_reason({"name": name}, ()) is Reason.NO_LEGAL_FORM
+    assert standing(name) is Standing.ENTITY
 
 
 def _cases(template, words):
@@ -525,38 +575,51 @@ BUYERS = [
 
 @pytest.mark.parametrize("name", BUYERS)
 def test_public_buyer_is_kept_as_a_buyer_only(name):
-    assert drop_reason({"name": name}, (), True) is None
+    assert standing(name, buyer=True) is Standing.ENTITY
 
 
 @pytest.mark.parametrize(
-    "name",
-    [
-        "Szpital w Testowie",
-        "Akademia Testowa",
-        "Centrum Usług Testowych",
-        "Niepubliczne Przedszkole Osoba Testowa",
-        "Szkoła Językowa Osoba Testowa",
-        "Centrum Medyczne Osoba Testowa",
-    ],
+    "name", ["Szpital w Testowie", "Akademia Testowa", "Centrum Usług Testowych"]
 )
-def test_wide_buyer_rules_do_not_cover_these(name):
-    buyer = "Osoba" not in name
-    assert drop_reason({"name": name}, (), not buyer) is Reason.NO_LEGAL_FORM
+def test_wide_buyer_rules_do_not_cover_a_winner(name):
+    assert standing(name) is Standing.UNPROVEN
 
 
 def test_buyer_rules_apply_to_the_buyer_role_in_a_record():
     school = party("Akademia Testowa")
-    assert privacy.bzp_award(lot(party()) | {"buyer": school}).fields["buyer_name"]
-    assert privacy.bzp_award(lot(school)) == Drop(Source.BZP, Reason.NO_LEGAL_FORM)
+    assert privacy.bzp_award(lot(party()) | {"buyer": school}).fields["buyer_nip"] == NIP
+    assert privacy.bzp_award(lot(school)).fields["winner_nip"] is None
 
 
-def test_name_kept_by_number_only_is_blanked():
-    for role, name in (("winner", PERSON), ("buyer", PERSON)):
-        record = privacy.bzp_award(lot(party()) | {role: party(name)}, {NIP})
-        assert (record.fields[f"{role}_name"], record.fields[f"{role}_nip"]) == (None, NIP)
-    company = INPUTS[privacy.krs_company] | {"name": PERSON}
-    assert privacy.krs_company(company, {NIP}).fields["name"] is None
-    assert privacy.bzp_award(lot(party()), {NIP}).fields["winner_name"] == COMPANY
+def test_the_public_class_of_the_source_proves_a_buyer_that_names_no_person():
+    public = {"buyer": True, "public_body": True}
+    for name in ("Testowe Liceum", "Biuro im. Jana Testowego", "Centrum Jana Testowego"):
+        assert standing(name, **public) is Standing.ENTITY
+        assert standing(name, buyer=True, public_body=False) is not Standing.ENTITY
+    for name in ("Anna Testowa", "Centrum Testowe Anna Testowa", "Zdzich Testowski"):
+        assert standing(name, **public) is Standing.PERSON
+    # The class is a statement about buyers.
+    assert standing("Testowe Liceum", public_body=True) is Standing.UNPROVEN
+
+
+def test_a_name_kept_by_a_known_number_has_its_numbers():
+    record = privacy.bzp_award(lot(party()) | {"winner": party(TRADE)}, {NIP})
+    assert (record.fields["winner_name"], record.fields["winner_nip"]) == (TRADE, NIP)
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        (PERSON, Reason.NO_LEGAL_FORM),
+        (TRADE, Reason.NO_LEGAL_FORM),
+        (f"Testowa S.A. {PESEL}", Reason.PESEL),
+        ("Testowa S.A. www.example.com", Reason.MIXED),
+        (None, Reason.MALFORMED),
+    ],
+)
+def test_register_record_without_a_proven_entity_is_dropped(name, reason):
+    record = INPUTS[privacy.krs_company] | {"name": name}
+    assert privacy.krs_company(record) == Drop(Source.KRS, reason)
 
 
 @pytest.mark.parametrize(

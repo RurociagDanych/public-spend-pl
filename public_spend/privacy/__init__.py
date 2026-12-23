@@ -13,9 +13,10 @@ from public_spend.privacy.filter import (
     ted_award,
     ted_counter,
 )
-from public_spend.privacy.records import Drop, DropCounter, Reason, Record, Source
+from public_spend.privacy.records import MASKED, Drop, DropCounter, Reason, Record, Source
 
 __all__ = [
+    "MASKED",
     "Drop",
     "DropCounter",
     "Reason",

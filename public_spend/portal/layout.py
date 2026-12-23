@@ -28,6 +28,22 @@ def stale_sources(status: list[dict], today: date, shown: set[str]) -> list[str]
     return phrases
 
 
+# The columns of ``masked_group``.
+MASKED_SUMS = "source, currency, count(*) as records, sum(summable_value) as value"
+
+
+def masked_group(rows: list[dict]) -> Html | None:
+    """One line on all masked winners together, or None when there are none."""
+    if not rows:
+        return None
+    parts = [
+        f"{text.SOURCES[row['source']]}: {text.short_money(row['value'], row['currency'])} "
+        f"(pozycje: {text.number(row['records'])})"
+        for row in rows
+    ]
+    return tag("p", f"{text.MASKED_GROUP}, razem w tych sumach: ", "; ".join(parts), ".")
+
+
 def page(title: str, path: str, *body: object, stale: list[str] = ()) -> str:
     """A whole document; ``path`` marks the current section."""
     links = [

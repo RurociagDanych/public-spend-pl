@@ -9,6 +9,7 @@ from public_spend.portal import layout, text
 from public_spend.portal.chart import bars
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
+from public_spend.privacy import MASKED
 
 
 def overview(reader: Reader, today: date) -> Html:
@@ -56,11 +57,22 @@ def overview(reader: Reader, today: date) -> Html:
             "section",
             tag("h2", "Sumy w złotych"),
             tag("div", figures, class_="totals"),
+            layout.masked_group(
+                reader.rows(
+                    f"select {layout.MASKED_SUMS} from award "
+                    "where winner_name = ? and currency = 'PLN' group by all union all "
+                    "select 'eu_funds', currency, count(*), sum(summable_value) "
+                    "from \"grant\" where beneficiary_name = ? and currency = 'PLN' "
+                    "group by currency order by all",
+                    MASKED,
+                    MASKED,
+                )
+            ),
             layout.notes(
                 "TED i BZP: " + text.AWARD_LIMIT_NOTE,
                 "Fundusze Europejskie: " + text.GRANT_LIMIT_NOTE,
                 "Źródeł nie należy dodawać: ta sama umowa może być w TED i BZP z innymi danymi.",
-                text.SOLE_TRADER_NOTE,
+                text.PRIVACY_NOTE,
                 "Kwot w innych walutach nie przeliczamy i nie ma ich w tych sumach.",
             ),
         ),
@@ -122,8 +134,9 @@ def _range(found: list[date]) -> list[date]:
 
 def _buyers(reader: Reader) -> Html | None:
     rows = reader.rows(
-        "select buyer_id, name, awards from buyer where awards > 0 "
-        "order by awards desc, name limit 10"
+        "select buyer_id, name, awards from buyer where awards > 0 and name <> ? "
+        "order by awards desc, name limit 10",
+        MASKED,
     )
     if not rows:
         return None

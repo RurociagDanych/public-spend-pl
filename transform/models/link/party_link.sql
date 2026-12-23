@@ -60,11 +60,11 @@ by_identifier as (
     group by party_id
 ),
 
--- A party from abroad is never matched by name against the Polish register.
+-- A party from abroad is never matched by name against the Polish register, a masked one never.
 named as (
     select party_id, {{ canonical_name('name') }} as canonical
     from parties
-    where coalesce(upper(country), 'PL') in ('PL', 'POL')
+    where coalesce(upper(country), 'PL') in ('PL', 'POL') and not {{ is_masked('name') }}
 ),
 
 -- A foundation, association or cooperative says its form inside the name, not at its end.

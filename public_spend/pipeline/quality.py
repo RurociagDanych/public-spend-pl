@@ -16,7 +16,7 @@ MAX_NULL_SHARE = 0.05
 _NUMBER = {Source.TED: "publication_number", Source.BZP: "notice_number"}
 _KEY_FIELDS = ("published_on", "buyer_name", "winner_name", "cpv")
 # How far a share may move from the month before.
-MAX_DROP_DRIFT = 0.15
+MAX_FILTER_DRIFT = 0.15
 MAX_VALUE_DRIFT = 0.25
 # Awards per listed notice, as a share of the earlier rate; less means that awards got lost.
 MIN_AWARD_RATE = 0.2
@@ -36,6 +36,7 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
         sums["listed"] += found.source or 0
         sums["errors"] += found.errors
         sums["kept"] += found.kept
+        sums["masked"] += found.masked
         sums["dropped"] += sum(found.dropped.values())
         with gzip.open(path, "rt", encoding="utf-8") as text:
             for row in map(json.loads, text):
@@ -44,11 +45,12 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
                 sums["awards"] += 1
                 for name in (_NUMBER[source], *_KEY_FIELDS, "value"):
                     nulls[name] += row["fields"].get(name) is None
-    keys = ("uncounted_files", "listed", "errors", "kept", "dropped", "awards")
+    keys = ("uncounted_files", "listed", "errors", "kept", "masked", "dropped", "awards")
     awards = sums["awards"]
-    rows = sums["kept"] + sums["dropped"]
+    filtered = sums["masked"] + sums["dropped"]
+    rows = sums["kept"] + filtered
     return {key: sums[key] for key in keys} | {
-        "drop_share": sums["dropped"] / rows if rows else 0.0,
+        "filtered_share": filtered / rows if rows else 0.0,
         "null_share": {name: count / awards for name, count in sorted(nulls.items())},
     }
 
@@ -78,9 +80,9 @@ def problems(found: dict, before: dict | None, source_total: int | None) -> list
             failed.append(f"{name} is empty in {share:.0%} of awards")
     if before is None or before["awards"] < MIN_REFERENCE:
         return failed
-    drop, earlier = found["drop_share"], before["drop_share"]
-    if abs(drop - earlier) > MAX_DROP_DRIFT:
-        failed.append(f"drop share {drop:.0%}, {earlier:.0%} before")
+    share, earlier = found["filtered_share"], before["filtered_share"]
+    if abs(share - earlier) > MAX_FILTER_DRIFT:
+        failed.append(f"masked or dropped share {share:.0%}, {earlier:.0%} before")
     empty, earlier = nulls["value"], before["null_share"]["value"]
     if empty - earlier > MAX_VALUE_DRIFT:
         failed.append(f"value is empty in {empty:.0%} of awards, {earlier:.0%} before")

@@ -8,6 +8,9 @@ with landed as (
         file_stem,
         kind,
         kind = '{{ record }}' as is_record,
+        '[masked]' in (
+            {{ field('buyer_name') }}, {{ field('winner_name') }}, {{ field('beneficiary_name') }}
+        ) as is_masked,
         coalesce({{ field('counter') }}, '') as counter,
         try_cast({{ field('count') }} as bigint) as counted,
         try_cast({{ field('retrieved_on') }} as date) as retrieved_on,
@@ -60,6 +63,7 @@ counts as (
     select
         source,
         count(*) filter (is_record) as landed_records,
+        count(*) filter (is_record and is_masked) as masked_records,
         coalesce(sum(drop_count) filter (kind = 'drops'), 0) as dropped_by_filter,
         coalesce(
             sum(counted) filter (
@@ -92,6 +96,7 @@ select
     coalesce(published.records, 0) as published_records,
     -- Superseded, repeated or replaced by a newer list or register answer.
     counts.landed_records - coalesce(published.records, 0) as superseded_or_repeated,
+    counts.masked_records,
     counts.dropped_by_filter,
     counts.unreadable,
     coalesce(published.flagged, 0) as out_of_range_values

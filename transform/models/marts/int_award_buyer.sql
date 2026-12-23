@@ -1,5 +1,6 @@
 -- One buyer per award row. The key is the NIP; a REGON seen with exactly one NIP counts as that
--- NIP; without either, the canonical name. A name never joins a buyer that has a number.
+-- NIP; without either, the canonical name. A name never joins a buyer that has a number. All masked
+-- buyers are one group, which has no page and is in no ranking.
 with rows as (
     {% for source in ('ted', 'bzp') %}
     select
@@ -23,11 +24,11 @@ regon_nip as (
 
 select
     rows.award_id,
-    coalesce(
+    case when {{ is_masked('rows.name') }} then 'masked' else coalesce(
         'nip:' || coalesce(rows.nip, regon_nip.nip),
         'regon:' || rows.regon,
         'name:' || md5({{ canonical_name('rows.name') }})
-    ) as buyer_id,
+    ) end as buyer_id,
     rows.name,
     coalesce(rows.nip, regon_nip.nip) as nip,
     rows.regon,

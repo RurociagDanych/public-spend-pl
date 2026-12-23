@@ -263,9 +263,12 @@ def _run_source(
     }
 
 
+_COUNTS = ("source", "parsed", "kept", "masked", "errors")
+
+
 def _summary(source: Source, result: dict) -> str:
     counts = result["counts"]
-    numbers = ", ".join(f"{key} {counts[key]}" for key in ("source", "parsed", "kept", "errors"))
+    numbers = ", ".join(f"{key} {counts[key]}" for key in _COUNTS)
     return (
         f"pipeline {source.value}: {result['status']}"
         + (f" ({result['problem']})" if result["problem"] else "")

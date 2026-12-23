@@ -209,7 +209,7 @@ def stats(awards=100, drop=0.3, value=0.1, listed=10, **nulls):
     shares = {"value": value, "cpv": 0.0, "winner_name": 0.0} | nulls
     return {
         "awards": awards,
-        "drop_share": drop,
+        "filtered_share": drop,
         "null_share": shares,
         "listed": listed,
         "uncounted_files": 0,
@@ -221,7 +221,7 @@ def stats(awards=100, drop=0.3, value=0.1, listed=10, **nulls):
     [
         (stats(), None),
         (stats(cpv=0.2), "cpv is empty"),
-        (stats(drop=0.6), "drop share"),
+        (stats(drop=0.6), "masked or dropped share"),
         (stats(value=0.5), "value is empty"),
         (stats(awards=5, cpv=1.0), None),
         (stats(awards=0, drop=1.0, listed=2000), "only 0 awards"),

@@ -42,9 +42,9 @@ request from the daily run for 6 hours.
 
 `pipeline/runs/<start time>.json` in the data directory is the manifest of a run: per source the
 status, the partitions written and missing, and the counts `source` (notices, list rows or bulletin
-numbers the publisher listed), `parsed`, `kept`, `dropped` by reason and `errors`.
+numbers the publisher listed), `parsed`, `kept`, `masked`, `dropped` by reason and `errors`.
 `pipeline/manifest/<source>/` holds the same counts per landing file. `source` equals
-`parsed + errors`; in EU Funds and KRS each parsed row is `kept` or `dropped`, while a TED or BZP
+`parsed + errors`; in EU Funds and KRS each parsed row is `kept`, `masked` or `dropped`, while a TED or BZP
 notice can give several rows. Files landed before the counts existed are listed as `unverified`;
 `--replace` fetches them again.
 
@@ -71,7 +71,7 @@ and sends no request; both exit 1 while there is one. `--replace` fetches publis
 
 Days are fetched into `backfill/` of the data directory and published one month at a time, when the
 month passes: the days list as many notices as the source counts for them, at most 5% of the awards
-lack a date, buyer, winner, number or CPV, the awards per notice do not collapse, and the drop share and the share without a value stay
+lack a date, buyer, winner, number or CPV, the awards per notice do not collapse, and the share of masked or dropped rows and the share without a value stay
 near those of the last month published before. A held month is reported and leaves the published files as they
 are. Look at `pipeline/backfill/<source>/<month>.json`; then run again with `--replace` for a wrong
 count, or with `--accept <YYYY-MM>` when the change is in the source.
@@ -103,6 +103,9 @@ over in UTC and in Poland:
 PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend <krs|eu_funds|bzp|ted>
 ```
 
+A changed [privacy rule](DATA_MODEL.md#privacy-rules) reaches landed rows only through `--replace`:
+what the filter left out was never stored.
+
 Filtered rows land in compressed files, one per source and day, number range or list file. A rerun skips
 finished partitions; `--replace` fetches them again. A new file passes the checks of the
 [daily run](#daily-run). Response bodies are never written to disk.
@@ -117,11 +120,10 @@ Lands the newest project list of 2014-2020 and of 2021-2027, one file each, name
 its data date and the file number; an unchanged list is not downloaded again. Each file is a full
 list: load only the newest one of a dataset. A `project` row holds `value` and `eu_amount` in
 `currency`, and the voivodeships where the project is carried out. The `rows` counter equals the
-project rows plus the `drops` counts plus the `rows_unreadable` counter (rows naming no
-beneficiary). The lists give no NIP, so a company without a legal form in its name is dropped. A
+project rows, masked ones included, plus the `drops` counts plus the `rows_unreadable` counter (rows naming no
+beneficiary). The lists give no NIP, so no beneficiary has numbers. A
 local government listed with its unit (`Gmina X / its school`) is stored as the local government
-only. Schools and preschools listed alone are dropped, because natural persons can run them. The
-source file is held in memory only.
+only. The source file is held in memory only.
 
 ## TED
 
@@ -155,7 +157,7 @@ the run goes on and exits 1, and the next run asks for that day again. Run the s
 A contract notice is kept as first published, so a deadline may have changed later.
 
 Result notices give one `award` row per lot and winner and one internal `lot_outcome` row per lot,
-also for cancelled lots and dropped winners. A row of a joint bid is flagged `joint_bid` and only
+also for cancelled lots. A row of a joint bid is flagged `joint_bid` and only
 the first one carries the value. `report` prints counts: failures by reason and how many results
 link to a landed contract notice by its number.
 

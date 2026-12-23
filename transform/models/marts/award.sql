@@ -62,7 +62,8 @@ single as (
     window same_winner as (
         partition by
             source, notice_number, tender_id, lot_number, winner_name, winner_nip,
-            case when notice_number is null then award_id end
+            -- Two masked winners of a lot are two persons as far as anyone can tell.
+            case when notice_number is null or {{ is_masked('winner_name') }} then award_id end
     )
     qualify row_number() over (same_winner order by value desc nulls last, award_id) = 1
 ),
@@ -91,7 +92,7 @@ linked as (
 ),
 
 -- The overlap rule: the same buyer, winner, amount and contract date in both sources is one
--- contract. TED keeps it.
+-- contract. TED keeps it. Two masked winners count as the same one, two masked buyers do not.
 in_ted as (
     select distinct bzp.award_id
     from linked as bzp
@@ -102,6 +103,7 @@ in_ted as (
         and ted.value = bzp.value
         and ted.currency = bzp.currency
         and ted.concluded_on = bzp.concluded_on
+        and ted.buyer_id <> 'masked'
         and (ted.winner_nip = bzp.winner_nip or ted.winner_canonical = bzp.winner_canonical)
     where bzp.source = 'bzp' and bzp.own_status = 'counted'
 ),

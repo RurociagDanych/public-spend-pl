@@ -21,7 +21,7 @@ PARTITIONS = [Partition.of_day(day) for day in DAYS]
 # Artificial; the PESEL is assembled to pass the gates.
 PESEL = "4405140" + "1359"
 PLANTED = {
-    "person": "Osoba Testowa",
+    "person": "Anna Testowa",
     "email": "osoba" + "@" + "example.com",
     "phone": "000 111 222",
     "street": "ul. Testowa 7",
@@ -177,8 +177,9 @@ def test_no_planted_value_reaches_disk_or_output(tmp_path, monkeypatch, capsys, 
         assert value.encode() not in contents
         assert value not in output
     written = rows(partition_path(data, Source.BZP, PARTITIONS[0]))
-    assert [row["kind"] for row in written] == ["counter", "counter", "award", "drops", "drops"]
-    assert sum(row["count"] for row in written[3:]) == 2
+    assert [row["kind"] for row in written] == ["counter", "counter", "award", "award", "award"]
+    names = [row["fields"]["winner_name"] for row in written[2:]]
+    assert names == ["Testowa sp. z o.o.", privacy.MASKED, privacy.MASKED]
     assert partition_path(data, Source.BZP, PARTITIONS[1]).exists() is not broken
 
 

@@ -5,6 +5,8 @@
 > Last reviewed: 2026-12-23
 
 - [Flow](#flow)
+- [Privacy rules](#privacy-rules)
+- [Remaining risk](#remaining-risk)
 - [Published tables](#published-tables)
 - [Rules for totals](#rules-for-totals)
 - [Links to companies](#links-to-companies)
@@ -26,6 +28,45 @@ erDiagram
 
 `monthly_summary` and `source_status` are aggregates without keys into these.
 
+## Privacy rules
+
+The principle: mask what the GDPR protects, the data of identifiable natural persons, which includes
+sole traders and civil partnerships. Data of legal entities, organisational units and public bodies
+is not personal data. This is the project's reading, not legal advice.
+
+| Party | Stored |
+|---|---|
+| Shown to be a legal entity or public body: the legal form in its name, the public body class that TED or BZP gives for a buyer, or a name that opens like an institution ("Gmina ...", "Fundacja ...") | everything, even with a surname in the name |
+| Named with a first name and surname, in either order, inflected or as an initial; flagged as a natural person by TED; holding a PESEL; or described as a sole trader ("prowadząca działalność") | `[masked]` in place of the name, nothing else |
+| Anything else, such as a trade name or a civil partnership without a person's name | the name and country, no NIP, REGON, locality or voivodeship |
+
+- An institution may carry a patron: "Szkoła im. Jana ..." is no person. The inflected form counts as
+  a patron after "im." or in the name of a proven institution, and as a person everywhere else.
+- When it is unclear whether words are a person's name, the party is masked.
+- Contact data, addresses and long numbers inside a name are cut off with all that follows them.
+- A masked party is linked to no company, has no page, and is in no search or ranking. Its values
+  count in totals under the usual rules. The portal shows all of them as one group.
+- A row is dropped only when a party has no name at all. KRS records are never masked: that register
+  holds entities, and a record whose form is not one of a proven entity is dropped.
+- Manifests count `kept`, `masked` and `dropped` rows apart; the three add up to the filtered rows.
+
+## Remaining risk
+
+- **The official notice.** An award with a masked party keeps the notice number and its link. Anyone
+  who opens the notice can read the name there. Masking keeps names out of this data set, it does not
+  make a contract anonymous.
+- **Missed persons.** First names with fewer than 50 bearers in the PESEL register, nicknames and
+  most cases other than the genitive are not recognised. In a test on 50,000 random pairs of
+  registered first names and surnames, drawn by frequency, about 1% passed.
+- **A surname alone** ("Auto-Naprawa Nowak") is shown on purpose, without numbers.
+- **Trust in the source.** A person joined to a company name before its legal form is kept, and so is
+  a sole trader whose name opens like an institution or whom the publisher calls a public body, when
+  no first name in the nominative gives it away.
+- **Over-masking.** A trade name that looks like a person's is masked: about 5% of company names
+  would be without their legal form.
+- **Unproven companies.** A company written without its legal form is stored without numbers, since
+  the loaded register is not consulted, so it has no link and a buyer is known by its name only.
+
 ## Published tables
 
 ```sh
@@ -45,7 +86,7 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 | `buyer` | buyer of an award |
 | `grant` | project of the newest EU Funds lists |
 | `monthly_summary` | month, source and currency |
-| `source_status` | source: partition dates, missing days, published and dropped rows |
+| `source_status` | source: partition dates, missing days, published, masked and dropped rows |
 
 ## Rules for totals
 
@@ -62,18 +103,17 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
   a lost decimal comma or a NIP typed as the value, but some are real. The row stays with its
   published amount and is counted in `monthly_summary` and `source_status`. Say next to a total
   that it leaves these out; wrong amounts below the limit remain.
-- An award to a party the filter takes for a sole trader is not stored, so it is missing from the
-  total of its buyer. The name rules can miss one.
+- An award with a masked winner counts like any other. Two masked winners of one lot stay two rows.
 - `repeated`: a TED row with the procedure, winner, lot, value, currency and contract date of a row
   in a later notice, which keeps the value. Buyers list earlier contracts again in new notices.
 - TED and BZP overlap: a BZP row with the buyer, winner, value, currency and contract date of a
-  counted TED row is `also_in_ted`. A procedure described differently in the two is not found, so
+  counted TED row is `also_in_ted`; two masked winners count as the same one there. A procedure described differently in the two is not found, so
   show totals per source, as `monthly_summary` does.
 - Only NIP and REGON links are published. The `*_probable_krs` columns stay empty while
   `show_probable_links` in `transform/dbt_project.yml` is false. Turn it on only after the full
   KRS run: the portal then lists those links apart, labelled, outside every total.
 - A buyer is its NIP; a REGON seen with one NIP only counts as that NIP; without a number it is
-  its name. Units that publish under one NIP are one buyer.
+  its name. All masked buyers are one buyer, `masked`. Units that publish under one NIP are one buyer.
 - Months are those of publication for awards and of the project start for grants.
 
 ## Links to companies
@@ -90,7 +130,7 @@ again. `party_link` gives every buyer, winner and beneficiary row one state:
 - `probable`: no identifier matched, and the name with its legal form is that of exactly one
   company of the register. Only for parties from Poland.
 - `ambiguous`: several companies fit, or the identifiers and the name disagree.
-- `absent`: no company fits.
+- `absent`: no company fits, or the party is masked.
 
 `confirmed_krs` and `probable_krs` are separate columns; never add them into one total. No source
 lands a KRS number of a party, so the register number is the key of a link, not a way to it.

@@ -11,6 +11,7 @@
 - [EU Funds project list 2021-2027](#eu-funds-project-list-2021-2027)
 - [BZP](#bzp)
 - [TED](#ted)
+- [First names](#first-names)
 
 The code is under the [MIT licence](../LICENSE). That licence does not cover the data: each source
 below keeps its own terms. Quotes keep the language of the page they come from.
@@ -58,7 +59,7 @@ The time each source was retrieved is shown with the data.
   [metadata](https://api.dane.gov.pl/1.4/datasets/1176).
 - Required wording: none found.
 - Limits: XLSX files, update frequency "Kwartalnie" (quarterly). No download limit found.
-- Personal data: the list names beneficiaries, who can be natural persons.
+- Personal data: the list names beneficiaries, who can be natural persons; those are masked.
 - Date checked: 2026-12-22.
 
 ## EU Funds project list 2021-2027
@@ -69,7 +70,7 @@ The time each source was retrieved is shown with the data.
   licence `CC0 1.0` in its [metadata](https://api.dane.gov.pl/1.4/datasets/13939).
 - Required wording: none found.
 - Limits: XLSX files, update frequency "Kwartalnie" (quarterly). No download limit found.
-- Personal data: the list names beneficiaries, who can be natural persons.
+- Personal data: the list names beneficiaries, who can be natural persons; those are masked.
 - Date checked: 2026-12-22.
 
 ## BZP
@@ -126,3 +127,17 @@ Tenders Electronic Daily, the supplement to the Official Journal of the European
 - Limits: the fair usage policy on that page allows 600 notice views or downloads from one IP in
   less than 6 minutes and 700 HTTP requests a minute. This project sends at most one a second.
 - Date checked: 2026-12-22.
+
+## First names
+
+Used by the privacy filter to recognise a person's name; not published by the portal.
+
+- Publisher: Ministry of Digital Affairs (Ministerstwo Cyfryzacji).
+- Primary link: [Lista imion występujących w rejestrze PESEL](https://dane.gov.pl/pl/dataset/1667),
+  the two files of first names ("imię pierwsze") as of 2026-01-20.
+- Terms: licence `CC0 1.0` in its [metadata](https://api.dane.gov.pl/1.4/datasets/1667).
+- Required wording: none found; attributed here and in `public_spend/privacy/first_names.py`.
+- What is kept: nearly all names with at least 50 bearers, without diacritics and counts, minus words common in
+  trade names. The list holds no surnames and nothing about single persons.
+- Update: yearly at the source; a new list is not fetched automatically.
+- Date checked: 2026-12-23.

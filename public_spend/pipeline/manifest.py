@@ -14,6 +14,8 @@ from public_spend.fetch import USER_AGENT
 from public_spend.privacy import Source
 from public_spend.tally import tally
 
+_TOTALS = ("partitions", "source", "parsed", "kept", "masked", "errors")
+
 
 def now() -> str:
     """The current time in UTC."""
@@ -38,7 +40,8 @@ def partition_entry(data_dir: Path, source: Source, landed: Path) -> dict:
     modified = landed.stat().st_mtime_ns
     if path.exists():
         entry = json.loads(path.read_text(encoding="utf-8"))
-        if entry["file_modified_ns"] == modified:
+        # An entry from before the masking counts is counted again.
+        if entry["file_modified_ns"] == modified and "masked" in entry:
             return entry
     entry = {"source_name": source.value, "partition": name, **asdict(tally(landed, source))}
     # The counting code, not necessarily the one that wrote an older file.
@@ -60,9 +63,9 @@ def totals(entries: Iterable[dict]) -> dict:
             continue
         if not entry["reconciles"]:
             unreconciled.append(entry["partition"])
-        for key in ("source", "parsed", "kept", "errors"):
+        for key in ("source", "parsed", "kept", "masked", "errors"):
             sums[key] += entry[key]
         dropped.update(entry["dropped"])
-    counts = {key: sums[key] for key in ("partitions", "source", "parsed", "kept", "errors")}
+    counts = {key: sums[key] for key in _TOTALS}
     counts["dropped"] = dict(sorted(dropped.items()))
     return counts | {"unverified": unverified, "unreconciled": unreconciled}

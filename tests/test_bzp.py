@@ -11,7 +11,7 @@ from public_spend import privacy
 from public_spend.bzp import collect, report
 from public_spend.fetch import Client, FetchError, Response
 from public_spend.landing import Partition, partition_path
-from public_spend.privacy import Drop, Reason, Record, Source
+from public_spend.privacy import MASKED, Drop, Reason, Record, Source
 
 # Artificial identifiers with a valid checksum; the PESEL is assembled to pass the gates.
 NIP = "0000000017"
@@ -20,7 +20,7 @@ PESEL = "4405140" + "1359"
 DAY = date(2026, 1, 5)
 COMPANY = "Testowa Spółka z o.o."
 BUYER = "Gmina Testowo"
-PERSON = "Osoba Testowa"
+PERSON = "Anna Testowa"
 RESULT = "2026/BZP 00000009/01"
 CONTRACT = "2026/BZP 00000001/01"
 AWARDED = "Postępowanie/cześć postępowania zakończyła się zawarciem umowy"
@@ -343,10 +343,13 @@ def test_single_lot_gives_one_award_and_one_outcome():
     assert counters(items)["section7_blocks"] == counters(items)["section7_parsed"] == 1
 
 
-def test_every_lot_has_one_outcome_and_a_dropped_winner_leaves_no_party():
+def test_every_lot_has_one_outcome_and_a_masked_winner_leaves_no_party():
     items = run(Api(multi()))
 
-    assert [(a["lot_number"], a["cpv"]) for a in records(items, "award")] == [(1, "03114100-4")]
+    assert [(a["lot_number"], a["cpv"], a["winner_name"]) for a in records(items, "award")] == [
+        (1, "03114100-4", COMPANY),
+        (3, "09100000-0", MASKED),
+    ]
     assert records(items, "award")[0]["winner_regon"] == REGON
     rows = records(items, "lot_outcome")
     assert [(r["lot_number"], r["outcome"], r["cancellation_basis"], r["cpv"]) for r in rows] == [
@@ -355,7 +358,6 @@ def test_every_lot_has_one_outcome_and_a_dropped_winner_leaves_no_party():
         (3, "awarded", None, "09100000-0"),
         (4, "unresolved", None, "09200000-1"),
     ]
-    assert Drop(Source.BZP, Reason.NO_LEGAL_FORM) in items
     assert PERSON not in str([dict(i.fields) for i in items if isinstance(i, Record)])
     found = counters(items)
     assert found["lots"] == found["lots_awarded"] + found["lots_cancelled"] + 1 == 4
@@ -418,11 +420,11 @@ def test_identifier_prefixes_are_cleaned_before_the_checksum(raw, nip, regon):
     assert (award["winner_nip"], award["winner_regon"]) == (nip, regon)
 
 
-def test_a_pesel_as_identifier_drops_the_winner():
+def test_a_pesel_as_identifier_masks_the_winner():
     items = run(Api(single(party=(COMPANY, f"NIP: {PESEL}"))))
 
-    assert records(items, "award") == []
-    assert Drop(Source.BZP, Reason.PESEL) in items
+    (award,) = records(items, "award")
+    assert (award["winner_name"], award["winner_nip"]) == (MASKED, None)
     assert len(records(items, "lot_outcome")) == 1
 
 
@@ -553,11 +555,11 @@ def test_contract_notice_without_lots_is_one_lot():
     assert counters(items)["unknown_period"] == 1
 
 
-def test_a_dropped_contract_notice_is_counted():
-    items = run(Api(contract(organizationName=PERSON)))
+def test_a_contract_notice_without_a_buyer_name_is_dropped_and_counted():
+    items = run(Api(contract(organizationName="")))
 
     assert records(items, "contract_notice") == []
-    assert Drop(Source.BZP, Reason.NO_LEGAL_FORM) in items
+    assert Drop(Source.BZP, Reason.MALFORMED) in items
     assert counters(items)["contract_notices_dropped"] == 1
 
 
@@ -665,21 +667,26 @@ def test_a_public_body_buyer_is_kept_on_notices_and_awards(name, kind):
 
 
 @pytest.mark.parametrize(
-    ("name", "kind", "reason"),
+    ("name", "kind", "stored"),
     [
-        (PERSON, "1.1.1", Reason.NO_LEGAL_FORM),
-        (PUBLIC_BUYER, "1.5", Reason.NO_LEGAL_FORM),
-        (PUBLIC_BUYER, None, Reason.NO_LEGAL_FORM),
-        (f"Centrum Testowe {PERSON} s.c.", "1.1.1", Reason.CIVIL_PARTNERSHIP),
-        (f"Centrum Testowe prowadzone: {PERSON}, jednoosobowo", "1.1.1", Reason.SOLE_TRADER),
-        (f"Centrum Testowe {PLANTED[1]}", "1.1.1", Reason.MIXED),
-        (f"Centrum Testowe {PESEL}", "1.1.1", Reason.PESEL),
+        (PERSON, "1.1.1", MASKED),
+        (PUBLIC_BUYER, "1.5", PUBLIC_BUYER),
+        (PUBLIC_BUYER, None, PUBLIC_BUYER),
+        (f"Centrum Testowe {PERSON} s.c.", "1.1.1", MASKED),
+        (f"Centrum Testowe prowadzone: {PERSON}, jednoosobowo", "1.1.1", MASKED),
+        (f"Centrum Testowe {PESEL}", "1.1.1", MASKED),
     ],
 )
-def test_the_public_body_class_keeps_no_person_and_no_contact_data(name, kind, reason):
+def test_the_public_body_class_keeps_no_person_and_no_contact_data(name, kind, stored):
     extra = {"organizationName": name, "clientType": kind}
 
     items = run(Api(contract(**extra), single() | extra))
 
-    assert records(items, "contract_notice") == records(items, "award") == []
-    assert items.count(Drop(Source.BZP, reason)) == 2
+    for row in records(items, "contract_notice") + records(items, "award"):
+        assert (row["buyer_name"], row["buyer_nip"], row["buyer_regon"]) == (stored, None, None)
+
+
+def test_contact_data_in_the_name_of_a_public_buyer_is_cut_off():
+    extra = {"organizationName": f"{PUBLIC_BUYER} {PLANTED[1]}", "clientType": "1.1.1"}
+    (award,) = records(run(Api(single() | extra)), "award")
+    assert award["buyer_name"] == PUBLIC_BUYER

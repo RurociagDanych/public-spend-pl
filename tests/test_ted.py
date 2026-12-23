@@ -11,8 +11,8 @@ from public_spend import __main__ as cli
 from public_spend import privacy
 from public_spend.fetch import Client, Response
 from public_spend.landing import Partition, partition_path
-from public_spend.privacy import Drop, Reason, Record, Source
-from public_spend.privacy.party import drop_reason
+from public_spend.privacy import MASKED, Record, Source
+from public_spend.privacy.party import Standing, judge
 from public_spend.ted import collect
 from public_spend.ted.identifiers import polish_identifiers
 from public_spend.ted.parse import parse_notice
@@ -23,7 +23,7 @@ REGON = "990000000"
 PESEL = "4405140" + "1359"
 DAY = date(2026, 1, 5)
 UUID = "-".join(("0" * 8, "0000", "4000", "8000", "0" * 11 + "1"))
-PLANTED = ("Osoba Testowa", "osoba" + "@" + "example.com", "000 111 222", "ul. Testowa 7", PESEL)
+PLANTED = ("Anna Testowa", "osoba" + "@" + "example.com", "000 111 222", "ul. Testowa 7", PESEL)
 UBL = "urn:oasis:names:specification:ubl:schema:xsd"
 
 
@@ -174,9 +174,11 @@ def test_winners_are_joined_by_identifier_and_a_joint_value_counts_once():
     assert rows == [
         (2, "22222222", "Gamma Testowa sp.k.", Decimal("200.00"), "EUR", 3),
         (2, "22222222", "Beta Testowa S.A.", None, None, 3),
+        # The source flags it as a natural person.
+        (2, "22222222", MASKED, None, None, 3),
         (1, "11111111", "Alfa Testowa sp. z o.o.", Decimal("100.50"), "PLN", 1),
     ]
-    assert [item.reason for item in items if isinstance(item, Drop)] == [Reason.SOLE_TRADER]
+    assert len(kept) == len(items)
     first = kept[0]
     assert (first["publication_number"], first["notice_id"]) == ("123-2026", f"{UUID}-01")
     assert (first["buyer_name"], first["buyer_regon"]) == ("Gmina Testowo", REGON)
@@ -199,18 +201,21 @@ def test_a_tenderer_repeated_in_a_party_is_one_winner():
     assert [(len(a.winners), a.fields["tenderers"]) for a in awards] == [(3, 3), (1, 1)]
 
 
-def test_value_moves_to_the_next_party_when_the_leader_is_dropped():
-    body = notice().replace(b"Gamma Testowa sp.k.", b"Osoba Testowa")
+def test_a_masked_leader_keeps_the_value_of_a_joint_tender():
+    body = notice().replace(b"Gamma Testowa sp.k.", b"Anna Testowa")
     kept = [item.fields for item in records(body) if isinstance(item, Record)]
-    assert (kept[0]["winner_name"], kept[0]["value"]) == ("Beta Testowa S.A.", Decimal("200.00"))
+    assert [(row["winner_name"], row["value"]) for row in kept[:2]] == [
+        (MASKED, Decimal("200.00")),
+        ("Beta Testowa S.A.", None),
+    ]
 
 
-def test_a_missing_value_is_null_and_a_pesel_identifier_drops():
+def test_a_missing_value_is_null_and_a_pesel_identifier_masks():
     body = notice().replace(b'<PayableAmount currencyID="PLN">100.50</PayableAmount>', b"")
     last = records(body)[-1]
     assert (last.fields["value"], last.fields["currency"]) == (None, None)
-    reasons = [item.reason for item in records(notice().replace(b"brak", PESEL.encode()))[:1]]
-    assert reasons == [Reason.PESEL]
+    first = records(notice().replace(b"brak", PESEL.encode()))[0]
+    assert first.fields["winner_name"] == MASKED and PESEL not in str(dict(first.fields))
 
 
 @pytest.mark.parametrize(
@@ -278,9 +283,9 @@ def test_the_command_lands_a_day_from_search_and_package(tmp_path, monkeypatch, 
     path = partition_path(tmp_path, Source.TED, partition)
     text = gzip.decompress(path.read_bytes()).decode()
     rows = [json.loads(line) for line in text.splitlines()]
-    assert [row["kind"] for row in rows] == ["award"] * 3 + ["counter"] * 2 + ["drops"]
-    assert [row["fields"]["count"] for row in rows[3:5]] == [2, 1]
-    assert rows[5]["reason"] == "sole_trader"
+    assert [row["kind"] for row in rows] == ["award"] * 4 + ["counter"] * 2
+    assert [row["fields"]["count"] for row in rows[4:]] == [2, 1]
+    assert [row["fields"].get("winner_name") for row in rows].count(MASKED) == 1
     output = "".join(capsys.readouterr())
     for value in (*PLANTED, "tytul"):
         assert value not in text + output
@@ -308,7 +313,7 @@ def test_history_is_the_finished_days_of_twelve_months():
 )
 def test_a_public_body_buyer_is_kept(name):
     buyer = {"name": name, "public_body": True}
-    assert drop_reason(buyer, (), True) is None
+    assert judge(buyer, (), True)[0] is Standing.ENTITY
 
 
 @pytest.mark.parametrize(
@@ -320,8 +325,8 @@ def test_a_public_body_buyer_is_kept(name):
         {"name": "2. Anna Testowa", "public_body": False},
     ],
 )
-def test_a_person_stays_dropped_as_a_buyer(buyer):
-    assert drop_reason(buyer, (), True) is not None
+def test_a_person_is_masked_as_a_buyer(buyer):
+    assert judge(buyer, (), True)[0] is Standing.PERSON
 
 
 @pytest.mark.parametrize(
@@ -335,7 +340,7 @@ def test_a_person_stays_dropped_as_a_buyer(buyer):
     ],
 )
 def test_common_legal_form_spellings_keep_a_company(name):
-    assert drop_reason({"name": name}, ()) is None
+    assert judge({"name": name})[0] is Standing.ENTITY
 
 
 def test_a_framework_agreement_is_marked():

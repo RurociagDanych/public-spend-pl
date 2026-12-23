@@ -11,7 +11,8 @@ and the history from 2021 are not loaded yet.
 ![Data page: rows loaded, published, dropped and unreadable per source](docs/images/data-page.png)
 
 Screenshots taken on 2026-12-23 from a partial load served by `python -m public_spend.portal`: BZP
-was still loading (hence the warning) and the register was a sample, so no figure is final.
+was still loading (hence the warning) and the register was a sample, so no figure is final. They predate the
+masking of names.
 
 ## Architecture
 
@@ -35,20 +36,24 @@ flowchart LR
 - **Resumable and idempotent.** A partition is finished when its file exists. Files are written
   aside, synced and renamed, so a killed run leaves no partial file and a rerun goes on.
 - **Counts that reconcile.** A run manifest holds, per source, what the publisher listed, what was
-  parsed, kept, dropped by reason and unreadable. A file whose counts do not add up is not written.
+  parsed, kept, masked, dropped by reason and unreadable. A file whose counts do not add up is not written.
 - **No silent gaps.** A short day or an unknown notice format fails visibly; `gaps` lists every day
   still missing, with the reason.
 - **Bad data does not replace good.** A held month, a failed dbt test or a source losing more than
   20% of its published rows leaves the published files as they are.
 - **Polite to sources.** A request rate and backoff per source; a refusal (HTTP 403) stops it.
 - **Privacy at the boundary.** Writers accept only records built by the
-  [privacy filter](public_spend/privacy/), and logs hold no parsed values.
+  [privacy filter](public_spend/privacy/), and logs hold no parsed values. A person is masked before
+  the first write, with no hash or other way back.
 
 ## What is left out, and why
 
-- **Natural persons and sole traders.** A party is dropped unless a rule on its name or register
-  legal form takes it for a legal entity; of a dropped party only the drop is counted. So buyer
-  totals are lower than what was spent. The name rules can be wrong ([known gaps](#known-gaps)).
+- **Names and numbers of natural persons.** Data of companies, other legal entities and public bodies
+  is not personal data and is stored in full, with NIP and REGON. A party named with a first name and
+  surname, which includes many sole traders, becomes one fixed marker; the award or grant and its
+  value stay. A party that may be a sole trader or civil partnership under a trade name keeps the
+  name but not its NIP, REGON or seat. The rules read names, so they can be wrong
+  ([privacy rules](docs/DATA_MODEL.md#privacy-rules)).
 - **Street addresses and persons named in register extracts.** Not in the field allowlist. Company
   names that contain a surname stay.
 - **Tender and project titles.** Free text can name people. Awards link to the official notice.
@@ -68,7 +73,7 @@ notices), [e-Zamowienia](https://ezamowienia.gov.pl/) (BZP notices) and
 also covers persons, their connections and financial statements (as its site said on 2026-12-23).
 
 This project is narrower. It covers tender awards and EU grants in one place (grants are not yet
-linked to companies), aims to leave persons out, states what its totals omit, and publishes the
+linked to companies), masks persons it recognises, states what its totals omit, and publishes the
 whole pipeline as code.
 
 ## Quick start
@@ -139,10 +144,10 @@ are in [Operations](docs/OPERATIONS.md#containers).
 - The EU Funds lists give no NIP, so no grant has a confirmed link and company pages show none.
 - Buyers cannot be searched; they are reached from awards and the overview.
 - The reuse terms of BZP are unclear ([details](docs/DATA_SOURCES.md#bzp)).
-- The filter keeps a person joined to a company name before its legal form, and trusts the
-  publisher when it calls a buyer a public body.
-- It also keeps a name that opens like a public body, foundation or cooperative even when a
-  person's name follows, so a sole trader with such a trade name passes.
+- A person can still pass the filter, and the official notice that an award links to can show the
+  name that is masked here ([remaining risk](docs/DATA_MODEL.md#remaining-risk)).
+- The filter does not look parties up in the loaded register, so a company written without its legal
+  form is shown without numbers and has no link.
 - The web app has no TLS, rate limit or thread limit of its own.
 - The containers were checked with artificial data only, not against live KRS or BZP.
 - Hosted CI has not run yet; no check enforces source file length.

@@ -24,11 +24,12 @@ class Reason(StrEnum):
 
     MALFORMED = "malformed"
     PESEL = "pesel"
-    CIVIL_PARTNERSHIP = "civil_partnership"
-    SOLE_TRADER = "sole_trader"
     MIXED = "mixed_or_consortium"
     NO_LEGAL_FORM = "no_legal_form"
 
+
+# Stands for the name of a person in every source and record; no other field of the party is stored.
+MASKED = "[masked]"
 
 PARTY_FIELDS = ("name", "nip", "regon", "country", "locality", "voivodeship")
 

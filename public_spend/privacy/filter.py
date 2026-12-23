@@ -13,8 +13,8 @@ from functools import wraps
 from public_spend.privacy import values
 from public_spend.privacy.contract import contract_parts
 from public_spend.privacy.identifiers import normalise_nip, normalise_regon
-from public_spend.privacy.party import drop_reason, local_government
-from public_spend.privacy.records import Drop, Reason, Record, Source, seal
+from public_spend.privacy.party import Standing, judge, local_government, register_drop_reason
+from public_spend.privacy.records import MASKED, Drop, Reason, Record, Source, seal
 from public_spend.privacy.text import clean
 
 _PARTY: dict[str, values.Validator] = {
@@ -68,18 +68,20 @@ def _read(
     return fields
 
 
-def _party(
-    party: object, role: str, known_ids: Container[str], registered: bool = False
-) -> dict[str, object]:
-    reason = drop_reason(party, known_ids, role == "buyer", registered)
-    if reason:
-        raise _Dropped(reason)
-    prefix = f"{role}_" if role else ""
-    fields = {f"{prefix}{name}": rule(party.get(name)) for name, rule in _PARTY.items()}
-    if drop_reason(party, (), role == "buyer", registered):
-        # Kept by a KRS number only: the text may name a person, KRS supplies the name.
-        fields[f"{prefix}name"] = None
-    return fields
+def _party(party: object, role: str, known_ids: Container[str]) -> dict[str, object]:
+    """The fields of a party: all, the name alone, or the marker of a masked person."""
+    judged = judge(party, known_ids, role == "buyer")
+    if judged is None:
+        raise _Dropped(Reason.MALFORMED)
+    standing, name = judged
+    fields = dict.fromkeys(_PARTY)
+    if standing is Standing.ENTITY:
+        fields = {field: rule(party.get(field)) for field, rule in _PARTY.items()}
+    elif standing is Standing.UNPROVEN:
+        # A country names nobody, and without it the party would count as a Polish one.
+        fields["country"] = values.country(party.get("country"))
+    fields["name"] = MASKED if standing is Standing.PERSON else name
+    return {f"{role}_{field}": value for field, value in fields.items()}
 
 
 @_guarded(Source.KRS)
@@ -94,9 +96,10 @@ def krs_company(parsed: Mapping, known_ids: Container[str]) -> Record:
         "status": values.company_status,
     }
     fields = _read(parsed, rules, ("krs",))
-    registered = fields["legal_form"] in values.LEGAL_ENTITY_FORMS
-    fields |= _party(parsed, "", known_ids, registered)
-    del fields["country"]
+    reason = register_drop_reason(parsed, fields["legal_form"] in values.LEGAL_ENTITY_FORMS)
+    if reason:
+        raise _Dropped(reason)
+    fields |= {name: rule(parsed.get(name)) for name, rule in _PARTY.items() if name != "country"}
     return seal(Source.KRS, "company", fields)
 
 
@@ -131,7 +134,7 @@ def eu_funds_project(parsed: Mapping, known_ids: Container[str]) -> Record:
     }
     fields = _read(parsed, rules, ("contract_number",))
     beneficiary = parsed.get("beneficiary")
-    if drop_reason(beneficiary, known_ids) is Reason.MIXED:
+    if isinstance(beneficiary, Mapping):
         owner = local_government(beneficiary.get("name"))
         # Only the local government is stored, so no text after the slash can name a person.
         beneficiary = {"name": owner} if owner else beneficiary
@@ -148,7 +151,7 @@ def eu_funds_counter(parsed: Mapping, known_ids: Container[str]) -> Record:
 
 @_guarded(Source.BZP)
 def bzp_notice(parsed: Mapping, known_ids: Container[str]) -> Record:
-    """A BZP contract notice. Result notices are refused: their number may name a dropped party."""
+    """A BZP contract notice. Result notices are refused: they are stored as awards."""
     rules = {
         "notice_number": values.bzp_notice_number,
         "notice_type": values.contract_notice_type,
@@ -173,7 +176,7 @@ def bzp_notice(parsed: Mapping, known_ids: Container[str]) -> Record:
 
 @_guarded(Source.BZP)
 def bzp_award(parsed: Mapping, known_ids: Container[str]) -> Record:
-    """One winner of a BZP lot; dropped as a whole when the buyer or the winner is."""
+    """One winner of a BZP lot; dropped only when the buyer or the winner has no name at all."""
     rules = {
         "notice_number": values.bzp_notice_number,
         "contract_notice_number": values.bzp_notice_number,
@@ -230,9 +233,9 @@ def ted_counter(parsed: Mapping, known_ids: Container[str]) -> Record:
 
 @_guarded(Source.TED)
 def ted_award(parsed: Mapping, known_ids: Container[str]) -> Record:
-    """One winner of a TED award notice; dropped as a whole when the buyer or the winner is.
+    """One winner of a TED award notice; dropped only when a party has no name at all.
 
-    A party that the source flags as ``natural_person`` is dropped whatever its name says.
+    A party that the source flags as ``natural_person`` is masked whatever its name says.
     """
     rules = {
         "publication_number": values.ted_publication_number,
@@ -248,8 +251,5 @@ def ted_award(parsed: Mapping, known_ids: Container[str]) -> Record:
     }
     fields = _read(parsed, rules, ("publication_number", "published_on"))
     for role in ("buyer", "winner"):
-        party = parsed.get(role)
-        if isinstance(party, Mapping) and party.get("natural_person"):
-            raise _Dropped(Reason.SOLE_TRADER)
         fields |= _party(parsed.get(role), role, known_ids)
     return seal(Source.TED, "award", fields)

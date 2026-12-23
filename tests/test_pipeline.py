@@ -15,6 +15,7 @@ from public_spend.marts import build as marts_build
 from public_spend.marts.publish import ALLOWED, PUBLISHED
 from public_spend.pipeline import __main__ as command
 from public_spend.pipeline import daily as pipeline
+from public_spend.pipeline import manifest
 from public_spend.privacy import Source
 from public_spend.tally import QualityError, check
 
@@ -247,3 +248,21 @@ def test_a_refused_day_is_named_and_does_not_block_later_days(tmp_path):
         "ted 2026-01-02: not written: ted: 6 of 100 records unreadable",
         "ted 2026-01-03: written",
     ]
+
+
+def test_the_manifest_counts_masked_rows_apart_and_recounts_older_entries(tmp_path):
+    names = {"kept": "Testowa sp. z o.o.", "masked": "Anna Testowa", "dropped": ""}
+    projects = [
+        privacy.eu_funds_project({"contract_number": "TEST/0001", "beneficiary": {"name": name}})
+        for name in names.values()
+    ]
+    counter = privacy.eu_funds_counter({"counter": "rows", "count": 3})
+    partition = Partition("1-2026-01-01-2", _DAY)
+    land(tmp_path, Source.EU_FUNDS, [partition], lambda _: [*projects, counter])
+    path = partition_path(tmp_path, Source.EU_FUNDS, partition)
+    entry = manifest.partition_entry(tmp_path, Source.EU_FUNDS, path)
+    assert (entry["source"], entry["kept"], entry["masked"], entry["reconciles"]) == (3, 1, 1, True)
+    old = tmp_path / "pipeline/manifest/eu_funds" / f"{partition.name}.json"
+    manifest.save(old, {key: value for key, value in entry.items() if key != "masked"})
+    totals = manifest.totals([manifest.partition_entry(tmp_path, Source.EU_FUNDS, path)])
+    assert (totals["masked"], totals["dropped"]) == (1, {"malformed": 1})

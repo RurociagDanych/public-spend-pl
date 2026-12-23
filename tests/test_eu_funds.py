@@ -16,6 +16,7 @@ from public_spend.eu_funds.parse import ListError, parse_list
 from public_spend.fetch import Client, Response
 from public_spend.landing import Partition, land, partition_path
 from public_spend.privacy import Source
+from public_spend.tally import tally
 
 NB = "\xa0"
 HEADER = [
@@ -32,7 +33,7 @@ HEADER = [
 ]
 TITLE = "Tajny tytuł"
 PROGRAMME = "Regionalny Program Operacyjny Testowy"
-PERSON = "Osoba Testowa"
+PERSON = "Anna Testowa"
 
 
 def row(name="Alfa Testowa Sp. z o.o.", number="RPŁD.01.01.00-10-0001/20", **over):
@@ -196,7 +197,6 @@ def test_local_government_is_kept_without_the_name_of_its_unit(name, stored):
         f"Gmina Testowa / Zespół Szkół / {PERSON}",
         f"Gmina Testowa, {PERSON} / Zespół Szkół",
         f"Gmina Testowa / Zespół Szkół, {PERSON} prowadząca działalność",
-        "Gmina Testowa / Powiat Testowy",
         f"{PERSON} / Zespół Szkół",
         f"Miasto {PERSON}",
         f"Miasto {PERSON} / Zespół Szkół",
@@ -205,8 +205,8 @@ def test_local_government_is_kept_without_the_name_of_its_unit(name, stored):
         f"Przedszkole Publiczne {PERSON}",
     ],
 )
-def test_other_parties_beside_a_local_government_are_dropped(name):
-    assert beneficiary(name) is None
+def test_a_person_beside_a_local_government_is_masked(name):
+    assert beneficiary(name) == privacy.MASKED
 
 
 def listing(*resources):
@@ -273,8 +273,9 @@ def test_rows_add_up_and_nothing_else_is_stored(tmp_path, monkeypatch):
         {"counter": "rows", "count": 4},
         {"counter": "rows_unreadable", "count": 1},
     ]
-    assert sum(r["count"] for r in rows if r["kind"] == "drops") == 2
-    assert sum(r["kind"] == "project" for r in rows) == 1
+    assert sum(r["count"] for r in rows if r["kind"] == "drops") == 1
+    found = tally(path, Source.EU_FUNDS)
+    assert (found.kept, found.masked, found.errors, found.reconciles) == (1, 1, 1, True)
     assert sorted(p.name for p in (tmp_path / "data").rglob("*") if p.is_file()) == [
         ".lock",
         path.name,

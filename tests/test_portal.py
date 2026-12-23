@@ -14,6 +14,7 @@ from public_spend.marts.publish import ALLOWED
 from public_spend.portal import text
 from public_spend.portal.__main__ import serve
 from public_spend.portal.app import SECURITY_HEADERS, Portal
+from public_spend.privacy import MASKED
 
 KRS = "0009000001"
 BUYER = "nip:0000000000"
@@ -21,7 +22,7 @@ TODAY = date(2026, 1, 8)
 _TYPED = {
     "int": "awards_won grants_received awards lot_number files records counted_records "
     "out_of_range_records missing_days landed_records published_records superseded_or_repeated "
-    "dropped_by_filter unreadable out_of_range_values",
+    "masked_records dropped_by_filter unreadable out_of_range_values",
     "decimal(20, 2)": "value eu_amount summable_value total_value total_eu_amount "
     "summable_eu_amount summable_company_value",
     "date": "registered_on published_on awarded_on concluded_on started_on ended_on month "
@@ -192,7 +193,7 @@ def test_charts_share_their_months_and_have_an_axis(tmp_path):
 
 def test_buyer_counts_a_joint_bid_once_and_pages_the_list(portal):
     _, body, _ = get(portal, f"/zamawiajacy/{BUYER}")
-    assert "16 700,00 zł" in body and text.SOLE_TRADER_NOTE in body
+    assert "16 700,00 zł" in body and text.PRIVACY_NOTE in body
     assert "Strona 1 z 2" in body and "Alfa &lt;Testowa&gt;" in body
     _, last, _ = get(portal, f"/zamawiajacy/{BUYER}", "u=999999")
     assert "Strona 2 z 2" in last and last.count('class="record ted"') == 5
@@ -245,6 +246,29 @@ def test_a_missing_broken_or_old_file_is_a_designed_503(tmp_path, content):
         path.write_text(content)
     status, body, _ = get(Portal(path), "/")
     assert status == 503 and "Dane chwilowo niedostępne" in body
+
+
+def test_masked_parties_are_one_group_without_a_page_or_a_rank(tmp_path):
+    path = tmp_path / "portal.duckdb"
+    masked = {"winner_name": MASKED, "winner_krs": None}
+    awards = [
+        *(_award(number, 100, 100, **masked) for number in (1, 2)),
+        _award(3, 50, 50, buyer_id="masked"),
+    ]
+    buyers = [*ROWS["buyer"], {"buyer_id": "masked", "name": MASKED, "awards": 99}]
+    _publish(path, ROWS | {"award": awards, "buyer": buyers})
+    app = Portal(path, today=lambda: TODAY)
+    group = "Podmioty z nazwą ukrytą, razem w tych sumach: TED (zamówienia unijne): 200,00 zł"
+    for page in ("/", f"/zamawiajacy/{BUYER}"):
+        assert get(app, page)[1].count(group + " (pozycje: 2)") == 1
+    assert get(app, f"/zamawiajacy/{BUYER}")[1].count(text.MASKED_NAME) == 2
+    # The ranking and the company search do not hold them, and there is no page to open.
+    assert text.MASKED_NAME not in get(app, "/")[1]
+    assert get(app, "/zamawiajacy/masked")[0] == 404
+    _, company, _ = get(app, f"/firmy/{KRS}")
+    assert text.MASKED_NAME in company and "/zamawiajacy/masked" not in company
+    assert "Brak wyników" in get(app, "/firmy", "q=masked")[1]
+    assert all(MASKED not in get(app, page)[1] for page in ("/", "/dane", f"/firmy/{KRS}"))
 
 
 def test_an_empty_file_has_empty_states_and_a_rebuild_is_picked_up(tmp_path):

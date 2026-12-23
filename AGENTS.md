@@ -40,16 +40,20 @@ Setup enables the versioned hooks and downloads the pinned, checksum-verified gi
 ## Privacy
 
 - Parsed source data reaches a writer only through `public_spend/privacy/`, as a `Record`.
-- A party is dropped unless a rule proves it is a legal entity. Change a rule together with a test.
+- Only data of natural persons is personal data: sole traders and civil partnerships included, legal
+  entities and public bodies not. `judge` in `public_spend/privacy/party.py` sorts a party into
+  everything, name only, or masked. Masking is irreversible: no hash, initials or number is kept.
+- Unsure whether a name is a person's: mask. Unsure whether a party is a sole trader: name only.
+- Change a rule together with a test, and measure on real rows what it masks. Print counts only.
 - Never log parsed values or response bodies. `lot_outcome` records are internal.
-- Known limit: a person joined to a company name by `i` or a dash before the legal form is kept.
-- Known limit: the public body class of a buyer is the publisher's claim; a person mislabelled so,
-  with an institution word in the name, is kept.
+- Known limits: [remaining risk](docs/DATA_MODEL.md#remaining-risk).
+- `first_names.py` comes from the PESEL register list, see [its source](docs/DATA_SOURCES.md#first-names).
 
 ## Fixtures
 
 - Invented values only, never a trimmed real response.
-- Persons are named like `Osoba Testowa`.
+- Persons are named like `Anna Testowa`: the filter must know the first name. `Osoba Testowa` where
+  it must not.
 - NIP starts with `000`; KRS numbers are `0009000000` or above.
 - REGON starts with `99`, outside the regional prefixes `01`-`97`. `00` is not safe: it holds
   old real numbers.

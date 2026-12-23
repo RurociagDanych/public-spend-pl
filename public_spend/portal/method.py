@@ -58,7 +58,8 @@ def _source(source: str, row: dict | None) -> Html:
             ("Pobrane wiersze", text.number(row["landed_records"])),
             ("Opublikowane", text.number(row["published_records"])),
             ("Zastąpione lub powtórzone", text.number(row["superseded_or_repeated"])),
-            ("Odrzucone przez filtr prywatności", text.number(row["dropped_by_filter"])),
+            ("Z nazwą ukrytą", text.number(row["masked_records"])),
+            ("Odrzucone przez filtr", text.number(row["dropped_by_filter"])),
             ("Nieczytelne", text.number(row["unreadable"])),
             ("Powyżej limitu kwoty", text.number(row["out_of_range_values"])),
         ]
@@ -123,9 +124,8 @@ def method(reader: Reader, contact_url: str | None) -> Html:
         ),
         tag("h2", "Znane braki i skrzywienia"),
         layout.notes(
-            "Jednoosobowe działalności i osoby fizyczne są odrzucane, więc sumy nie są "
-            "sumami rynku. " + text.SOLE_TRADER_NOTE,
-            "Podmiot bez formy prawnej w nazwie może zostać odrzucony na listach UE.",
+            "Podmiot bez formy prawnej w nazwie, którego źródło nie wskazuje jako publiczny, "
+            "pokazujemy bez NIP i REGON, więc nie powiążemy go ze spółką.",
             "BZP nie oznacza umów ramowych.",
             "Nie pokazujemy tytułów zamówień ani projektów; treść jest w oficjalnym ogłoszeniu.",
         ),
@@ -136,6 +136,20 @@ def method(reader: Reader, contact_url: str | None) -> Html:
             report,
         ),
         tag("h2", "Prywatność"),
+        tag(
+            "p",
+            "Dane spółek, innych osób prawnych i instytucji publicznych pokazujemy w całości, "
+            "z NIP i REGON. Dane osób fizycznych, w tym jednoosobowych działalności i spółek "
+            "cywilnych, ograniczamy. " + text.PRIVACY_NOTE,
+        ),
+        layout.notes(
+            "Gdy nie da się odróżnić podmiotu od jednoosobowej działalności, zostaje sama nazwa: "
+            "bez NIP, REGON i miejscowości.",
+            "Imiona rozpoznaje lista z rejestru PESEL, więc rzadkie imię może nie zostać "
+            "rozpoznane, a nazwa firmowa podobna do nazwiska może zostać ukryta.",
+            "Samo nazwisko w nazwie firmy zostaje. Zostaje też osoba dopisana do nazwy spółki "
+            "przed jej formą prawną.",
+        ),
         tag(
             "p",
             "Bez logowania, ciasteczek, śledzenia i skryptów. Aplikacja nie zapisuje adresów "

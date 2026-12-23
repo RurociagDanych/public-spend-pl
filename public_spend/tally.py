@@ -1,7 +1,8 @@
 """Counts of one landing file, their reconciliation and the checks a new file must pass.
 
 ``source`` is what the publisher listed: notices of TED and BZP, rows of an EU Funds list, numbers
-of a KRS bulletin. ``kept`` and ``dropped`` count filtered rows; one notice can give several.
+of a KRS bulletin. ``kept``, ``masked`` and ``dropped`` count filtered rows, each row once; one
+notice can give several. A masked row is stored without the name of at least one party.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from public_spend.privacy import Source
+from public_spend.privacy import MASKED, Source
 
 # A few unreadable records are normal for a source; more than these mean a changed format.
 MAX_ERRORS = 3
@@ -20,6 +21,7 @@ MAX_ERROR_SHARE = 0.05
 # A refetch listing less than this share of the old source count is taken for a short answer.
 MIN_REFETCH_SHARE = 0.5
 MIN_REFETCH_COUNT = 10
+_ROLES = ("buyer", "winner", "beneficiary")
 
 
 class QualityError(Exception):
@@ -33,6 +35,7 @@ class Tally:
     source: int | None
     parsed: int
     kept: int
+    masked: int
     dropped: dict[str, int]
     errors: int
     reconciles: bool
@@ -42,7 +45,7 @@ def tally(path: Path, source: Source) -> Tally:
     """Count one finished or temporary landing file."""
     counters: Counter[str] = Counter()
     dropped: Counter[str] = Counter()
-    kept = errors = 0
+    kept = masked = errors = 0
     listed: int | None = None
     with gzip.open(path, "rt", encoding="utf-8") as text:
         for row in map(json.loads, text):
@@ -56,9 +59,11 @@ def tally(path: Path, source: Source) -> Tally:
                     listed = (listed or 0) + fields["numbers"]
             elif kind == "lookup" and fields["outcome"] == "error":
                 errors += 1
+            elif any(fields.get(f"{role}_name") == MASKED for role in _ROLES):
+                masked += 1
             else:
                 kept += 1
-    rows = kept + dropped.total()
+    rows = kept + masked + dropped.total()
     if source in (Source.BZP, Source.TED):
         errors = sum(n for name, n in counters.items() if name.startswith("fail_"))
         listed = counters.get("listed_notices")
@@ -79,7 +84,7 @@ def tally(path: Path, source: Source) -> Tally:
     else:
         parsed = rows
         reconciles = listed is None or listed == rows + errors
-    return Tally(listed, parsed, kept, dict(sorted(dropped.items())), errors, reconciles)
+    return Tally(listed, parsed, kept, masked, dict(sorted(dropped.items())), errors, reconciles)
 
 
 def check(source: Source, new: Path, old: Path) -> None:

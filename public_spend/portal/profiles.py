@@ -7,6 +7,7 @@ from urllib.parse import quote
 from public_spend.portal import layout, records, text
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
+from public_spend.privacy import MASKED
 
 _AWARD = (
     "select a.*, b.name as buyer_name, c.name as company_name from award as a "
@@ -52,7 +53,9 @@ def _slice(current: int, count: int) -> tuple[int, int, int]:
     return current, layout.PAGE_SIZE, (current - 1) * layout.PAGE_SIZE
 
 
-def _buyer_link(row: dict) -> Html:
+def _buyer_link(row: dict) -> object:
+    if row["buyer_name"] == MASKED:
+        return text.MASKED_NAME
     href = f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}"
     return tag("a", row["buyer_name"], href=href)
 
@@ -60,7 +63,7 @@ def _buyer_link(row: dict) -> Html:
 def _winner(row: dict) -> object:
     if row["winner_krs"]:
         return tag("a", row["winner_name"], href=f"/firmy/{row['winner_krs']}")
-    return row["winner_name"] or "wykonawca bez nazwy"
+    return text.party(row["winner_name"], "wykonawca bez nazwy")
 
 
 def company(reader: Reader, krs: str, parameters: dict) -> Html | None:
@@ -259,9 +262,17 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
             tag("h2", "Udzielone zamówienia", id="u"),
             figures and tag("div", figures, class_="totals"),
             _uncounted(totals),
+            layout.masked_group(
+                reader.rows(
+                    f"select {layout.MASKED_SUMS} from award "
+                    "where winner_name = ? and buyer_id = ? group by all order by all",
+                    MASKED,
+                    buyer_id,
+                )
+            ),
             layout.notes(
                 text.AWARD_LIMIT_NOTE,
-                text.SOLE_TRADER_NOTE,
+                text.PRIVACY_NOTE,
                 "Oferta wspólna liczy się tu raz. TED i BZP pokazujemy osobno.",
             ),
             records.listing([records.award(r, _winner(r), company=False) for r in rows])
