@@ -11,6 +11,8 @@ services:
     volumes: ["data:/data:ro"]
     mem_limit: 1g
     restart: unless-stopped
+    # Python as PID 1 ignores a stop; with an init the portal ends at once.
+    init: true
     read_only: true
     tmpfs: ["/tmp"]
   job:
