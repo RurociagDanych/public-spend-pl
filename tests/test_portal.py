@@ -152,6 +152,15 @@ def test_probable_links_are_labelled_apart_and_absent_without_data(portal, tmp_p
     assert "Prawdopodobne" not in get(Portal(path), f"/firmy/{KRS}")[1]
 
 
+def test_figures_say_what_they_cover_and_never_invent_a_zero(portal):
+    _, front, _ = get(portal, "/")
+    assert "Ogłoszenia: 01.01.2026 - 07.01.2026" in front
+    assert "BZP ich nie oznacza" in front
+    assert text.short_money(None) == "brak kwoty"
+    probable = get(portal, f"/firmy/{KRS}")[1].split("Prawdopodobne powiązania")[1]
+    assert "liczone do sumy" not in probable and "po nazwie, poza sumą" in probable
+
+
 def test_buyer_counts_a_joint_bid_once_and_pages_the_list(portal):
     _, body, _ = get(portal, f"/zamawiajacy/{BUYER}")
     assert "16 700,00 zł" in body and text.SOLE_TRADER_NOTE in body

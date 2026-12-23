@@ -5,12 +5,16 @@ from __future__ import annotations
 from public_spend.portal import layout, text
 from public_spend.portal.html import Html, tag
 
+PROBABLE_STATUS = "powiązanie po nazwie, poza sumą"
 
-def award(row: dict, heading: object, *, company: bool) -> Html:
+
+def award(row: dict, heading: object, *, company: bool, probable: bool = False) -> Html:
     """One award row; ``company`` words the status for a company total."""
     url = text.notice_url(row["source"], row["notice_number"])
     status = text.VALUE_STATUS[row["value_status"]]
-    if company and row["joint_bid"] and row["value_status"] in ("counted", "joint_partner"):
+    if probable:
+        status = PROBABLE_STATUS
+    elif company and row["joint_bid"] and row["value_status"] in ("counted", "joint_partner"):
         status = "oferta wspólna, poza sumą spółki"
     label = f"Ogłoszenie {row['source'].upper()} {row['notice_number']}"
     return layout.record(
@@ -26,9 +30,9 @@ def award(row: dict, heading: object, *, company: bool) -> Html:
     )
 
 
-def grant(row: dict) -> Html:
+def grant(row: dict, *, probable: bool = False) -> Html:
     """One EU Funds project, identified by its contract number."""
-    status = text.VALUE_STATUS[row["value_status"]]
+    status = PROBABLE_STATUS if probable else text.VALUE_STATUS[row["value_status"]]
     return layout.record(
         "eu_funds",
         row["programme"] or "Program nieznany",

@@ -38,10 +38,12 @@ def overview(reader: Reader, today: date) -> Html:
             intro,
             layout.empty("Nie ma jeszcze danych.", "Pojawią się po pierwszej publikacji."),
         )
+    spans = {row["source"]: row for row in reader.rows("select * from source_status")}
     figures = [
         layout.total(
             source,
             text.short_money(row["value"]),
+            _period(source, spans.get(source)),
             f"{text.number(row['counted'])} pozycji w sumie z {text.number(row['records'])}",
             source == "eu_funds" and f"w tym z UE: {text.short_money(row['eu'])}",
             text.GRANT_LIMIT_NOTE if source == "eu_funds" else text.AWARD_LIMIT_NOTE,
@@ -56,8 +58,7 @@ def overview(reader: Reader, today: date) -> Html:
             tag("h2", "Sumy w złotych"),
             tag("div", figures, class_="totals"),
             layout.notes(
-                "Źródeł nie należy dodawać: ta sama umowa może być w TED i BZP z innymi "
-                "danymi.",
+                "Źródeł nie należy dodawać: ta sama umowa może być w TED i BZP z innymi danymi.",
                 text.SOLE_TRADER_NOTE,
                 "Kwot w innych walutach nie przeliczamy i nie ma ich w tych sumach.",
             ),
@@ -65,6 +66,20 @@ def overview(reader: Reader, today: date) -> Html:
         _months(reader, today),
         _buyers(reader),
     )
+
+
+def _period(source: str, span: dict | None) -> str | None:
+    """What a headline sum covers: without it the three cards read as one period."""
+    if span is None:
+        return None
+    if source == "eu_funds":
+        return (
+            "Wartość projektów (z wkładem własnym), nie wypłaty. "
+            f"Lista z {text.day(span['last_date'])}"
+        )
+    period = f"Ogłoszenia: {text.day(span['first_date'])} - {text.day(span['last_date'])}"
+    missing = span["missing_days"]
+    return f"{period}, brakujące dni: {text.number(missing)}" if missing else period
 
 
 def _months(reader: Reader, today: date) -> Html:
@@ -108,5 +123,6 @@ def _buyers(reader: Reader) -> Html | None:
     return tag(
         "section",
         tag("h2", "Zamawiający z największą liczbą udzieleń"),
+        tag("p", "Pozycje z TED i BZP razem; ta sama umowa może być w obu.", class_="detail"),
         tag("ol", items, class_="ranking"),
     )

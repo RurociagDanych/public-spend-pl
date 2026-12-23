@@ -13,7 +13,8 @@ AWARD_LIMITS = (1_000_000_000, 250_000_000)
 GRANT_LIMITS = (10_000_000_000, 2_500_000_000)
 
 AWARD_LIMIT_NOTE = (
-    "Bez zamówień powyżej 1 mld zł (250 mln w innej walucie) i bez wartości umów ramowych."
+    "Bez zamówień powyżej 1 mld zł (250 mln w innej walucie). W TED także bez umów ramowych; "
+    "BZP ich nie oznacza."
 )
 GRANT_LIMIT_NOTE = "Bez projektów powyżej 10 mld zł (2,5 mld w innej walucie)."
 SOLE_TRADER_NOTE = (
@@ -63,7 +64,7 @@ def money(value: Decimal | None, currency: str | None = "PLN") -> str:
 def short_money(value: Decimal | None, currency: str = "PLN") -> str:
     """A headline amount rounded to millions or billions."""
     if value is None:
-        value = Decimal(0)
+        return "brak kwoty"
     unit = "zł" if currency == "PLN" else currency
     for size, name in ((10**9, "mld"), (10**6, "mln")):
         if abs(value) >= size:

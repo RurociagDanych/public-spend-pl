@@ -23,8 +23,9 @@ def _condition(query: str) -> tuple[str, list[str]] | None:
     if len(query) < 3:
         return None
     words = query.split()[:_WORDS]
-    clause = f"contains({_FOLDED.format('name')}, {_FOLDED.format('?')})"
-    return " and ".join([clause] * len(words)), words
+    clause = f"contains(folded, {_FOLDED.format('?')})"
+    matches = " and ".join([clause] * len(words))
+    return f"krs in (select krs from company_name where {matches})", words
 
 
 def search(reader: Reader, query: str, current: int) -> Html:

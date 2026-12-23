@@ -192,8 +192,8 @@ def _probable(reader: Reader, krs: str) -> Html | None:
             class_="warning",
         ),
         records.listing(
-            [records.award(r, _buyer_link(r), company=True) for r in awards]
-            + [records.grant(r) for r in grants]
+            [records.award(r, _buyer_link(r), company=True, probable=True) for r in awards]
+            + [records.grant(r, probable=True) for r in grants]
         ),
     )
 
