@@ -6,6 +6,8 @@
 
 - [Daily run](#daily-run)
 - [Backfill](#backfill)
+- [Alerts](#alerts)
+- [Quality report](#quality-report)
 - [Containers](#containers)
 - [Fetch](#fetch)
 - [EU Funds](#eu-funds)
@@ -82,6 +84,48 @@ directory that asks TED or BZP: they would not share the request rate. The next 
 
 In a container: `docker compose run -d -T job python -m public_spend.pipeline backfill`.
 
+## Alerts
+
+```sh
+export PUBLIC_SPEND_ALERT_URL=<webhook>          # or:
+export PUBLIC_SPEND_ALERT_COMMAND="<command>"
+```
+
+After `daily` and `backfill` one short notice names the problems that are open:
+
+- a source failed or was paused in the newest daily run, the build failed, or a run crashed;
+- the last backfill of a source left days out, or a month is held;
+- a source has been `deferred` in every daily run for 3 days. During a long `krs run` this is
+  expected for KRS;
+- the published data of a source is older than the portal accepts, or absent.
+
+The URL gets a POST with JSON `{"text": "..."}`; redirects are not followed. The command is run
+without a shell, gets the text on standard input, and its output is discarded. If both are set,
+only the URL is used; with neither, nothing is sent. A notice holds source names, months and fixed
+words, never a path, host or parsed value.
+
+A problem is sent when it appears, then again every 7 days while it lasts, and as new if it returns
+after it was gone (`pipeline/alerts.json`). A notice that fails is logged as `alert: not sent`,
+tried again after the next run, and never changes the exit status. A run that is killed, or that
+never starts, sends nothing: watch the scheduler for that.
+
+## Quality report
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.pipeline quality [--source ted]
+```
+
+Prints the open problems (the list of the alerts) and the `quality` table of the published file, per
+source and month; the portal shows the same table at `/jakosc`. The table is rebuilt with the marts,
+so a held month appears there after the next build. It exits 1 when nothing is published.
+
+A month is the publication day (TED, BZP), the data date of a list (EU Funds) or the bulletin or
+retrieval day (KRS). Months without a file have a row too. TED and BZP share one range of days, and
+`missing_days` counts the days of it without a file. The counts are the sums of
+`pipeline/manifest/`; as in a run manifest, a file without a source count is only counted as
+`uncounted`. Shares of empty fields and of links are over the published awards and grants of the
+files of the month.
+
 ## Containers
 
 ```sh
@@ -89,7 +133,8 @@ docker compose up -d --build
 ```
 
 `web` serves the portal on `127.0.0.1:8000` (`PORTAL_PORT` changes it) and `job` does one daily run;
-both use one image, run as a non-root user and share the `data` volume. The portal answers 503 until
+both use one image, run as a non-root user and share the `data` volume. `job` takes the
+[alert](#alerts) variables from the environment. The portal answers 503 until
 the first run has published. Schedule later runs with cron, after 02:00 UTC, when the day before is
 over in UTC and in Poland:
 
@@ -203,8 +248,8 @@ or an outage, `run` sends nothing for 6 hours or 15 minutes, however often it is
 PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.portal [--port 8000]
 ```
 
-A read-only web app in Polish over `portal.duckdb`: overview, company search, company, buyer, and
-data and method. No JavaScript, cookies or outside assets, and no access log. Set
+A read-only web app in Polish over `portal.duckdb`: overview, company search, company, buyer,
+data and method, and [data quality](#quality-report). No JavaScript, cookies or outside assets, and no access log. Set
 `PUBLIC_SPEND_CONTACT_URL` to the address for error reports shown on the data page. A rebuild of
 the marts is picked up without a restart; a file of an older version answers 503.
 

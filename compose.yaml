@@ -19,6 +19,9 @@ services:
     image: public-spend-pl
     build: .
     volumes: ["data:/data"]
+    environment:
+      PUBLIC_SPEND_ALERT_URL: ${PUBLIC_SPEND_ALERT_URL:-}
+      PUBLIC_SPEND_ALERT_COMMAND: ${PUBLIC_SPEND_ALERT_COMMAND:-}
     mem_limit: 3g
     # Forwards a stop to the run, which then removes its unfinished file.
     init: true

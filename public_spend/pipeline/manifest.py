@@ -25,7 +25,8 @@ def now() -> str:
 def save(path: Path, value: object) -> None:
     """Replace ``path`` with ``value`` as JSON."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.tmp")
+    # Daily run and backfill may write the same entry at once.
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     with open(temporary, "w", encoding="utf-8") as handle:
         json.dump(value, handle, indent=1)
         handle.flush()
@@ -49,6 +50,13 @@ def partition_entry(data_dir: Path, source: Source, landed: Path) -> dict:
     entry |= {"recorded_at": now(), "file_modified_ns": modified}
     save(path, entry)
     return entry
+
+
+def refresh(data_dir: Path) -> None:
+    """Write the entry of every landing file that has none or has changed."""
+    for source in Source:
+        for landed in sorted((data_dir / "landing" / source.value).glob("*.jsonl.gz")):
+            partition_entry(data_dir, source, landed)
 
 
 def totals(entries: Iterable[dict]) -> dict:

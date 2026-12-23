@@ -91,6 +91,17 @@ dd { margin: 0; font-weight: 600; }
   border-bottom: 1px solid var(--line); }
 .source dt { flex: 0 0 45%; font-size: .875rem; }
 .source dd { flex: 1; min-width: 0; }
+.month { background: var(--card); border: 1px solid var(--line);
+  border-left: 4px solid var(--tone); border-radius: 6px; padding: .2rem .8rem;
+  margin-bottom: .35rem; }
+.month.bad { background: #fff1cc; }
+.month summary span { margin-left: .9rem; font-size: .875rem; color: var(--soft);
+  display: inline-block; }
+.month dl { display: grid; gap: 0 1.5rem; margin: .25rem 0 .5rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); }
+.month dl > div { display: flex; justify-content: space-between; gap: 1rem; padding: .2rem 0;
+  border-bottom: 1px solid var(--line); }
+.month dd { text-align: right; }
 .pages { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: center; }
 .pages a { padding: .5rem 0; }
 .banner { margin: 0 0 1rem; font-size: .875rem; }

@@ -1,4 +1,4 @@
-"""Command line entry: ``python -m public_spend.pipeline <daily|backfill|gaps>``."""
+"""Command line entry: ``python -m public_spend.pipeline <daily|backfill|gaps|quality>``."""
 
 from __future__ import annotations
 
@@ -6,14 +6,19 @@ import argparse
 import os
 import signal
 import sys
+from collections.abc import Callable
 from datetime import date
 from functools import partial
 from pathlib import Path
 
+import duckdb
+
 from public_spend.__main__ import DATA_DIR_ENV
 from public_spend.landing import AlreadyRunning
+from public_spend.pipeline.alerts import alert
 from public_spend.pipeline.backfill import FIRST_DAY, SOURCES, backfill, gaps, last_finished_day
 from public_spend.pipeline.daily import daily
+from public_spend.pipeline.report import quality_report
 from public_spend.privacy import Source
 
 
@@ -22,11 +27,25 @@ def _stop(*_: object) -> None:
     raise SystemExit(143)
 
 
+def _alerting(data_dir: Path, run: str, report: Callable[[str], None], work: Callable) -> int:
+    """Run ``work`` and send the notice after it, also when it crashes."""
+    try:
+        done = work()
+    except AlreadyRunning:
+        raise
+    except Exception as error:
+        alert(data_dir, run, report, crash=error)
+        raise
+    alert(data_dir, run, report)
+    return 0 if done else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run and return 0, 1 for a failure or a gap, 2 for usage, 6 for an overlap."""
     parser = argparse.ArgumentParser(prog="public_spend.pipeline")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("daily")
+    commands.add_parser("quality").add_argument("--source", type=Source, choices=list(Source))
     for name in ("backfill", "gaps"):
         command = commands.add_parser(name)
         command.add_argument("--from", dest="first", type=date.fromisoformat, default=FIRST_DAY)
@@ -40,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
                 help="publish a month although its checks fail",
             )
     args = parser.parse_args(argv)
-    if args.command != "daily":
+    if args.command in ("backfill", "gaps"):
         newest = last_finished_day()
         args.last = args.last or newest
         if not FIRST_DAY <= args.first <= args.last <= newest:
@@ -51,19 +70,27 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     signal.signal(signal.SIGTERM, _stop)
     report = partial(print, flush=True)
+    data_dir = Path(data_dir)
     try:
         if args.command == "daily":
-            return 0 if daily(Path(data_dir), report) else 1
+            return _alerting(data_dir, "daily", report, partial(daily, data_dir, report))
+        if args.command == "quality":
+            try:
+                report(quality_report(data_dir, args.source))
+            except duckdb.Error as error:
+                print(f"no quality report: {type(error).__name__}, build first", file=sys.stderr)
+                return 1
+            return 0
         sources = (args.source,) if args.source else SOURCES
         if args.command == "gaps":
-            left = gaps(Path(data_dir), args.first, args.last, sources)
+            left = gaps(data_dir, args.first, args.last, sources)
             report("\n".join(left) if left else "no gaps")
             return 1 if left else 0
-        done = backfill(
-            Path(data_dir), args.first, args.last, report,
+        work = partial(
+            backfill, data_dir, args.first, args.last, report,
             sources=sources, replace=args.replace, accept=args.accept,
         )
-        return 0 if done else 1
+        return _alerting(data_dir, "backfill", report, work)
     except AlreadyRunning as error:
         print(error, file=sys.stderr)
         return 6

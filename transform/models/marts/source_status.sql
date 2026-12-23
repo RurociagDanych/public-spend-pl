@@ -13,36 +13,11 @@ with landed as (
         ) as is_masked,
         coalesce({{ field('counter') }}, '') as counter,
         try_cast({{ field('count') }} as bigint) as counted,
-        try_cast({{ field('retrieved_on') }} as date) as retrieved_on,
         -- A drops row has its count beside the kind, a counter row under fields.
         drop_count
     from ({{ landing(source) }})
     {% if not loop.last %}union all{% endif %}
     {% endfor %}
-),
-
--- Listed from the directory: a finished day without a row, such as a weekend of TED, has a file.
-listed as (
-    {% for source, _ in sources %}
-    select
-        '{{ source }}' as source,
-        regexp_replace(parse_filename(file, false, 'system'), '\.jsonl\.gz$', '') as file_stem
-    from glob('{{ var("landing") | replace("'", "''") }}/{{ source }}/*.jsonl.gz')
-    {% if not loop.last %}union all{% endif %}
-    {% endfor %}
-),
-
-files as (
-    select
-        source,
-        file_stem,
-        coalesce(
-            try_cast(nullif(regexp_extract(file_stem, '\d{4}-\d{2}-\d{2}'), '') as date),
-            max(retrieved_on)
-        ) as day
-    from listed
-    left join landed using (source, file_stem)
-    group by source, file_stem
 ),
 
 spans as (
@@ -55,7 +30,7 @@ spans as (
             when source in ('bzp', 'ted')
                 then date_diff('day', min(day), max(day)) + 1 - count(distinct day)
         end as missing_days
-    from files
+    from {{ ref('int_landed_file') }}
     group by source
 ),
 

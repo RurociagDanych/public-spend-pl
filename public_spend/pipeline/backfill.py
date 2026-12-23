@@ -319,4 +319,13 @@ def backfill(
         left = gaps(data_dir, first, last, sources)
         for line in left:
             report(line)
+        # For the alerts. A held month is told apart there, by its own record.
+        record = _record(data_dir, "backfill_run")
+        incomplete = {
+            source.value: any(
+                line.startswith(f"{source} ") and "): month held: " not in line for line in left
+            )
+            for source in sources
+        }
+        manifest.save(record, _saved(record) | incomplete)
         return not left

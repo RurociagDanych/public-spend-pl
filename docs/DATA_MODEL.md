@@ -26,7 +26,7 @@ erDiagram
     buyer ||--o{ award : "buyer_id"
 ```
 
-`monthly_summary` and `source_status` are aggregates without keys into these.
+`monthly_summary`, `source_status` and `quality` are aggregates without keys into these.
 
 ## Privacy rules
 
@@ -99,6 +99,7 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 | `grant` | project of the newest EU Funds lists |
 | `monthly_summary` | month, source and currency |
 | `source_status` | source: partition dates, missing days, published, masked and dropped rows |
+| `quality` | source and month of the landing files: counts, gaps, empty fields, links, month check ([report](OPERATIONS.md#quality-report)) |
 
 ## Rules for totals
 

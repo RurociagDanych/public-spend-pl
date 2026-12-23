@@ -79,6 +79,16 @@ models:
           - accepted_values:
               arguments:
                 values: [ted, bzp, eu_funds]
+  - name: quality
+    columns:
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ted, bzp, eu_funds, krs]
+      - name: month
+        data_tests: [not_null]
   - name: source_status
     columns:
       - name: source

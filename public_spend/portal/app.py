@@ -16,6 +16,7 @@ from public_spend.portal.html import Html, join, tag
 from public_spend.portal.method import method
 from public_spend.portal.overview import overview
 from public_spend.portal.profiles import buyer, company
+from public_spend.portal.quality import quality
 from public_spend.portal.search import MAX_PAGE, search
 from public_spend.portal.style import CSS
 
@@ -123,7 +124,7 @@ class Portal:
             return _error(400, "Zbyt długie zapytanie", "Skróć wyszukiwane hasło.")
         parameters = parse_qs(query)
         company_id, buyer_id = _COMPANY.fullmatch(path), _BUYER.fullmatch(path)
-        if not (path in ("/", "/firmy", "/dane") or company_id or buyer_id):
+        if not (path in ("/", "/firmy", "/dane", "/jakosc") or company_id or buyer_id):
             return self._not_found()
         lists = {name: _page_number(parameters, name, _LIST_PAGES) for name in ("u", "d")}
         with self.database.read() as reader:
@@ -143,6 +144,8 @@ class Portal:
                 )
             elif path == "/dane":
                 title, section, body = "Dane i metoda", "/dane", method(reader, self.contact_url)
+            elif path == "/jakosc":
+                title, section, body = "Jakość danych", "/jakosc", quality(reader)
             elif company_id:
                 title, section = "Spółka", ""
                 body = company(reader, company_id[1], lists)

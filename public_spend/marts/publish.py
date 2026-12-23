@@ -7,6 +7,9 @@ from pathlib import Path
 import duckdb
 
 PUBLISHED = "portal.duckdb"
+# Days after the last partition before a source counts as out of date. TED and BZP publish on
+# working days; the EU Funds lists are quarterly.
+STALE_AFTER = {"ted": 5, "bzp": 5, "krs": 45, "eu_funds": 130}
 
 ALLOWED: dict[str, tuple[str, ...]] = {
     "company": (
@@ -35,6 +38,13 @@ ALLOWED: dict[str, tuple[str, ...]] = {
         *("source", "files", "first_date", "last_date", "missing_days", "landed_records"),
         *("published_records", "superseded_or_repeated", "masked_records", "dropped_by_filter"),
         *("unreadable", "out_of_range_values"),
+    ),
+    "quality": (
+        *("source", "month", "month_check", "problems", "files", "missing_days", "listed"),
+        *("parsed", "kept", "masked", "dropped_malformed", "dropped_pesel", "dropped_mixed"),
+        *("dropped_no_legal_form", "errors", "uncounted_files", "unreconciled_files"),
+        *("records", "value_empty_share", "party_empty_share", "cpv_empty_share"),
+        *("date_empty_share", "linked_share", "out_of_range"),
     ),
 }
 

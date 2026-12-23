@@ -39,6 +39,10 @@ flowchart LR
   parsed, kept, masked, dropped by reason and unreadable. A file whose counts do not add up is not written.
 - **No silent gaps.** A short day or an unknown notice format fails visibly; `gaps` lists every day
   still missing, with the reason.
+- **Somebody is told.** A failure, a held month, a long deferral or old data sends one short notice
+  to a [webhook or command](docs/OPERATIONS.md#alerts); the same problem is not repeated every run.
+- **Quality over time.** A [quality report](docs/OPERATIONS.md#quality-report) per source and month,
+  in the portal and on the command line: counts that match the manifests, gaps, empty fields, links.
 - **Bad data does not replace good.** A held month, a failed dbt test or a source losing more than
   20% of its published rows leaves the published files as they are.
 - **Polite to sources.** A request rate and backoff per source; a refusal (HTTP 403) stops it.
@@ -100,6 +104,8 @@ Environment variables; there is no `.env.example`.
 | Variable | Used by | Meaning |
 |---|---|---|
 | `PUBLIC_SPEND_DATA_DIR` | every command | directory of landing files, manifests and databases |
+| `PUBLIC_SPEND_ALERT_URL` | daily, backfill | webhook for [alerts](docs/OPERATIONS.md#alerts) |
+| `PUBLIC_SPEND_ALERT_COMMAND` | daily, backfill | command for alerts, if there is no URL |
 | `PUBLIC_SPEND_CONTACT_URL` | portal | address for error reports, shown on the data page |
 | `PORTAL_PORT` | Compose | local port of the portal |
 | `PUBLIC_SPEND_DENYLIST` | gates | private list of strings that must never be committed |

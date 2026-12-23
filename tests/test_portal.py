@@ -123,7 +123,9 @@ def get(app: Portal, path: str, query: str = "", method: str = "GET") -> tuple[i
     return seen["status"], body.replace(text.NBSP, " "), seen["headers"]
 
 
-@pytest.mark.parametrize("path", ["/", "/firmy", "/dane", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"])
+@pytest.mark.parametrize(
+    "path", ["/", "/firmy", "/dane", "/jakosc", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"]
+)
 def test_every_page_is_polish_secured_and_needs_no_script(portal, path):
     status, body, headers = get(portal, path)
     assert status == 200

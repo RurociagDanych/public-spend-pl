@@ -5,14 +5,12 @@ from __future__ import annotations
 from datetime import date
 from urllib.parse import urlencode
 
+from public_spend.marts.publish import STALE_AFTER
 from public_spend.portal import text
 from public_spend.portal.html import Html, join, tag
 
 PAGE_SIZE = 25
-# Days after the last partition before a source counts as out of date. TED and BZP publish on
-# working days; the EU Funds lists are quarterly.
-STALE_AFTER = {"ted": 5, "bzp": 5, "krs": 45, "eu_funds": 130}
-_NAV = (("/", "Przegląd"), ("/firmy", "Spółki"), ("/dane", "Dane i metoda"))
+_NAV = (("/", "Przegląd"), ("/firmy", "Spółki"), ("/dane", "Dane i metoda"), ("/jakosc", "Jakość"))
 
 
 def stale_sources(status: list[dict], today: date, shown: set[str]) -> list[str]:

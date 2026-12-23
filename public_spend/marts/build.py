@@ -15,6 +15,7 @@ from dbt.adapters.duckdb.connections import DuckDBConnectionManager
 from dbt.cli.main import dbtRunner
 
 from public_spend.marts.publish import PUBLISHED, publish
+from public_spend.pipeline import manifest
 
 PROJECT = Path(__file__).resolve().parents[2] / "transform"
 DATABASE = "public_spend.duckdb"
@@ -32,13 +33,18 @@ def _lock(data_dir: Path) -> Iterator[None]:
 
 def _dbt(data_dir: Path, database: Path, *, quiet: bool) -> bool:
     os.environ["PUBLIC_SPEND_DUCKDB"] = str(database)
+    variables = {
+        "landing": str(data_dir / "landing"),
+        "manifests": str(data_dir / "pipeline" / "manifest"),
+        "month_checks": str(data_dir / "pipeline" / "backfill"),
+    }
     arguments = [
         *(["--quiet"] if quiet else []),
         "build",
         *("--project-dir", str(PROJECT), "--profiles-dir", str(PROJECT)),
         *("--target-path", str(data_dir / "dbt" / "target")),
         *("--log-path", str(data_dir / "dbt" / "logs")),
-        *("--vars", json.dumps({"landing": str(data_dir / "landing")})),
+        *("--vars", json.dumps(variables)),
     ]
     try:
         return dbtRunner().invoke(arguments).success
@@ -71,7 +77,7 @@ def build(data_dir: Path, *, quiet: bool = False) -> bool:
 
     ``DATABASE`` holds every model and is internal; ``PUBLISHED`` holds the marts only. Both are
     replaced by rename after all checks, so a failed build leaves the old files. The landing
-    files are only read.
+    files are only read; manifest entries that are missing or old are written first.
     """
     data_dir = data_dir.resolve()
     work = data_dir / ".build"
@@ -79,6 +85,8 @@ def build(data_dir: Path, *, quiet: bool = False) -> bool:
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir()
         try:
+            # The quality mart counts from the manifests, also after a build without a run.
+            manifest.refresh(data_dir)
             if not _dbt(data_dir, work / DATABASE, quiet=quiet):
                 return False
             publish(work / DATABASE, work / PUBLISHED)

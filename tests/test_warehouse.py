@@ -4,6 +4,7 @@ from datetime import date
 
 import duckdb
 import pytest
+from test_portal import get
 
 from public_spend import privacy
 from public_spend.landing import Partition, land
@@ -11,6 +12,9 @@ from public_spend.link.report import link_report
 from public_spend.marts import build as marts_build
 from public_spend.marts.build import DATABASE, build
 from public_spend.marts.publish import ALLOWED, PUBLISHED, UnexpectedColumns
+from public_spend.pipeline import manifest
+from public_spend.pipeline.__main__ import main
+from public_spend.portal.app import Portal
 from public_spend.privacy import MASKED, Drop, Reason, Record, Source
 
 DAY = date(2026, 1, 5)
@@ -238,7 +242,27 @@ def data_dir(tmp_path_factory):
         path,
         Source.BZP,
         [Partition.of_day(DAY)],
-        lambda _: [notice, award, *copies, *masked, Drop(Source.BZP, Reason.MALFORMED)],
+        lambda _: [
+            *(notice, award, *copies, *masked, Drop(Source.BZP, Reason.MALFORMED)),
+            # Two notices listed, one unreadable; the other files have no source count.
+            *(
+                privacy.bzp_counter({"counter": name, "count": count})
+                for name, count in (
+                    ("listed_notices", 2),
+                    ("result_notices", 1),
+                    ("fail_result_outcome", 1),
+                )
+            ),
+        ],
+    )
+    manifest.save(
+        path / "pipeline" / "backfill" / "bzp" / "2025-11.json",
+        {
+            "source_name": "bzp",
+            "month": "2025-11",
+            "status": "held",
+            "problems": ["only 1 awards in 200 notices"],
+        },
     )
     # The day before returns the same notices again, and a result under a later number.
     again = privacy.bzp_award({**AWARD, "notice_number": "2026/BZP 00000003"})
@@ -467,6 +491,66 @@ def test_source_status_reconciles_landed_published_and_dropped(data_dir):
 def test_a_finished_day_without_rows_is_not_missing(data_dir):
     query = "select files, last_date, missing_days from source_status where source = 'ted'"
     assert _published(data_dir, query) == [(2, date(2026, 1, 6), 0)]
+
+
+def _quality(data_dir) -> dict[tuple[str, str], dict]:
+    with duckdb.connect(data_dir / PUBLISHED, read_only=True) as connection:
+        cursor = connection.execute("select * from quality")
+        names = [column[0] for column in cursor.description]
+        rows = [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+    return {(row["source"], f"{row['month']:%Y-%m}"): row for row in rows}
+
+
+def test_quality_counts_reconcile_with_the_manifests(data_dir):
+    rows = _quality(data_dir)
+    landed = sorted((data_dir / "landing" / "bzp").glob("2026-01-*.gz"))
+    totals = manifest.totals(manifest.partition_entry(data_dir, Source.BZP, p) for p in landed)
+    january = rows["bzp", "2026-01"]
+
+    for key in ("parsed", "kept", "masked", "errors"):
+        assert january[key] == totals[key], key
+    assert january["listed"] == totals["source"] == january["parsed"] + january["errors"] == 2
+    assert january["dropped_malformed"] == totals["dropped"]["malformed"] == 1
+    # A file without a source count is named, not summed; a month of only such files has none.
+    assert (january["files"], january["uncounted_files"]) == (2, 1)
+    assert totals["unverified"] == ["2026-01-04"]
+    ted = rows["ted", "2026-01"]
+    assert ted["uncounted_files"] == 2 and ted["listed"] is ted["kept"] is None
+    published = _published(data_dir, "select count(*) from award where source = 'ted'")
+    assert [(ted["records"],)] == published
+    assert ted["out_of_range"] == 1 and 0 < ted["linked_share"] < 1
+    assert rows["eu_funds", "2026-01"]["records"] == 2
+
+
+def test_quality_shows_months_and_days_without_data(data_dir):
+    rows = _quality(data_dir)
+    months = ("2025-11", "2025-12", "2026-01", "2026-02")
+
+    for source in ("ted", "bzp"):
+        assert [m for s, m in sorted(rows) if s == source] == list(months), source
+        # One range of days for both, the 4th to the 6th; nothing was due outside it.
+        assert [rows[source, m]["missing_days"] for m in months] == [None, None, 1, None]
+    assert rows["bzp", "2025-12"]["files"] == 0 and rows["bzp", "2025-12"]["records"] is None
+    held = rows["bzp", "2025-11"]
+    assert (held["month_check"], held["problems"]) == ("held", "only 1 awards in 200 notices")
+
+
+def test_quality_page_and_command_show_the_same_months(data_dir, monkeypatch, capsys):
+    status, body, _ = get(Portal(data_dir / PUBLISHED), "/jakosc")
+    monkeypatch.setenv("PUBLIC_SPEND_DATA_DIR", str(data_dir))
+
+    assert status == 200 and body.count("<details") == len(_quality(data_dir))
+    assert "Wstrzymane miesiące" in body and "brak danych" in body
+    assert main(["quality", "--source", "bzp"]) == 0
+    printed = capsys.readouterr().out
+    assert "BZP month 2025-11 held" in printed and "only 1 awards" in printed
+    assert "ted  2026" not in printed
+
+
+def test_quality_command_says_when_nothing_is_published(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("PUBLIC_SPEND_DATA_DIR", str(tmp_path))
+    assert main(["quality"]) == 1
+    assert "build first" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("failure", ["dbt", "column"])
