@@ -140,6 +140,26 @@ def test_a_krs_run_in_progress_is_neither_disturbed_nor_a_failure(tmp_path, sour
     assert state.read_text() == json.dumps({"not_before": 2**40})
 
 
+def test_a_first_krs_day_that_failed_is_asked_again(tmp_path, sources):
+    broken: list[str] = []
+
+    def send(url, *args):
+        if "Biuletyn" not in url:
+            return Response(404)
+        if not broken or url == broken[0]:
+            broken[:] = [url]
+            return Response(200, b"{}")
+        return Response(200, b"[]")
+
+    sources.krs = lambda: Register(transport=send, sleep=_no_sleep)
+    good, first = _daily(tmp_path, sources)
+    failed = first["sources"]["krs"]["missing"]
+    assert not good and len(failed) == 1
+
+    good, second = _daily(tmp_path, sources)
+    assert not good and second["sources"]["krs"]["missing"] == failed
+
+
 def test_a_failed_build_fails_the_run(tmp_path, sources):
     sources.built = False
     good, run = _daily(tmp_path, sources)

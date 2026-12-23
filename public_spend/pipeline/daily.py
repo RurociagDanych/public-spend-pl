@@ -102,7 +102,13 @@ def _krs_first(data_dir: Path, today: date) -> date:
         return date.fromisoformat(frozen)
     landed = (data_dir / "landing" / "krs").glob("????-??-??.jsonl.gz")
     days = [date.fromisoformat(path.name[:10]) for path in landed]
-    return min(days, default=today - timedelta(days=_KRS_FIRST_DAYS))
+    # Kept from the first run: an oldest day that failed then must not drop out of the refresh.
+    path = data_dir / "pipeline" / "krs_first.json"
+    saved = _read(path).get("day")
+    days += [date.fromisoformat(saved)] if saved else []
+    first = min(days, default=today - timedelta(days=_KRS_FIRST_DAYS))
+    manifest.save(path, {"day": first.isoformat()})
+    return first
 
 
 def _fetch_krs(
