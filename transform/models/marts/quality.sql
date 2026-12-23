@@ -33,7 +33,13 @@ counts as (
             try_cast(json_extract_string(dropped, '$.{{ reason }}') as bigint)
         ) filter (manifests.source is not null), 0) end as dropped_{{ name }}
         {%- if not loop.last %},{% endif %}
-        {% endfor %}
+        {% endfor %},
+        -- Reasons of older rules, such as those from before masking.
+        case when count(manifests.source) > 0 then coalesce(sum(list_sum([
+            try_cast(json_extract_string(dropped, '$.' || reason) as bigint)
+            for reason in json_keys(dropped)
+            if reason not in ('malformed', 'pesel', 'mixed_or_consortium', 'no_legal_form')
+        ])) filter (manifests.source is not null), 0) end as dropped_other
     from files
     left join manifests
         on manifests.source_name = files.source and manifests."partition" = files.file_stem
@@ -165,6 +171,7 @@ select
     counts.dropped_pesel,
     counts.dropped_mixed,
     counts.dropped_no_legal_form,
+    counts.dropped_other,
     counts.errors,
     counts.uncounted_files,
     counts.unreconciled_files,

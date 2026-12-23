@@ -23,6 +23,7 @@ _COLUMNS = (
     ("dropped_pesel", "pesel"),
     ("dropped_mixed", "mixed"),
     ("dropped_no_legal_form", "no_form"),
+    ("dropped_other", "other"),
     ("errors", "errors"),
     ("uncounted_files", "uncounted"),
     ("unreconciled_files", "unreconciled"),

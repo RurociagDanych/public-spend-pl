@@ -93,6 +93,20 @@ def test_a_problem_is_sent_once_until_it_is_due_again_or_returns(tmp_path, recei
     assert len(received()) == 4 and lines == ["alert: sent, 1 problems"] * 4
 
 
+def test_problems_beyond_one_notice_are_named_by_the_next(tmp_path, receiver):
+    environ, received = receiver
+    for month in range(1, 13):
+        path = tmp_path / "pipeline" / "backfill" / "bzp" / f"2025-{month:02}.json"
+        manifest.save(path, {"status": "held"})
+
+    for day in range(3):
+        alert(tmp_path, "daily", print, environ=environ, now=NOW + timedelta(days=day))
+
+    assert len(received()) == 2
+    assert received()[0].endswith("; and 2 more")
+    assert "2025-11 held; BZP month 2025-12 held (10 reported earlier" in received()[1]
+
+
 def test_a_webhook_gets_json_and_its_failure_is_only_reported(tmp_path):
     bodies = []
     answers = [500, 302, 200]

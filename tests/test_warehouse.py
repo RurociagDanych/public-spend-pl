@@ -1,5 +1,7 @@
 """The link and the marts built by dbt over artificial landing files."""
 
+import gzip
+import json
 from datetime import date
 
 import duckdb
@@ -282,7 +284,25 @@ def data_dir(tmp_path_factory):
             Partition.of_resource(3, resource, DAY),
             [_project(2, f"{name} sp. z o.o.", "2000000000"), _project(3, "Jan Testowy", "5")],
         )
-    assert build(path, quiet=True), "a model or a dbt test failed"
+    # A drop of the rules before masking, which files of that time still hold.
+    landed = path / "landing" / "bzp" / f"{DAY}.jsonl.gz"
+    old = {"kind": "drops", "day": str(DAY), "reason": "sole_trader", "count": 3}
+    with gzip.open(landed, "rt", encoding="utf-8") as text:
+        content = text.read() + json.dumps(old) + "\n"
+    with gzip.open(landed, "wt", encoding="utf-8") as text:
+        text.write(content)
+    # A file that another run lands during the build, after the manifest entries are written.
+    late = path / "landing" / "ted" / "2026-03-02.jsonl.gz"
+    refresh = manifest.refresh
+
+    def refresh_then_land(data_dir):
+        refresh(data_dir)
+        _land(data_dir, Source.TED, Partition.of_day(date(2026, 3, 2)), [])
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(manifest, "refresh", refresh_then_land)
+        assert build(path, quiet=True), "a model or a dbt test failed"
+    late.unlink()
     return path
 
 
@@ -481,7 +501,7 @@ def test_source_status_reconciles_landed_published_and_dropped(data_dir):
         "from source_status order by source"
     )
     assert _published(data_dir, query) == [
-        ("bzp", 0, True, 1, 3),
+        ("bzp", 0, True, 4, 3),
         ("eu_funds", 0, True, 0, 2),
         ("krs", 0, True, 0, 0),
         ("ted", 0, True, 0, 0),
@@ -511,6 +531,7 @@ def test_quality_counts_reconcile_with_the_manifests(data_dir):
         assert january[key] == totals[key], key
     assert january["listed"] == totals["source"] == january["parsed"] + january["errors"] == 2
     assert january["dropped_malformed"] == totals["dropped"]["malformed"] == 1
+    assert january["dropped_other"] == totals["dropped"]["sole_trader"] == 3
     # A file without a source count is named, not summed; a month of only such files has none.
     assert (january["files"], january["uncounted_files"]) == (2, 1)
     assert totals["unverified"] == ["2026-01-04"]

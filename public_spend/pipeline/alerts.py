@@ -182,8 +182,10 @@ def alert(
         stamp = now.timestamp() if now else time.time()
         due = [key for key in found if stamp - sent.get(key, 0) >= REMIND_AFTER]
         if due:
+            # Only the problems a notice names count as sent; the longest unnamed go first.
+            due.sort(key=lambda key: sent.get(key, 0))
             send(_message(run, [found[key] for key in due], len(found)))
-            sent |= dict.fromkeys(due, stamp)
+            sent |= dict.fromkeys(due[:_LISTED], stamp)
             report(f"alert: sent, {len(due)} problems")
         manifest.save(path, sent)
     except Exception as error:

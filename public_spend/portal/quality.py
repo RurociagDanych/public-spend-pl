@@ -16,6 +16,7 @@ _DROPPED = (
     ("dropped_pesel", "PESEL"),
     ("dropped_mixed", "konsorcjum lub zapis mieszany"),
     ("dropped_no_legal_form", "brak formy prawnej"),
+    ("dropped_other", "inne powody (starsze reguły)"),
 )
 
 

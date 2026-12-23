@@ -105,7 +105,8 @@ only the URL is used; with neither, nothing is sent. A notice holds source names
 words, never a path, host or parsed value.
 
 A problem is sent when it appears, then again every 7 days while it lasts, and as new if it returns
-after it was gone (`pipeline/alerts.json`). A notice that fails is logged as `alert: not sent`,
+after it was gone (`pipeline/alerts.json`). One notice names up to 10; the rest follow after the next
+run. A notice that fails is logged as `alert: not sent`,
 tried again after the next run, and never changes the exit status. A run that is killed, or that
 never starts, sends nothing: watch the scheduler for that.
 
@@ -123,7 +124,7 @@ A month is the publication day (TED, BZP), the data date of a list (EU Funds) or
 retrieval day (KRS). Months without a file have a row too. TED and BZP share one range of days, and
 `missing_days` counts the days of it without a file. The counts are the sums of
 `pipeline/manifest/`; as in a run manifest, a file without a source count is only counted as
-`uncounted`. Shares of empty fields and of links are over the published awards and grants of the
+`uncounted`. A file that another run lands during a build is counted by the next one. Shares of empty fields and of links are over the published awards and grants of the
 files of the month.
 
 ## Containers
