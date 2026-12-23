@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 
-from public_spend.privacy import Source
+from public_spend.privacy import Reason, Source
 from public_spend.tally import tally
 
 # Fields that a kept award practically always has, so more gaps mean a parser fault.
@@ -38,6 +38,9 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
         sums["kept"] += found.kept
         sums["masked"] += found.masked
         sums["dropped"] += sum(found.dropped.values())
+        # The filter drops an award or notice for a missing name only; before masking it dropped
+        # persons for other reasons, and such a file has no comparable share.
+        sums["premasking_files"] += bool(found.dropped.keys() - {Reason.MALFORMED.value})
         with gzip.open(path, "rt", encoding="utf-8") as text:
             for row in map(json.loads, text):
                 if row["kind"] != "award":
@@ -45,7 +48,8 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
                 sums["awards"] += 1
                 for name in (_NUMBER[source], *_KEY_FIELDS, "value"):
                     nulls[name] += row["fields"].get(name) is None
-    keys = ("uncounted_files", "listed", "errors", "kept", "masked", "dropped", "awards")
+    keys = ("uncounted_files", "premasking_files", "listed", "errors")
+    keys += ("kept", "masked", "dropped", "awards")
     awards = sums["awards"]
     filtered = sums["masked"] + sums["dropped"]
     rows = sums["kept"] + filtered
@@ -81,7 +85,8 @@ def problems(found: dict, before: dict | None, source_total: int | None) -> list
     if before is None or before["awards"] < MIN_REFERENCE:
         return failed
     share, earlier = found["filtered_share"], before["filtered_share"]
-    if abs(share - earlier) > MAX_FILTER_DRIFT:
+    same_rule = not found["premasking_files"] and not before["premasking_files"]
+    if same_rule and abs(share - earlier) > MAX_FILTER_DRIFT:
         failed.append(f"masked or dropped share {share:.0%}, {earlier:.0%} before")
     empty, earlier = nulls["value"], before["null_share"]["value"]
     if empty - earlier > MAX_VALUE_DRIFT:

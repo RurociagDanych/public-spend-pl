@@ -327,10 +327,10 @@ mukhammadali mukhammadjon mukhiddin mukhtar murad murat murman murodjon murtaz m
 mustapha muzaffar muzaffer mychailo mychajlo myhailo mykhail mykhailo mykhaylo mykola mykolai
 mykyta myrat myron myroslav mátyás máté müslüm māris nabi nabil nabin nadav nadeem nader nadim
 nadir nail naim nam namig namik napoleon narayan narcyz narek narendra naresh nariman nasir nassim
-natanael nataniel nathan nathanael nathaniel natig natik natnael naum naveen navruz nazar nazarii
-nazarij nazariy nazim nebojša neil nelson nemanja nenad neo nestor nevo ngoc ngọc nichita nicholas
-nick nickolas nico nicodem nicolae nicolai nicolas nicolo nicolás niels nigel nihad nihat nijat
-nikhil nikita niklas niko nikodem nikolai nikolaj nikolaos nikolas nikolaus nikolay nikoloz
+natan natanael nataniel nathan nathanael nathaniel natig natik natnael naum naveen navruz nazar
+nazarii nazarij nazariy nazim nebojša neil nelson nemanja nenad neo nestor nevo ngoc ngọc nichita
+nicholas nick nickolas nico nicodem nicolae nicolai nicolas nicolo nicolás niels nigel nihad nihat
+nijat nikhil nikita niklas niko nikodem nikolai nikolaj nikolaos nikolas nikolaus nikolay nikoloz
 nikolozi nikos nils nimrod nir niraj nirmal nithin nitin niv nizami nizar noah noam nodar nodari
 nodir nodirbek nodirjon noe noel nolan norbert norberto norman novruz nozimjon nugzar nugzari
 nukri nuno nur nurali nurbek nuri nuriddin nurlan nursultan nurzhan nykyta octavian octavio oded

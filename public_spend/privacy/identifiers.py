@@ -45,9 +45,11 @@ def normalise_regon(value: object) -> str | None:
 
 
 def has_pesel(text: str) -> bool:
-    """True when the text holds eleven digits with a valid PESEL checksum."""
+    """True when the text holds eleven digits with the birth date and checksum of a PESEL."""
     for match in _ELEVEN.findall(text):
         digits = re.sub(r"\D", "", match)
-        if (-_weighted(digits, _PESEL_WEIGHTS)) % 10 == int(digits[10]):
+        # The century is added to the month in steps of twenty.
+        born = 1 <= int(digits[2:4]) % 20 <= 12 and 1 <= int(digits[4:6]) <= 31
+        if born and (-_weighted(digits, _PESEL_WEIGHTS)) % 10 == int(digits[10]):
             return True
     return False

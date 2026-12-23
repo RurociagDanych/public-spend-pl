@@ -12,9 +12,10 @@ from collections.abc import Container, Mapping
 from enum import Enum
 
 from public_spend.privacy.identifiers import has_pesel, normalise_nip, normalise_regon
-from public_spend.privacy.person import Person, find_person
+from public_spend.privacy.person import Person, find_person, may_name_person
 from public_spend.privacy.records import Reason
 from public_spend.privacy.text import clean, fold, squash
+from public_spend.privacy.trade_words import TRADE_WORDS
 
 
 class Standing(Enum):
@@ -236,6 +237,18 @@ _NOT_A_NAME = re.compile(
 )
 # Longer texts are descriptions, not names.
 _MAX_UNPROVEN = 150
+# An address without "ul.". Only an unproven party loses it: the cut can take a legal form along.
+_HOUSE = re.compile(
+    r",[^,]*\d.*$|[\s,;(-]+(?:ul\b|pl\.|adres\b.*\d).*$| [\w.-]+ \d+[a-z]?/\d+[a-z]?$",
+    re.IGNORECASE,
+)
+_STREET_END = re.compile(r" [\w.-]+ \d+[a-z]?$", re.IGNORECASE)
+_POSTCODE = re.compile(r"[\s,;(-]*\d{2}-\d{3}(?!\d)")
+# A partnership is named after its partners: "Testex A. Testowy, B. Testowy sp.j.".
+_PARTNERSHIP = re.compile(
+    r"(?<![\w.])(?:sp(?:\. ?| )[jk]\.?|sp\.? (?:jawna|komandytowa)"
+    r"|spolka (?:jawna|komandytowa))(?!\w)"
+)
 _CONTACT = re.compile(r"@|www\.|https?:|(?<!\w)ul\.")
 
 
@@ -257,6 +270,36 @@ def _split_forms(name: str, abroad: bool) -> tuple[str, bool]:
         if not match:
             return head, found
         head, found = head[: match.start()].rstrip(" ,-"), True
+
+
+def _names_partners(text: str) -> bool:
+    """True when folded ``text`` can only be surnames, first names, initials and "i"."""
+    words = set(re.findall(r"[^\W\d_]+", text)) - {"wspolnicy"}
+    return bool(words) and not re.search(r"\d", text) and TRADE_WORDS.isdisjoint(words)
+
+
+def _is_partnership(folded: str) -> bool:
+    """True for one registered partnership that lists its partners before or after its form.
+
+    A comma right after the form, a trade word among the partners or a second form means that the
+    text names another party too.
+    """
+    forms = list(_PARTNERSHIP.finditer(folded))
+    if len(forms) != 1:
+        return False
+    before, after = folded[: forms[0].start()].strip(), folded[forms[0].end() :].strip()
+    if not before or _ANY_POLISH.search(before) or _ANY_POLISH.search(after):
+        return False
+    if after:
+        return "," not in before and _names_partners(after) and after[0].isalpha()
+    return all(map(_names_partners, before.rstrip(" ,").split(",")[1:]))
+
+
+def _without_address(kept: str, rest: str) -> str:
+    """Cut a street that stands before a house number or, with ``rest``, before a postcode."""
+    if _POSTCODE.match(rest):
+        kept = _STREET_END.sub("", kept)
+    return _HOUSE.sub("", kept).rstrip(" ,")
 
 
 def _values(value: object, depth: int = 0) -> list[str]:
@@ -306,6 +349,8 @@ def _is_entity(name: str, party: Mapping, known_ids: Container[str], buyer: bool
     if seat and _split_forms(name[: seat.start()], False)[1]:
         name = name[: seat.start()]
     head, has_form = _split_forms(name, is_abroad(party.get("country")))
+    if not _MIXED.search(folded) and _is_partnership(folded):
+        return True
     # A comma or a legal form left before the end means two entities in one text.
     if _MIXED.search(folded) or "," in head or _ANY_POLISH.search(fold(head)):
         return False
@@ -345,7 +390,10 @@ def judge(
     if _is_entity(kept, party, known_ids, buyer):
         return Standing.ENTITY, kept
     folded = fold(name)
-    if _SOLE_TRADER.search(folded) or find_person(folded) or len(kept) > _MAX_UNPROVEN:
+    if _SOLE_TRADER.search(folded) or may_name_person(folded) or len(kept) > _MAX_UNPROVEN:
+        return Standing.PERSON, ""
+    kept = _without_address(kept, name[len(kept) :])
+    if not re.search(r"\w", kept):
         return Standing.PERSON, ""
     return Standing.UNPROVEN, kept
 

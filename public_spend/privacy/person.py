@@ -8,6 +8,7 @@ taken for a person's. A surname alone, a rare first name or a nickname is not fo
 from __future__ import annotations
 
 import re
+import unicodedata
 from enum import Enum
 
 from public_spend.privacy.first_names import ALSO_GENITIVE, FEMALE, MALE
@@ -62,6 +63,21 @@ _SAINT = frozenset({"sw", "swietego", "swietej"})
 _MAY = re.compile(r"\b(?:\d+(?:-?go)?|i{1,3}|pierwszego|trzeciego) maja\b")
 _TITLES = frozenset({"sw", "swietego", "swietej", "bl", "ks", "gen", "prof", "dr", "kpt", "mjr"})
 _LINKS = frozenset({"i"})
+# Trade words that are also common surnames.
+_ALSO_SURNAME = frozenset(
+    "czarna dolna dolny duza duzy gora mala maluch maly mechanik nowa nowy raj rolnik sad stara"
+    " stary wola zielony".split()
+)
+_JOINED = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)+")
+# "J.K. Testowy", but not "P.H. Testex" or "S.C. Testex".
+_TWO_INITIALS = re.compile(
+    r"(?<![\w.])(?![fpsz]\. ?[abchkoptuw]\.)[a-z]\. ?[a-z]\. ?([^\W\d_]{3,})"
+)
+# "Testowy J.", but not "Testex s.c." or "Testowo k. Testowa".
+_LAST_INITIAL = re.compile(
+    r"([^\W\d_]{3,}),? (?!s\. ?[ack]\b|a\. ?s\b)[a-z]\.(?: ?[a-z]\.)?(?: ?([^\W\d_]{2,}))?"
+)
+_BARE_INITIAL = re.compile(r"(?:[a-z] ([^\W\d_]{3,})|([^\W\d_]{3,}) [a-z])")
 
 
 def _words(folded: str) -> list[str]:
@@ -124,3 +140,61 @@ def find_person(folded: str) -> Person | None:
     if 2 <= len(words) <= 3 and all(map(_is_free, words)) and any(map(_SURNAME.search, words)):
         return Person.INFLECTED
     return found
+
+
+def _split_joined(match: re.Match[str]) -> str:
+    """Split "Budowlane-Jan" and "Testowy-Uslugi"; "Jan-Pol" and double surnames stay whole."""
+    parts = match[0].split("-")
+    if not TRADE_WORDS.isdisjoint(parts):
+        return " ".join(parts)
+    return match[0]
+
+
+def _beside_joined(folded: str) -> bool:
+    """True for "Testex-Jan Testowy": a first name at the edge of a joined word, then a surname."""
+    words = _WORD.findall(folded)
+    for at, word in enumerate(words):
+        parts = word.split("-")
+        if len(parts) < 2 or not TRADE_WORDS.isdisjoint(parts):
+            continue
+        after = words[at + 1] if at + 1 < len(words) else ""
+        before = words[at - 1] if at else ""
+        if (parts[-1] in _NOMINATIVE and _is_free(after)) or (
+            parts[0] in _NOMINATIVE and _is_free(before)
+        ):
+            return True
+    return False
+
+
+def may_name_person(folded: str) -> bool:
+    """The wider search, for a party that nothing proves to be an entity: when unsure, True."""
+    letters = filter(str.isalpha, folded)
+    if not all(unicodedata.name(letter, "").startswith("LATIN") for letter in letters):
+        # The name lists are in Latin letters, and a look-alike letter hides a name from them.
+        return True
+    if _BARE_INITIAL.fullmatch(folded) and any(map(_is_free, folded.split())):
+        return True
+    if any(_is_free(match[1]) for match in _TWO_INITIALS.finditer(folded)):
+        return True
+    for match in _LAST_INITIAL.finditer(folded):
+        known = _is_free(match[1]) or match[1] in _NAMES
+        if known and (match[2] is None or not _is_free(match[2])):
+            return True
+    if _beside_joined(folded):
+        return True
+    text = _JOINED.sub(_split_joined, _MAY.sub(" ", folded))
+    if find_person(folded) or find_person(text):
+        return True
+    words = _words(text)
+    if not _PATRON.isdisjoint(words):
+        return False
+    for at, word in enumerate(words):
+        if word not in _NOMINATIVE or (at and words[at - 1] in _SAINT):
+            continue
+        # The surname can stand apart from the first name: "Testak Uslugi Budowlane Jan".
+        if any(_is_free(other) for other in words):
+            return True
+        near = {words[0], words[-1], *words[max(at - 1, 0) : at + 2]}
+        if near & _ALSO_SURNAME:
+            return True
+    return False

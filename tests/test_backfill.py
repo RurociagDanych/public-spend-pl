@@ -1,5 +1,6 @@
 """The backfill over fake sources: resume, replace, gaps, month checks and the daily run."""
 
+import gzip
 import json
 from datetime import date
 
@@ -205,7 +206,7 @@ def test_the_daily_run_asks_again_for_a_recent_empty_day(tmp_path, monkeypatch, 
         assert len(fake.fetched) == calls
 
 
-def stats(awards=100, drop=0.3, value=0.1, listed=10, **nulls):
+def stats(awards=100, drop=0.3, value=0.1, listed=10, premasking=0, **nulls):
     shares = {"value": value, "cpv": 0.0, "winner_name": 0.0} | nulls
     return {
         "awards": awards,
@@ -213,6 +214,7 @@ def stats(awards=100, drop=0.3, value=0.1, listed=10, **nulls):
         "null_share": shares,
         "listed": listed,
         "uncounted_files": 0,
+        "premasking_files": premasking,
     }
 
 
@@ -231,6 +233,22 @@ def stats(awards=100, drop=0.3, value=0.1, listed=10, **nulls):
 def test_month_checks(found, problem):
     failed = quality.problems(found, stats(), found["listed"])
     assert failed == [] if problem is None else problem in failed[0]
+
+
+def test_a_month_filtered_before_masking_gives_no_share_to_compare():
+    old, new = stats(drop=0.36, premasking=1), stats(drop=0.05)
+    assert quality.problems(new, old, 10) == quality.problems(old, new, 10) == []
+    assert quality.problems(new, stats(drop=0.36), 10)
+
+
+def test_files_from_before_masking_are_known_by_their_drop_reasons(tmp_path):
+    files = {}
+    for reason in ("malformed", "no_legal_form", "civil_partnership"):
+        files[reason] = tmp_path / f"{reason}.jsonl.gz"
+        with gzip.open(files[reason], "wt", encoding="utf-8") as text:
+            text.write(json.dumps({"kind": "drops", "reason": reason, "count": 3}) + "\n")
+    found = [quality.month_stats(Source.TED, [path]) for path in files.values()]
+    assert [stats["premasking_files"] for stats in found] == [0, 1, 1]
 
 
 def test_the_commands_refuse_days_outside_the_range(tmp_path, monkeypatch, capsys):

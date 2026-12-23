@@ -42,7 +42,11 @@ is not personal data. This is the project's reading, not legal advice.
 
 - An institution may carry a patron: "Szkoła im. Jana ..." is no person. The inflected form counts as
   a patron after "im." or in the name of a proven institution, and as a person everywhere else.
-- When it is unclear whether words are a person's name, the party is masked.
+- When it is unclear whether words are a person's name, the party is masked. For a party that nothing
+  proves to be an entity this covers a first name with any possible surname elsewhere in the name,
+  initials on either side of a surname, and names in another alphabet.
+- A general or limited partnership that lists its partners before or after its legal form is one
+  entity and is stored in full.
 - Contact data, addresses and long numbers inside a name are cut off with all that follows them.
 - A masked party is linked to no company, has no page, and is in no search or ranking. Its values
   count in totals under the usual rules. The portal shows all of them as one group.

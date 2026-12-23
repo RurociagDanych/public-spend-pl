@@ -6,7 +6,7 @@ import pytest
 
 from public_spend import privacy
 from public_spend.privacy import MASKED, Drop, DropCounter, Reason, Record, Source
-from public_spend.privacy.identifiers import normalise_nip, normalise_regon
+from public_spend.privacy.identifiers import has_pesel, normalise_nip, normalise_regon
 from public_spend.privacy.party import Standing, judge
 from public_spend.privacy.records import ALLOWED, PARTY_FIELDS, seal
 
@@ -149,6 +149,30 @@ PERSONS = [
     "Testowa s.c. Anna Testowa",
     "Wspólnicy spółki cywilnej Anna Testowa Test Ltd",
     "Anna Testowa tel. 000 000 000",
+    # Joined words, a surname far from the first name, trailing or double initials.
+    "Usługi Budowlane-Jan Testowy",
+    "Jan Testak-Transport",
+    "PHU-Anna Testak",
+    "Testex-Jan Testak",
+    "Testak Usługi Budowlane Jan",
+    "Jan Usługi Transportowe Testak",
+    "Góra Usługi Transportowe Jan",
+    "Jan Góra",
+    "Testak J.",
+    "Usługi Testak J.",
+    "Testak A., Wzorek B. s.c.",
+    "J.K. Testak",
+    "J Testak",
+    "Jan T.",
+    "Natan Testak",
+    # Another alphabet, whole or as one look-alike letter.
+    "\u0406\u0432\u0430\u043d \u0422\u0435\u0441\u0442\u0435\u043d\u043a\u043e",
+    "\u0410nna Testak",
+    # Partners and a form do not make one partnership of two parties.
+    "Anna Testak Usługi, Testowa Usługi sp.j.",
+    "Testowa sp.j., Anna Testak",
+    "Testowa sp.j. Usługi Anna Testak",
+    "Anna Testak, Testowa sp. z o.o. sp.k.",
     # The words around the name say so, whatever the name is.
     "Osoba Testowa prowadząca firmę Testowa S.A.",
     "Osoba Testowa działalność gospodarcza Test Ltd",
@@ -233,7 +257,17 @@ def test_a_name_without_a_person_is_shown_but_proves_nothing(name):
     assert judge({"name": name}) == (Standing.UNPROVEN, name)
 
 
-@pytest.mark.parametrize("name", ["Anna Testowska sp. z o.o.", "Usługi Jan Testowy S.A."])
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("Anna Testowska sp. z o.o.", "Usługi Jan Testowy S.A."),
+        # A partnership bears the names of its partners.
+        "Testex A. Testak, B. Wzorek spółka jawna",
+        "Jan Testak, Anna Wzorek sp.j.",
+        "Testex sp.j. Jan Testak, Anna Wzorek",
+        "Testex spółka jawna A. Testak i wspólnicy",
+    ],
+)
 def test_a_company_keeps_a_name_that_holds_a_person(name):
     assert judge({"name": name}) == (Standing.ENTITY, name)
 
@@ -261,6 +295,25 @@ def test_number_of_a_stored_company_replaces_only_the_legal_form(number):
     assert standing(TRADE, **number) is Standing.UNPROVEN
     assert standing("Testowa s.c.", known, **number) is Standing.UNPROVEN
     assert standing("Zakład Jana Testowego", known, **number) is Standing.PERSON
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        *(", Testowa 5", ", Testowa 5, 00-000 Testów", " Testowa 5/3", " Testowa 5 00-000 Testów"),
+        *(" ul Testowa 5", " pl. Testowy 3", " adres: Testowa 5"),
+    ],
+)
+def test_an_unproven_party_loses_an_address_in_any_spelling(tail):
+    assert judge({"name": "Testex" + tail}) == (Standing.UNPROVEN, "Testex")
+    assert judge({"name": "Szkolenia 24"}) == (Standing.UNPROVEN, "Szkolenia 24")
+
+
+def test_eleven_digits_without_a_birth_date_are_no_pesel():
+    # The checksum of a PESEL alone fits one in ten foreign tax numbers.
+    number = "4413141" + "1353"
+    assert not has_pesel(number) and has_pesel(PESEL)
+    assert standing("Test GmbH", identifiers=[number]) is Standing.ENTITY
 
 
 def test_identifiers_need_a_valid_checksum():
