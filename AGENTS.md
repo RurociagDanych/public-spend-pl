@@ -2,8 +2,20 @@
 
 ## Commands
 
-- Setup: see [README.md](README.md#setup).
+- Setup: see [Setup](#setup).
 - Full check: `uv run python -m gates check`.
+
+## Setup
+
+Requires uv and Linux x64.
+
+```sh
+git config user.name RurociagDanych
+git config user.email 98613664+RurociagDanych@users.noreply.github.com
+uv run python -m gates setup --denylist <path-to-private-denylist>
+```
+
+Setup enables the versioned hooks and downloads the pinned, checksum-verified gitleaks.
 
 ## Test time budget
 
@@ -21,7 +33,8 @@
   `git config gates.denylist`), one entry per line, matched as a whole token. Never commit it.
   Without it every local gate fails; CI checks the generic patterns only.
 - A new file type needs a reviewed addition to `gates/checks.py`. SQL is allowed in `transform/`
-  only.
+  only, PNG screenshots in `docs/` only and without metadata. Look at a screenshot before adding
+  it: no gate reads its pixels.
 - The e-mail allowlist in `gates/personal.py` changes only after review.
 
 ## Privacy

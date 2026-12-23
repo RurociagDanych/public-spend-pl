@@ -1,0 +1,210 @@
+# Operations
+
+> Purpose: run, schedule and repair the pipeline and the portal.
+> Audience: operators and reviewers.
+> Last reviewed: 2026-12-23
+
+- [Daily run](#daily-run)
+- [Backfill](#backfill)
+- [Containers](#containers)
+- [Fetch](#fetch)
+- [EU Funds](#eu-funds)
+- [TED](#ted)
+- [BZP](#bzp)
+- [KRS](#krs)
+- [Portal](#portal)
+
+## Daily run
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.pipeline daily
+```
+
+Refreshes the KRS numbers of the new bulletins, lands the missing TED and BZP days (and the last
+seven BZP days again), lands a changed EU Funds list, then builds, tests and publishes the
+[marts](DATA_MODEL.md). The first run on an empty directory fetches twelve months, which takes hours.
+A TED or BZP day of the last 14 that was listed as empty is asked for again.
+
+A source that fails does not stop the others: the portal keeps its older data and, after a few days
+(longer for KRS and EU Funds), says on its pages how old it is. A source is `deferred`, which is no
+failure, while another command holds its lock, such as `krs run`, which reads the bulletins itself.
+So only one process at a time sends requests to KRS. A day or file whose request is refused or
+whose check fails is named with the reason and the others go on; after five refused in a row the
+source is left. After an HTTP 403 or 429 the source gets no
+request from the daily run for 6 hours.
+
+| Exit | Meaning |
+|---|---|
+| 0 | every source fetched or deferred, and published |
+| 1 | a source or the build failed; see the log and the run manifest |
+| 2 | wrong arguments or no data directory |
+| 6 | another daily run is active |
+
+`pipeline/runs/<start time>.json` in the data directory is the manifest of a run: per source the
+status, the partitions written and missing, and the counts `source` (notices, list rows or bulletin
+numbers the publisher listed), `parsed`, `kept`, `dropped` by reason and `errors`.
+`pipeline/manifest/<source>/` holds the same counts per landing file. `source` equals
+`parsed + errors`; in EU Funds and KRS each parsed row is `kept` or `dropped`, while a TED or BZP
+notice can give several rows. Files landed before the counts existed are listed as `unverified`;
+`--replace` fetches them again.
+
+A new file is not written when its counts do not reconcile, more than 3 and more than 5% of its
+records are unreadable, or a refetch lists less than half as much as before. The marts are not
+published when a test fails or a source would lose more than 20% of its published rows; the old
+files stay online. If such a loss is right, delete `portal.duckdb` and run again; if a bad landing
+file caused it, delete that file.
+
+## Backfill
+
+```sh
+export PUBLIC_SPEND_DATA_DIR=<data-directory>
+nohup uv run python -m public_spend.pipeline backfill --from 2021-01-01 >> backfill.log 2>&1 &
+uv run python -m public_spend.pipeline gaps --from 2021-01-01
+```
+
+Loads every TED and BZP day of a range (`--to`, by default yesterday; `--source` for one source)
+with the collectors, filter, files and checks of the daily run. BZP takes most of
+the time, because of its request limit; a full run from 2021 has not been made yet. Stop it at any
+time: the same command goes on where
+it stopped, and asks again for every day that is missing. `gaps` lists those days with the reason
+and sends no request; both exit 1 while there is one. `--replace` fetches published days again, from the start of the range each time.
+
+Days are fetched into `backfill/` of the data directory and published one month at a time, when the
+month passes: the days list as many notices as the source counts for them, at most 5% of the awards
+lack a date, buyer, winner, number or CPV, the awards per notice do not collapse, and the drop share and the share without a value stay
+near those of the last month published before. A held month is reported and leaves the published files as they
+are. Look at `pipeline/backfill/<source>/<month>.json`; then run again with `--replace` for a wrong
+count, or with `--accept <YYYY-MM>` when the change is in the source.
+
+It may run beside the daily run, which it waits for, but not beside another command or data
+directory that asks TED or BZP: they would not share the request rate. The next daily run, or
+`python -m public_spend.marts`, puts the new days in the portal.
+
+In a container: `docker compose run -d -T job python -m public_spend.pipeline backfill`.
+
+## Containers
+
+```sh
+docker compose up -d --build
+```
+
+`web` serves the portal on `127.0.0.1:8000` (`PORTAL_PORT` changes it) and `job` does one daily run;
+both use one image, run as a non-root user and share the `data` volume. The portal answers 503 until
+the first run has published. Schedule later runs with cron, after 02:00 UTC, when the day before is
+over in UTC and in Poland:
+
+```cron
+30 3 * * * cd <checkout> && docker compose run --rm -T job
+```
+
+## Fetch
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend <krs|eu_funds|bzp|ted>
+```
+
+Filtered rows land in compressed files, one per source and day, number range or list file. A rerun skips
+finished partitions; `--replace` fetches them again. A new file passes the checks of the
+[daily run](#daily-run). Response bodies are never written to disk.
+
+## EU Funds
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend eu_funds
+```
+
+Lands the newest project list of 2014-2020 and of 2021-2027, one file each, named after the dataset,
+its data date and the file number; an unchanged list is not downloaded again. Each file is a full
+list: load only the newest one of a dataset. A `project` row holds `value` and `eu_amount` in
+`currency`, and the voivodeships where the project is carried out. The `rows` counter equals the
+project rows plus the `drops` counts plus the `rows_unreadable` counter (rows naming no
+beneficiary). The lists give no NIP, so a company without a legal form in its name is dropped. A
+local government listed with its unit (`Gmina X / its school`) is stored as the local government
+only. Schools and preschools listed alone are dropped, because natural persons can run them. The
+source file is held in memory only.
+
+## TED
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend ted
+```
+
+Lands the award notices of Polish buyers of the last 365 finished days, one file per publication
+day, with one row per winner and lot. Notices since late 2022 can be eForms XML; older ones use the
+`TED_EXPORT` forms F03, F06, F21, F22, F25, T02 and 18 (defence). F13, a design contest, awards no
+contract. A day with a notice of any other kind is not written. Older forms rarely state the NIP of
+a party, so fewer of their rows are linked by an identifier. A rerun resumes and adds the days that are new. A row of a
+joint tender carries the value only once: join its parties by `publication_number` and
+`tender_id`. A row whose `changes_notice` is set corrects an earlier notice, which stays stored.
+Each winner of a `framework` agreement can carry the same ceiling, so the [marts](DATA_MODEL.md) never add
+framework values up, and they leave out corrected notices.
+
+## BZP
+
+```sh
+export PUBLIC_SPEND_DATA_DIR=<data-directory>
+uv run python -m public_spend bzp
+uv run python -m public_spend bzp --last 7 --replace
+uv run python -m public_spend.bzp report
+```
+
+The first command lands the contract and result notices of the last 365 finished days, one file per
+publication day in UTC, at 24 requests a minute. A rerun resumes it. A day whose
+list differs from the statistics of the publisher, or holds a notice of another day, is not written;
+the run goes on and exits 1, and the next run asks for that day again. Run the second command nightly to fetch the last seven days again.
+A contract notice is kept as first published, so a deadline may have changed later.
+
+Result notices give one `award` row per lot and winner and one internal `lot_outcome` row per lot,
+also for cancelled lots and dropped winners. A row of a joint bid is flagged `joint_bid` and only
+the first one carries the value. `report` prints counts: failures by reason and how many results
+link to a landed contract notice by its number.
+
+## KRS
+
+```sh
+export PUBLIC_SPEND_DATA_DIR=<data-directory>
+uv run python -m public_spend.krs sample
+uv run python -m public_spend.krs report
+uv run python -m public_spend.krs refresh --from <YYYY-MM-DD> [--to <YYYY-MM-DD>]
+uv run python -m public_spend.krs run [--min-free-gb 5]
+uv run python -m public_spend.krs status
+```
+
+`sample` fetches 10,000 fixed random numbers of the register of entrepreneurs at one request per
+second; a rerun resumes it. It stops at the first HTTP 403 or 429. `report`
+reads the sample files, and exits 1 when their field or personal-data scan fails. `refresh`
+refetches the numbers listed in the daily bulletins.
+
+`run` covers the whole range at one request per second, which takes days: first the numbers of all bulletins, then the other
+numbers up to the highest one listed (at least 1,300,000), then a second pass over the numbers that
+ended in error. It reuses the sample files, fetches new bulletins daily within the same request per
+second, and resumes after any stop, also while reading the bulletins. A bulletin day that fails is
+reported and passed over; after five in a row one extract is asked for, and the run stops only if
+that fails too. Outcome counts per file are in `krs_run/manifest.jsonl` of the
+data directory. `status` prints progress, the time left and the numbers in error. After a throttle
+or an outage, `run` sends nothing for 6 hours or 15 minutes, however often it is restarted.
+
+| Exit | Meaning of `run` | Restart |
+|---|---|---|
+| 0 | the range is done | no |
+| 1 | unexpected failure | look first |
+| 2 | wrong arguments or no data directory | no |
+| 3 | throttled or blocked (HTTP 403 or 429) | after hours |
+| 4 | source unavailable | after minutes |
+| 5 | free space below the floor | after freeing space |
+| 6 | another KRS run holds the lock | later |
+| 143 | stopped by SIGTERM | when wanted |
+
+## Portal
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.portal [--port 8000]
+```
+
+A read-only web app in Polish over `portal.duckdb`: overview, company search, company, buyer, and
+data and method. No JavaScript, cookies or outside assets, and no access log. Set
+`PUBLIC_SPEND_CONTACT_URL` to the address for error reports shown on the data page. A rebuild of
+the marts is picked up without a restart; a file of an older version answers 503.
+
+It listens on `127.0.0.1`. To publish it, put a reverse proxy in front for TLS, HSTS and rate
+limits, and keep addresses and query strings out of the proxy log too.
