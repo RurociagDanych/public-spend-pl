@@ -16,7 +16,9 @@ ALLOWED_SUFFIXES = {".py", ".md", ".toml", ".yml", ".yaml"}
 HOOKS = {"pre-commit", "commit-msg", "pre-push"}
 # SQL is allowed for the dbt project only, so a database dump elsewhere stays refused.
 SQL_DIR = "transform"
-ALLOWED_NAMES = HOOKS | {".gitignore", ".python-version", "LICENSE", "uv.lock"}
+# The image of the portal and of the daily run.
+CONTAINER_FILES = {"Dockerfile", ".dockerignore"}
+ALLOWED_NAMES = HOOKS | CONTAINER_FILES | {".gitignore", ".python-version", "LICENSE", "uv.lock"}
 MAX_BYTES = 200_000
 MESSAGE_FILE = ".commit-message"
 
