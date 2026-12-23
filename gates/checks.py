@@ -6,7 +6,7 @@ import re
 import tempfile
 from pathlib import Path, PurePosixPath
 
-from gates import personal, scanners
+from gates import images, personal, scanners
 from gates.forbidden import load_patterns
 from gates.git import Entry, commit_entries, git, read_blob, staged_entries
 from gates.identity import identity_problems, message_form_problems
@@ -40,11 +40,14 @@ def _file_rules(entry: Entry, data: bytes) -> list[str]:
             path.name in ALLOWED_NAMES
             or path.suffix in ALLOWED_SUFFIXES
             or (path.suffix == ".sql" and path.parts[0] == SQL_DIR)
+            or images.is_screenshot(entry.path)
         )
     ):
         rules.append("file-type")
     if len(data) > MAX_BYTES:
         rules.append("file-size")
+    if images.is_screenshot(entry.path):
+        return rules + images.png_problems(data)
     try:
         if "\0" in data.decode("utf-8"):
             rules.append("binary")
@@ -68,7 +71,8 @@ def _check_files(
         # A submodule entry has no blob to read.
         data = b"" if entry.mode == "160000" else read_blob(root, entry.blob)
         problems += [f"{name}:1: {rule}" for rule in _file_rules(entry, data)]
-        text = data.decode("utf-8", errors="replace")
+        # Compressed pixels match text rules by chance; the image rules allow no text in them.
+        text = "" if images.is_screenshot(entry.path) else data.decode("utf-8", errors="replace")
         for row, line in enumerate(text.splitlines(), 1):
             problems += [f"{name}:{row}: {rule}" for rule in _text_rules(line, patterns)]
         target = snapshot / entry.path
