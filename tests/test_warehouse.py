@@ -302,6 +302,15 @@ def test_every_source_is_staged_and_only_the_newest_list_counts(data_dir):
     ]
 
 
+def test_row_ids_follow_the_content_so_every_build_gives_the_same_ids(data_dir):
+    query = (
+        "select publication_number from stg_ted_award where row_id like '2026-01-05:%' "
+        "order by split_part(row_id, ':', 2)::int"
+    )
+    numbers = [number for (number,) in _rows(data_dir, query)]
+    assert numbers == sorted(numbers)
+
+
 def test_a_changed_notice_is_marked_superseded(data_dir):
     query = "select publication_number from stg_ted_award where superseded"
     assert _rows(data_dir, query) == [("1-2026",)]
