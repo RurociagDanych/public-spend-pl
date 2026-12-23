@@ -6,7 +6,7 @@ A file can name natural persons, so it is held in memory and never written to di
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from dataclasses import dataclass
 from datetime import date
 from urllib.parse import urlsplit
@@ -64,7 +64,9 @@ def newest_files(client: Client | None = None) -> list[Partition]:
     ]
 
 
-def collect(client: Client, partition: Partition) -> Iterator[Record | Drop]:
+def collect(
+    client: Client, partition: Partition, known_ids: Container[str] = frozenset()
+) -> Iterator[Record | Drop]:
     """The filtered projects of one file, then how many rows it had and how many were unreadable."""
     resource = newest_resource(client, int(partition.name.split("-")[0]))
     if not partition.name.endswith(f"-{resource.number}"):
@@ -75,6 +77,6 @@ def collect(client: Client, partition: Partition) -> Iterator[Record | Drop]:
         if parsed is None:
             unreadable += 1
         else:
-            yield privacy.eu_funds_project(parsed)
+            yield privacy.eu_funds_project(parsed, known_ids)
     for name, count in (("rows", rows), ("rows_unreadable", unreadable)):
         yield privacy.eu_funds_counter({"counter": name, "count": count})

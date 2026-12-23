@@ -615,7 +615,7 @@ def test_command_skips_a_short_day_and_reports_linking(tmp_path, monkeypatch, ca
     days = [Partition.of_day(date(2026, 1, n)) for n in (3, 4, 5)]
     api = Api(single(), contract())
 
-    def collect_day(client, partition):
+    def collect_day(client, partition, known_ids):
         if partition == days[1]:
             raise collect.Incomplete("short")
         return iter(run(api, partition.day))
@@ -690,3 +690,12 @@ def test_contact_data_in_the_name_of_a_public_buyer_is_cut_off():
     extra = {"organizationName": f"{PUBLIC_BUYER} {PLANTED[1]}", "clientType": "1.1.1"}
     (award,) = records(run(Api(single() | extra)), "award")
     assert award["buyer_name"] == PUBLIC_BUYER
+
+
+def test_a_known_number_makes_a_company_without_legal_form_an_entity():
+    api = Api(single(party=("Testex", f"NIP: {NIP}")))
+    client = Client(Source.BZP, transport=api, sleep=lambda seconds: None)
+    for known, stored in ((set(), None), ({NIP}, NIP)):
+        items = list(collect.collect(client, Partition.of_day(DAY), known_ids=known))
+        (award,) = records(items, "award")
+        assert (award["winner_name"], award["winner_nip"]) == ("Testex", stored)

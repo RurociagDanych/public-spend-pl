@@ -147,7 +147,7 @@ def test_no_planted_value_reaches_disk_or_output(tmp_path, monkeypatch, capsys, 
     winners = ["Testowa sp. z o.o.", PLANTED["person"], f"Testowa S.A. {PESEL}"]
     body = json.dumps([award(number, name) for number, name in enumerate(winners)]).encode()
 
-    def collect(client, partition):
+    def collect(client, partition, known_ids):
         parsed = json.loads(client.get("https://example.test/notice"))
         for name in ("listed_notices", "result_notices"):
             yield privacy.bzp_counter({"counter": name, "count": len(parsed)})

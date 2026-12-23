@@ -10,7 +10,7 @@ import io
 import json
 import re
 import tarfile
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -107,7 +107,7 @@ def day_notices(client: Client, day: date) -> Iterator[bytes]:
             raise Incomplete("the daily package lacks a listed notice")
 
 
-def filtered(award: Award) -> Iterator[Record | Drop]:
+def filtered(award: Award, known_ids: Container[str] = frozenset()) -> Iterator[Record | Drop]:
     """One item per tenderer. Only the first one kept carries the value of the tender.
 
     A sum over records therefore counts a joint tender once; its other parties have the same
@@ -115,13 +115,15 @@ def filtered(award: Award) -> Iterator[Record | Drop]:
     """
     fields = dict(award.fields)
     for winner in award.winners:
-        item = privacy.ted_award(fields | {"buyer": award.buyer, "winner": winner})
+        item = privacy.ted_award(fields | {"buyer": award.buyer, "winner": winner}, known_ids)
         if isinstance(item, Record):
             fields |= {"value": None, "currency": None}
         yield item
 
 
-def collect(client: Client, partition: Partition) -> Iterator[Record | Drop]:
+def collect(
+    client: Client, partition: Partition, known_ids: Container[str] = frozenset()
+) -> Iterator[Record | Drop]:
     """The filtered awards of one publication day, then the counters of that day."""
     listed = unreadable = 0
     for body in day_notices(client, partition.day):
@@ -136,6 +138,6 @@ def collect(client: Client, partition: Partition) -> Iterator[Record | Drop]:
             unreadable += 1
             continue
         for award in awards:
-            yield from filtered(award)
+            yield from filtered(award, known_ids)
     for name, count in (("listed_notices", listed), ("fail_notice", unreadable)):
         yield privacy.ted_counter({"counter": name, "count": count})

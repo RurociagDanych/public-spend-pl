@@ -13,6 +13,7 @@ from pathlib import Path
 from public_spend.bzp import collect as bzp
 from public_spend.eu_funds import collect as eu_funds
 from public_spend.fetch import Client, FetchError
+from public_spend.krs.known import known_ids
 from public_spend.landing import AlreadyRunning, Partition, land
 from public_spend.privacy import Drop, Record, Source
 from public_spend.tally import QualityError, check
@@ -26,7 +27,8 @@ class Job:
     """What one source fetches: its partitions, and the filtered items of each."""
 
     partitions: Callable[[], Iterable[Partition]]
-    collect: Callable[[Client, Partition], Iterable[Record | Drop]]
+    collect: Callable[..., Iterable[Record | Drop]]
+    """Takes the client, the partition and the ``known_ids`` of registered companies."""
     skip: type[Exception] | tuple[type[Exception], ...] = ()
     """An error that leaves one partition for the next run without stopping this one."""
 
@@ -65,11 +67,12 @@ def main(argv: list[str] | None = None) -> int:
     client = Client(args.source)
     try:
         partitions = list(job.partitions())
+        known = known_ids(Path(data_dir))
         skipped = land(
             Path(data_dir),
             args.source,
             partitions[-args.last :] if args.last else partitions,
-            lambda partition: job.collect(client, partition),
+            lambda partition: job.collect(client, partition, known_ids=known),
             replace=args.replace,
             report=partial(print, flush=True),
             skip=skipped_errors(job),

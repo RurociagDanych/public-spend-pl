@@ -37,6 +37,7 @@ def _notices(source, listed, unreadable=0):
 class Sources:
     def __init__(self, monkeypatch):
         self.asked: list[str] = []
+        self.known: list[tuple] = []
         self.refusing: set[Source] = set()
         self.built = True
         for source in (Source.TED, Source.BZP, Source.EU_FUNDS):
@@ -49,7 +50,8 @@ class Sources:
         monkeypatch.setattr(pipeline, "build", lambda data_dir, quiet: self.built)
 
     def _collect(self, source):
-        def collect(client, partition):
+        def collect(client, partition, known_ids):
+            self.known.append((source, known_ids))
             client.get(f"https://{source.value}.test/{partition.name}")
             if source != Source.EU_FUNDS:
                 yield from _notices(source, 2)

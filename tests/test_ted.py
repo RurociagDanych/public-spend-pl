@@ -351,3 +351,13 @@ def test_a_framework_agreement_is_marked():
         notice().replace(b"</ProcurementProjectLot>", code.encode() + b"</ProcurementProjectLot>")
     )
     assert all(r.fields["framework"] for r in marked if isinstance(r, privacy.Record))
+
+
+def test_a_known_number_makes_a_company_without_legal_form_an_entity():
+    body = notice().replace(b"Alfa Testowa sp. z o.o.", b"Testex")
+    ted = Ted("123-2026", packed=package(("00000123_2026.xml", body)))
+    client = Client(Source.TED, transport=ted.send, sleep=lambda seconds: None)
+    for known, stored in ((set(), None), ({NIP}, NIP)):
+        items = collect.collect(client, Partition.of_day(DAY), known_ids=known)
+        awards = [i.fields for i in items if isinstance(i, Record) and i.kind == "award"]
+        assert [a["winner_nip"] for a in awards if a["winner_name"] == "Testex"] == [stored]

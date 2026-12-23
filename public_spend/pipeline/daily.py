@@ -10,9 +10,9 @@ import contextlib
 import fcntl
 import json
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Container, Iterator
 from datetime import UTC, date, datetime, timedelta
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,6 +20,7 @@ from public_spend.__main__ import JOBS, skipped_errors
 from public_spend.fetch import POLICIES, Client, FetchError
 from public_spend.krs.api import Register, Throttled
 from public_spend.krs.collect import UNSETTLED_DAYS, Collector, refresh_days
+from public_spend.krs.known import known_ids
 from public_spend.landing import AlreadyRunning, Partition, land, partition_path, source_lock
 from public_spend.marts.build import build
 from public_spend.pipeline import manifest
@@ -99,6 +100,7 @@ def fetch_partitions(
     partitions: list[Partition],
     client: Client,
     report: Callable[[str], None],
+    known: Container[str],
 ) -> int:
     """Land ``partitions`` of TED, BZP or EU Funds, replacing files; return how many failed."""
     job = JOBS[source]
@@ -106,7 +108,7 @@ def fetch_partitions(
         data_dir,
         source,
         partitions,
-        lambda partition: job.collect(client, partition),
+        lambda partition: job.collect(client, partition, known_ids=known),
         replace=True,
         report=report,
         skip=skipped_errors(job),
@@ -120,6 +122,7 @@ def _fetch_source(
     planned: list[Partition],
     report: Callable[[str], None],
     sleep: Callable[[float], None],
+    known: Callable[[], Container[str]],
 ) -> int:
     planned += JOBS[source].partitions()
     again = planned[-BZP_REFETCH_DAYS:] if source == Source.BZP else []
@@ -132,12 +135,13 @@ def _fetch_source(
     if not due:
         return 0
     client = Client(source)
+    ids = known()
     for waited in range(0, _BACKFILL_WAIT + 1, 10):
         try:
             if locked(data_dir, BACKFILL_LOCK):
                 # The backfill may have just sent a request of its own.
                 sleep(POLICIES[source].interval)
-            return fetch_partitions(data_dir, source, due, client, report)
+            return fetch_partitions(data_dir, source, due, client, report, ids)
         except AlreadyRunning:
             # The backfill releases the source after one partition; another command may not.
             if waited == _BACKFILL_WAIT or not locked(data_dir, BACKFILL_LOCK):
@@ -208,6 +212,7 @@ def _run_source(
     report: Callable[[str], None],
     register: Register,
     sleep: Callable[[float], None],
+    known: Callable[[], Container[str]],
 ) -> dict:
     planned: list[Partition] = []
     written: list[str] = []
@@ -224,7 +229,7 @@ def _run_source(
             status, problem = "paused", "an earlier refusal asks for no requests yet"
         elif source == Source.KRS:
             _fetch_krs(data_dir, planned, progress, register, sleep)
-        elif _fetch_source(data_dir, source, planned, progress, sleep):
+        elif _fetch_source(data_dir, source, planned, progress, sleep, known):
             status, problem = "failed", "partitions failed, see missing and the log"
     except AlreadyRunning:
         status, problem = "deferred", "another run of this source holds its lock"
@@ -295,8 +300,10 @@ def daily(
         run = {"started_at": manifest.now(), "status": "running", "sources": {}, "build": None}
         manifest.save(path, run)
         register = register or Register()
+        # Read once, when first needed: KRS comes first, so today's companies are in.
+        known = cache(partial(known_ids, data_dir))
         for source in SOURCES:
-            result = _run_source(data_dir, source, report, register, sleep)
+            result = _run_source(data_dir, source, report, register, sleep, known)
             run["sources"][source.value] = result
             manifest.save(path, run)
             report(_summary(source, result))

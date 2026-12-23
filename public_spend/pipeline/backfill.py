@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Container, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -24,6 +24,7 @@ from pathlib import Path
 from public_spend.__main__ import JOBS, skipped_errors
 from public_spend.bzp import collect as bzp
 from public_spend.fetch import POLICIES, USER_AGENT, Client, FetchError, SourceStopped
+from public_spend.krs.known import known_ids
 from public_spend.landing import (
     MAX_FAILED_REQUESTS,
     AlreadyRunning,
@@ -85,6 +86,7 @@ class _Run:
     report: Callable[[str], None]
     sleep: Callable[[float], None]
     replace: bool
+    known: Container[str]
     failures: int = 0
 
     @property
@@ -145,7 +147,7 @@ class _Run:
                 self.staging,
                 self.source,
                 [day],
-                partial(job.collect, self.client),
+                partial(job.collect, self.client, known_ids=self.known),
                 replace=True,
                 report=self.report,
                 skip=skipped_errors(job),
@@ -297,7 +299,8 @@ def backfill(
     ``AlreadyRunning`` when another backfill is active.
     """
     with process_lock(data_dir, BACKFILL_LOCK, "pipeline: another backfill is active"):
-        runs = [_Run(data_dir, s, Client(s), report, sleep, replace) for s in sources]
+        known = known_ids(data_dir)
+        runs = [_Run(data_dir, s, Client(s), report, sleep, replace, known) for s in sources]
         for days in _months(first, last):
             for run in list(runs):
                 try:

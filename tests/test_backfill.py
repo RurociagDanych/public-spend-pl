@@ -34,7 +34,8 @@ class Fake:
             backfill, "Client", lambda s: Client(s, transport=send, sleep=_no_sleep)
         )
 
-    def collect(self, client, partition):
+    def collect(self, client, partition, known_ids):
+        self.known = known_ids
         self.fetched.append(partition.name)
         if partition.name in self.broken:
             raise self.broken[partition.name]
@@ -140,7 +141,7 @@ def test_a_month_after_a_held_one_is_compared_with_the_last_published(tmp_path, 
         "month_stats",
         lambda source, files: {"awards": awards[next(iter(files)).name[:7]]},
     )
-    one = backfill._Run(tmp_path, Source.TED, None, str, _no_sleep, False)
+    one = backfill._Run(tmp_path, Source.TED, None, str, _no_sleep, False, set())
     assert one._before([Partition.of_day(date(2021, 2, 1))]) == {"awards": 100}
 
 
@@ -179,12 +180,12 @@ def test_the_backfill_waits_for_a_daily_run_and_holds_the_source_per_day(tmp_pat
 def test_the_daily_run_waits_out_the_backfill_but_no_other_holder(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "fetch_partitions", pipeline.fetch_partitions)
     day = Partition.of_day(FIRST)
-    job = cli.Job(lambda: [day], lambda client, partition: _notices(Source.TED, 2))
+    job = cli.Job(lambda: [day], lambda client, partition, known_ids: _notices(Source.TED, 2))
     monkeypatch.setitem(cli.JOBS, Source.TED, job)
     monkeypatch.setattr(pipeline, "Client", lambda s: None)
 
     def fetch(sleep):
-        return pipeline._fetch_source(tmp_path, Source.TED, [], lambda line: None, sleep)
+        return pipeline._fetch_source(tmp_path, Source.TED, [], lambda line: None, sleep, set)
 
     held = source_lock(tmp_path, Source.TED)
     held.__enter__()
@@ -202,7 +203,7 @@ def test_the_daily_run_asks_again_for_a_recent_empty_day(tmp_path, monkeypatch, 
     monkeypatch.setattr(pipeline, "Client", lambda s: None)
     for listed, calls in ((0, 1), (2, 2), (2, 2)):
         fake.listed = listed
-        pipeline._fetch_source(tmp_path, Source.TED, [], lambda line: None, _no_sleep)
+        pipeline._fetch_source(tmp_path, Source.TED, [], lambda line: None, _no_sleep, set)
         assert len(fake.fetched) == calls
 
 

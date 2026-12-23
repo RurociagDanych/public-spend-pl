@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from datetime import UTC, date, datetime, timedelta
 
 from public_spend import privacy
@@ -100,14 +100,14 @@ def _published(notice: dict) -> date | None:
         return None
 
 
-def _contract(notice: dict, counts: Counter) -> Iterator[Record | Drop]:
+def _contract(notice: dict, counts: Counter, known_ids: Container[str]) -> Iterator[Record | Drop]:
     try:
         parsed = parse_contract(notice)
     except Exception:
         # The message could quote the notice.
         counts["fail_contract_notice"] += 1
         return
-    item = privacy.bzp_notice(parsed)
+    item = privacy.bzp_notice(parsed, known_ids)
     # Its results cannot link to it, so the report needs the number of these.
     counts["contract_notices_dropped"] += isinstance(item, Drop)
     if isinstance(item, Record):
@@ -119,7 +119,7 @@ def _contract(notice: dict, counts: Counter) -> Iterator[Record | Drop]:
     yield item
 
 
-def _result(notice: dict, counts: Counter) -> Iterator[Record | Drop]:
+def _result(notice: dict, counts: Counter, known_ids: Container[str]) -> Iterator[Record | Drop]:
     try:
         result = parse_result(notice)
     except Unreadable as error:
@@ -127,10 +127,12 @@ def _result(notice: dict, counts: Counter) -> Iterator[Record | Drop]:
         counts["section7_blocks"] += error.blocks
         return
     counts["result_notices"] += 1
-    yield from _lots(notice, result, counts)
+    yield from _lots(notice, result, counts, known_ids)
 
 
-def _lots(notice: dict, result: Result, counts: Counter) -> Iterator[Record | Drop]:
+def _lots(
+    notice: dict, result: Result, counts: Counter, known_ids: Container[str]
+) -> Iterator[Record | Drop]:
     shared = {
         "notice_number": notice.get("noticeNumber"),
         "contract_notice_number": result.contract_notice_number,
@@ -158,7 +160,7 @@ def _lots(notice: dict, result: Result, counts: Counter) -> Iterator[Record | Dr
             "joint_bid": lot.joint,
         }
         for winner in lot.winners:
-            item = privacy.bzp_award(award | {"winner": winner})
+            item = privacy.bzp_award(award | {"winner": winner}, known_ids)
             if isinstance(item, Record):
                 counts["awards"] += 1
                 # A sum over records counts a joint bid once.
@@ -166,16 +168,18 @@ def _lots(notice: dict, result: Result, counts: Counter) -> Iterator[Record | Dr
             yield item
 
 
-def collect(client: Client, partition: Partition) -> Iterator[Record | Drop]:
+def collect(
+    client: Client, partition: Partition, known_ids: Container[str] = frozenset()
+) -> Iterator[Record | Drop]:
     """The filtered notices of one publication day, then the counters of that day."""
     listed = day_notices(client, partition.day)
     counts: Counter[str] = Counter()
     found = sum(map(len, listed.values()))
     yield privacy.bzp_counter({"counter": "listed_notices", "count": found})
     for notice in listed[CONTRACT]:
-        yield from _contract(notice, counts)
+        yield from _contract(notice, counts, known_ids)
     for notice in listed[RESULT]:
-        yield from _result(notice, counts)
+        yield from _result(notice, counts, known_ids)
     for name, number in sorted(counts.items()):
         if number:
             yield privacy.bzp_counter({"counter": name, "count": number})

@@ -36,7 +36,7 @@ is not personal data. This is the project's reading, not legal advice.
 
 | Party | Stored |
 |---|---|
-| Shown to be a legal entity or public body: the legal form in its name, the public body class that TED or BZP gives for a buyer, a name that opens like an institution ("Gmina ..."), or a foundation, association or cooperative by name ("Fundacja ...", "Stowarzyszenie ...", "Spółdzielnia ...") | everything, even with a surname in the name |
+| Shown to be a legal entity or public body: the NIP or REGON of a company loaded from KRS, the legal form in its name, the public body class that TED or BZP gives for a buyer, a name that opens like an institution ("Gmina ..."), or a foundation, association or cooperative by name ("Fundacja ...", "Stowarzyszenie ...", "Spółdzielnia ...") | everything, even with a surname in the name |
 | Named with a first name and surname, in either order, inflected or as an initial; flagged as a natural person by TED; holding a PESEL; or described as a sole trader ("prowadząca działalność") | `[masked]` in place of the name, nothing else |
 | Anything else, such as a trade name or a civil partnership without a person's name | the name and country, no NIP, REGON, locality or voivodeship |
 
@@ -51,6 +51,8 @@ is not personal data. This is the project's reading, not legal advice.
 - A general or limited partnership that lists its partners before or after its legal form is one
   entity and is stored in full.
 - Contact data, addresses and long numbers inside a name are cut off with all that follows them.
+- A known number does not override a person's name, sole trader or civil partnership wording, or a
+  second party in the name.
 - A masked party is linked to no company, has no page, and is in no search or ranking. Its values
   count in totals under the usual rules. The portal shows all of them as one group.
 - A row is dropped only when a party has no name at all. KRS records are never masked: that register
@@ -71,8 +73,10 @@ is not personal data. This is the project's reading, not legal advice.
   no first name in the nominative gives it away.
 - **Over-masking.** A trade name that looks like a person's is masked: about 5% of company names
   would be without their legal form.
-- **Unproven companies.** A company written without its legal form is stored without numbers, since
-  the loaded register is not consulted, so it has no link and a buyer is known by its name only.
+- **Unproven companies.** A company written without its legal form is stored without numbers unless
+  its NIP or REGON is among the landed KRS companies, so until then it has no link and a buyer is
+  known by its name only. EU Funds lists give no number. Rows landed before the company was loaded
+  change only when fetched again.
 
 ## Published tables
 
