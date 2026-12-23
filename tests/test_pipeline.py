@@ -8,7 +8,7 @@ import pytest
 
 from public_spend import __main__ as cli
 from public_spend import privacy
-from public_spend.fetch import Client, Response
+from public_spend.fetch import Client, FetchError, Response
 from public_spend.krs.api import Register
 from public_spend.landing import AlreadyRunning, Partition, land, partition_path, source_lock
 from public_spend.marts import build as marts_build
@@ -221,3 +221,29 @@ def test_a_source_losing_most_rows_is_not_published(tmp_path, monkeypatch):
 
     assert not marts_build.build(tmp_path)
     assert (tmp_path / PUBLISHED).read_bytes() == online
+
+
+def test_a_refused_day_is_named_and_does_not_block_later_days(tmp_path):
+    def collect(partition):
+        if partition == DAYS[0]:
+            raise FetchError(Source.TED, 404)
+        return _notices(Source.TED, 100, 6 if partition == DAYS[1] else 0)
+
+    lines = []
+    assert (
+        land(
+            tmp_path,
+            Source.TED,
+            DAYS[:3],
+            collect,
+            report=lines.append,
+            skip=cli.skipped_errors(cli.JOBS[Source.TED]),
+            check=lambda new, old: check(Source.TED, new, old),
+        )
+        == 2
+    )
+    assert lines == [
+        "ted 2026-01-01: not written: ted: request failed (HTTP 404)",
+        "ted 2026-01-02: not written: ted: 6 of 100 records unreadable",
+        "ted 2026-01-03: written",
+    ]

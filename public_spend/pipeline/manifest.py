@@ -42,7 +42,8 @@ def partition_entry(data_dir: Path, source: Source, landed: Path) -> dict:
             return entry
     entry = {"source_name": source.value, "partition": name, **asdict(tally(landed, source))}
     # The counting code, not necessarily the one that wrote an older file.
-    entry |= {"parser_version": USER_AGENT, "recorded_at": now(), "file_modified_ns": modified}
+    entry |= {"status": "complete", "parser_version": USER_AGENT}
+    entry |= {"recorded_at": now(), "file_modified_ns": modified}
     save(path, entry)
     return entry
 

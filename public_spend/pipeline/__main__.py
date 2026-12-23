@@ -1,4 +1,4 @@
-"""Command line entry: ``python -m public_spend.pipeline daily``."""
+"""Command line entry: ``python -m public_spend.pipeline <daily|backfill|gaps>``."""
 
 from __future__ import annotations
 
@@ -6,12 +6,15 @@ import argparse
 import os
 import signal
 import sys
+from datetime import date
 from functools import partial
 from pathlib import Path
 
 from public_spend.__main__ import DATA_DIR_ENV
 from public_spend.landing import AlreadyRunning
+from public_spend.pipeline.backfill import FIRST_DAY, SOURCES, backfill, gaps, last_finished_day
 from public_spend.pipeline.daily import daily
+from public_spend.privacy import Source
 
 
 def _stop(*_: object) -> None:
@@ -20,17 +23,47 @@ def _stop(*_: object) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run and return 0, 1 for a failed source or build, 2 for usage, 6 for an overlap."""
+    """Run and return 0, 1 for a failure or a gap, 2 for usage, 6 for an overlap."""
     parser = argparse.ArgumentParser(prog="public_spend.pipeline")
-    parser.add_argument("command", choices=["daily"])
-    parser.parse_args(argv)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("daily")
+    for name in ("backfill", "gaps"):
+        command = commands.add_parser(name)
+        command.add_argument("--from", dest="first", type=date.fromisoformat, default=FIRST_DAY)
+        command.add_argument("--to", dest="last", type=date.fromisoformat)
+        command.add_argument("--source", type=Source, choices=SOURCES)
+        if name == "backfill":
+            again = "fetch published days again"
+            command.add_argument("--replace", action="store_true", help=again)
+            command.add_argument(
+                "--accept", action="append", default=[], metavar="YYYY-MM",
+                help="publish a month although its checks fail",
+            )
+    args = parser.parse_args(argv)
+    if args.command != "daily":
+        newest = last_finished_day()
+        args.last = args.last or newest
+        if not FIRST_DAY <= args.first <= args.last <= newest:
+            parser.error(f"give days from {FIRST_DAY} to {newest}, the first not after the last")
     data_dir = os.environ.get(DATA_DIR_ENV)
     if not data_dir:
         print(f"set {DATA_DIR_ENV}", file=sys.stderr)
         return 2
     signal.signal(signal.SIGTERM, _stop)
+    report = partial(print, flush=True)
     try:
-        return 0 if daily(Path(data_dir), partial(print, flush=True)) else 1
+        if args.command == "daily":
+            return 0 if daily(Path(data_dir), report) else 1
+        sources = (args.source,) if args.source else SOURCES
+        if args.command == "gaps":
+            left = gaps(Path(data_dir), args.first, args.last, sources)
+            report("\n".join(left) if left else "no gaps")
+            return 1 if left else 0
+        done = backfill(
+            Path(data_dir), args.first, args.last, report,
+            sources=sources, replace=args.replace, accept=args.accept,
+        )
+        return 0 if done else 1
     except AlreadyRunning as error:
         print(error, file=sys.stderr)
         return 6

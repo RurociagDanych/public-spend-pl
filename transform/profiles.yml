@@ -5,3 +5,7 @@ public_spend:
       type: duckdb
       path: "{{ env_var('PUBLIC_SPEND_DUCKDB') }}"
       threads: 2
+      # Years of rows must not take the memory of the host: DuckDB spills to disk past the limit.
+      settings:
+        memory_limit: "1500MB"
+        preserve_insertion_order: false

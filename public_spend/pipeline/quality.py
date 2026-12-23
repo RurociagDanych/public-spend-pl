@@ -1,0 +1,78 @@
+"""Checks over one month of partitions of TED or BZP, before the backfill publishes them."""
+
+from __future__ import annotations
+
+import gzip
+import json
+from collections import Counter
+from collections.abc import Iterable
+from pathlib import Path
+
+from public_spend.privacy import Source
+from public_spend.tally import tally
+
+# Fields that a kept award practically always has, so more gaps mean a parser fault.
+MAX_NULL_SHARE = 0.05
+_NUMBER = {Source.TED: "publication_number", Source.BZP: "notice_number"}
+_KEY_FIELDS = ("published_on", "buyer_name", "winner_name", "cpv")
+# How far a share may move from the month before.
+MAX_DROP_DRIFT = 0.15
+MAX_VALUE_DRIFT = 0.25
+# Fewer awards than this give shares too noisy to judge.
+_MIN_AWARDS = 20
+_MIN_REFERENCE = 100
+
+
+def month_stats(source: Source, files: Iterable[Path]) -> dict:
+    """Counts over the landing files of one month."""
+    sums: Counter[str] = Counter()
+    nulls: Counter[str] = Counter()
+    for path in files:
+        found = tally(path, source)
+        # A file from before the source count was kept cannot be reconciled.
+        sums["uncounted_files"] += found.source is None
+        sums["listed"] += found.source or 0
+        sums["errors"] += found.errors
+        sums["kept"] += found.kept
+        sums["dropped"] += sum(found.dropped.values())
+        with gzip.open(path, "rt", encoding="utf-8") as text:
+            for row in map(json.loads, text):
+                if row["kind"] != "award":
+                    continue
+                sums["awards"] += 1
+                for name in (_NUMBER[source], *_KEY_FIELDS, "value"):
+                    nulls[name] += row["fields"].get(name) is None
+    keys = ("uncounted_files", "listed", "errors", "kept", "dropped", "awards")
+    awards = sums["awards"]
+    rows = sums["kept"] + sums["dropped"]
+    return {key: sums[key] for key in keys} | {
+        "drop_share": sums["dropped"] / rows if rows else 0.0,
+        "null_share": {name: count / awards for name, count in sorted(nulls.items())},
+    }
+
+
+def problems(found: dict, before: dict | None, source_total: int | None) -> list[str]:
+    """Why a month must not be published; empty when it may.
+
+    ``before`` are the counts of the month before, ``source_total`` what the publisher counts for
+    the same days, or None when a day is missing and the two cannot be compared.
+    """
+    failed = []
+    comparable = source_total is not None and not found["uncounted_files"]
+    if comparable and found["listed"] != source_total:
+        failed.append(f"days list {found['listed']} notices, the source counts {source_total}")
+    if found["awards"] < _MIN_AWARDS:
+        return failed
+    nulls = found["null_share"]
+    for name, share in nulls.items():
+        if name != "value" and share > MAX_NULL_SHARE:
+            failed.append(f"{name} is empty in {share:.0%} of awards")
+    if before is None or before["awards"] < _MIN_REFERENCE:
+        return failed
+    drop, earlier = found["drop_share"], before["drop_share"]
+    if abs(drop - earlier) > MAX_DROP_DRIFT:
+        failed.append(f"drop share {drop:.0%}, {earlier:.0%} the month before")
+    empty, earlier = nulls["value"], before["null_share"]["value"]
+    if empty - earlier > MAX_VALUE_DRIFT:
+        failed.append(f"value is empty in {empty:.0%} of awards, {earlier:.0%} the month before")
+    return failed

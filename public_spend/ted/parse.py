@@ -1,4 +1,4 @@
-"""Read one eForms contract award notice into one award per winning tender.
+"""Read one award notice, eForms or older, into one award per winning tender.
 
 Everything is joined by the identifiers inside the notice, never by position: a lot result names
 its lot and settled contracts, a contract names its tenders, a tender its lot, its value and its
@@ -9,29 +9,13 @@ contact points, beneficial owners and free text never leave the XML.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
 
+from public_spend.ted.award import PUBLIC_TYPES, Award, UnknownFormat
 from public_spend.ted.identifiers import polish_identifiers
+from public_spend.ted.legacy import parse_export
 
 _ROOT = "{urn:oasis:names:specification:ubl:schema:xsd:ContractAwardNotice-2}ContractAwardNotice"
 _WON = "selec-w"
-# Buyer legal types that no natural person can have. Undertakings, subsidised entities and
-# holders of special rights are left out.
-_PUBLIC_TYPES = frozenset(
-    {"cga", "ra", "la", "body-pl", "body-pl-cga", "body-pl-ra", "body-pl-la", "grp-p-aut"}
-)
-
-
-@dataclass(frozen=True)
-class Award:
-    """One winning tender of one lot: what its winners share, and the winners."""
-
-    fields: dict[str, object]
-    buyer: dict[str, object] | None
-    winners: list[dict[str, object]]
-    """One party per tenderer, the group leader first; more than one for a joint tender."""
-
-
 def _find(element: ET.Element, path: str) -> list[ET.Element]:
     """Children along ``path``, whatever their XML namespace."""
     return element.findall("/".join(f"{{*}}{step}" for step in path.split("/")))
@@ -81,7 +65,7 @@ def _public_bodies(root: ET.Element) -> set[str | None]:
         _text(party, "Party/PartyIdentification/ID")
         for party in _find(root, "ContractingParty")
         for code in _find(party, "ContractingPartyType/PartyTypeCode")
-        if code.get("listName") == "buyer-legal-type" and code.text in _PUBLIC_TYPES
+        if code.get("listName") == "buyer-legal-type" and code.text in PUBLIC_TYPES
     }
 
 
@@ -104,13 +88,19 @@ def _cpv(element: ET.Element | None) -> str | None:
 def parse_notice(body: bytes) -> list[Award]:
     """The awards of one notice; lots that nobody won give none.
 
-    Raises on a document that is not a contract award notice or that names an identifier it
-    does not define. The message may quote the notice, so callers must not show it.
+    Raises ``UnknownFormat`` on XML that no parser knows, and on a document that cannot be read or
+    that names an identifier it does not define. A message of the latter may quote the notice, so
+    callers must not show it.
     """
     root = ET.fromstring(body)
+    if root.tag.endswith("}TED_EXPORT") or root.tag == "TED_EXPORT":
+        return parse_export(root)
     if root.tag != _ROOT:
-        raise ValueError("not a contract award notice")
-    # Lots and award criteria carry extensions too; the notice's own is the one with the result.
+        raise UnknownFormat(root.tag.rpartition("}")[2])
+    return _eforms(root)
+
+
+def _eforms(root: ET.Element) -> list[Award]:
     (extension,) = [
         e
         for e in root.iter()

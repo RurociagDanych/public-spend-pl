@@ -98,7 +98,8 @@ Biuletyn Zamowien Publicznych, read through the e-Zamowienia API.
 - Required wording: none found.
 - Limits: a guaranteed 30 requests per minute per IP address, above it HTTP 403. The publisher asks
   clients to send a `User-Agent`. From 2027-01-11 a page holds at most 100 notices and wrong
-  parameters are rejected. Result notices are public for 4 years (platform terms, section 6).
+  parameters are rejected. Result notices are public for 4 years (platform terms, section 6); on 2026-12-23 the API
+  still served those of March 2021.
 - Conflict: the API rules say the services named in them cannot be used anonymously, while the
   integration page says access to the BZP API is anonymous.
 - Personal data: the platform terms say that contact data in notices can include personal data.

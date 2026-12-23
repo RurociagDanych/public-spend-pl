@@ -186,9 +186,10 @@ def _shaped(pattern: str) -> Validator:
 
 
 ted_notice_id = _shaped(_UUID_VERSION)
-ted_procedure_id = _shaped(_UUID)
+# Older forms name the earlier notice of the procedure instead.
+ted_procedure_id = _shaped(rf"{_UUID}|\d{{4}}/S \d{{1,3}}-\d{{1,7}}")
 ted_notice_reference = _shaped(rf"\d{{1,8}}-\d{{4}}|{_UUID_VERSION}")
-ted_tender_id = _matching(r"TEN-\d{4}")
+ted_tender_id = _matching(r"TEN-\d{4}|ITEM-\d{1,4}")
 contract_notice_type = _matching(r"ContractNotice")
 procedure_type = _matching(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 outcome = _matching(r"awarded|cancelled|unresolved")

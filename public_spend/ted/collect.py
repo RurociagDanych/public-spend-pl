@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import tarfile
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
@@ -17,6 +18,7 @@ from public_spend import privacy
 from public_spend.fetch import Client
 from public_spend.landing import Partition
 from public_spend.privacy import Drop, Record
+from public_spend.ted.award import UnknownFormat
 from public_spend.ted.parse import Award, parse_notice
 
 SEARCH_URL = "https://api.ted.europa.eu/v3/notices/search"
@@ -24,6 +26,7 @@ PACKAGE_URL = "https://ted.europa.eu/packages/daily"
 HISTORY_DAYS = 365
 PAGE_SIZE = 250
 _MAX_WINDOW = 15_000
+_MEMBER = re.compile(r"(\d+)_(\d{4})\.xml", re.ASCII)
 
 
 class Incomplete(Exception):
@@ -36,28 +39,47 @@ def history_days(today: date | None = None) -> list[Partition]:
     return [Partition.of_day(today - timedelta(days=n)) for n in range(HISTORY_DAYS, 0, -1)]
 
 
+def _query(first: date, last: date) -> str:
+    published = (
+        f"publication-date={first:%Y%m%d}"
+        if first == last
+        else f"publication-date>={first:%Y%m%d} AND publication-date<={last:%Y%m%d}"
+    )
+    # SORT BY takes no ASC keyword; TED answers 400 to it.
+    return f"{published} AND buyer-country=POL AND form-type=result SORT BY publication-number"
+
+
+def _search(client: Client, first: date, last: date, page: int, limit: int) -> dict:
+    query = {
+        "query": _query(first, last),
+        "fields": ["publication-number", "ojs-number"],
+        "page": page,
+        "limit": limit,
+        "scope": "ALL",
+        "paginationMode": "PAGE_NUMBER",
+        "onlyLatestVersions": False,
+    }
+    answer = json.loads(client.post(SEARCH_URL, query))
+    if answer.get("timedOut"):
+        raise Incomplete("search timed out")
+    return answer
+
+
+def count_notices(client: Client, first: date, last: date) -> int:
+    """How many result notices TED counts from ``first`` to ``last``, both included."""
+    return _search(client, first, last, 1, 1)["totalNoticeCount"]
+
+
 def list_notices(client: Client, day: date) -> list[tuple[str, str]]:
     """The publication number and OJ S issue of every result notice of ``day``."""
-    listed: list[tuple[str, str]] = []
+    # By number: one repeated over two pages must not make up for a missing one.
+    listed: dict[str, str] = {}
     for page in range(1, _MAX_WINDOW // PAGE_SIZE + 1):
-        query = {
-            # SORT BY takes no ASC keyword; TED answers 400 to it.
-            "query": f"publication-date={day:%Y%m%d} AND buyer-country=POL "
-            "AND form-type=result SORT BY publication-number",
-            "fields": ["publication-number", "ojs-number"],
-            "page": page,
-            "limit": PAGE_SIZE,
-            "scope": "ALL",
-            "paginationMode": "PAGE_NUMBER",
-            "onlyLatestVersions": False,
-        }
-        answer = json.loads(client.post(SEARCH_URL, query))
-        if answer.get("timedOut"):
-            raise Incomplete("search timed out")
+        answer = _search(client, day, day, page, PAGE_SIZE)
         notices = answer["notices"]
-        listed += [(n["publication-number"], n["ojs-number"]) for n in notices]
+        listed |= {n["publication-number"]: n["ojs-number"] for n in notices}
         if len(listed) >= answer["totalNoticeCount"]:
-            return listed
+            return list(listed.items())
         if not notices:
             break
     raise Incomplete("search gave fewer notices than it counted")
@@ -65,19 +87,21 @@ def list_notices(client: Client, day: date) -> list[tuple[str, str]]:
 
 def day_notices(client: Client, day: date) -> Iterator[bytes]:
     """The XML of every listed notice of ``day``. Raises ``Incomplete`` when one is missing."""
-    issues: dict[str, set[str]] = {}
+    issues: dict[str, set[tuple[int, int]]] = {}
     for number, issue in list_notices(client, day):
         notice, year = number.split("-")
         serial, issue_year = issue.split("/")
         package = f"{int(issue_year)}{int(serial):05d}"
-        issues.setdefault(package, set()).add(f"{int(notice):08d}_{int(year)}.xml")
+        issues.setdefault(package, set()).add((int(notice), int(year)))
     for package, wanted in sorted(issues.items()):
         body = io.BytesIO(client.get(f"{PACKAGE_URL}/{package}"))
         with tarfile.open(fileobj=body, mode="r|gz") as archive:
             for member in archive:
-                name = member.name.rpartition("/")[2]
-                if name in wanted and member.isfile():
-                    wanted.remove(name)
+                # Older packages do not pad the number in a file name with zeros.
+                name = _MEMBER.fullmatch(member.name.rpartition("/")[2])
+                key = (int(name[1]), int(name[2])) if name else None
+                if key in wanted and member.isfile():
+                    wanted.remove(key)
                     yield archive.extractfile(member).read()
         if wanted:
             raise Incomplete("the daily package lacks a listed notice")
@@ -104,6 +128,9 @@ def collect(client: Client, partition: Partition) -> Iterator[Record | Drop]:
         listed += 1
         try:
             awards = parse_notice(body)
+        except UnknownFormat as error:
+            # A new format must not pass as a few unreadable notices.
+            raise Incomplete(f"unknown notice format {error}") from None
         except Exception:
             # Counted only; the message could quote the notice.
             unreadable += 1

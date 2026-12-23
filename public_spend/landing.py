@@ -19,8 +19,11 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from public_spend.fetch import FetchError, SourceStopped
 from public_spend.privacy import Drop, DropCounter, Record, Source
 
+# This many partitions in a row refused one by one mean the source, not the partition.
+MAX_FAILED_REQUESTS = 5
 _NAME = re.compile(
     r"\d{4}-\d{2}-\d{2}|\d{10}-\d{10}(-retry)?|\d{1,6}-\d{4}-\d{2}-\d{2}-\d{1,10}", re.ASCII
 )
@@ -141,14 +144,17 @@ def land(
     report: Callable[[str], None] = lambda line: None,
     skip: type[Exception] | tuple[type[Exception], ...] = (),
     check: Callable[[Path, Path], None] | None = None,
+    failed: Callable[[Partition, Exception], None] = lambda partition, error: None,
 ) -> int:
     """Write every unfinished partition, or every listed one when ``replace`` is set.
 
     Raises ``AlreadyRunning`` when the source is locked. A failure leaves finished partitions and
     nothing of the interrupted one. A ``skip`` error leaves its partition unwritten and goes on;
-    the number of such partitions is returned.
+    the number of such partitions is returned and each is given to ``failed``. The messages of
+    ``skip`` errors are reported, so they must hold no source data. A ``SourceStopped`` or
+    ``MAX_FAILED_REQUESTS`` failed requests in a row are raised.
     """
-    skipped = 0
+    skipped = refused = 0
     with source_lock(data_dir, source):
         for partition in partitions:
             path = partition_path(data_dir, source, partition)
@@ -157,9 +163,16 @@ def land(
                 continue
             try:
                 write_partition(path, source, partition, collect(partition), check)
-            except skip:
+            except SourceStopped:
+                raise
+            except skip as error:
                 skipped += 1
-                report(f"{source} {partition.name}: incomplete, not written")
+                report(f"{source} {partition.name}: not written: {error}")
+                failed(partition, error)
+                refused = refused + 1 if isinstance(error, FetchError) else 0
+                if refused == MAX_FAILED_REQUESTS:
+                    raise
                 continue
+            refused = 0
             report(f"{source} {partition.name}: written")
     return skipped

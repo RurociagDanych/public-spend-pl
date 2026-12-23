@@ -33,11 +33,14 @@ PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.pipeline da
 Refreshes the KRS numbers of the new bulletins, lands the missing TED and BZP days (and the last
 seven BZP days again), lands a changed EU Funds list, then builds, tests and publishes the
 [marts](#marts). The first run on an empty directory fetches twelve months, which takes hours.
+A TED or BZP day of the last 14 that was listed as empty is asked for again.
 
 A source that fails does not stop the others: the portal keeps its older data and, after a few days
 (longer for KRS and EU Funds), says on its pages how old it is. A source is `deferred`, which is no
 failure, while another command holds its lock, such as `krs run`, which reads the bulletins itself.
-So only one process at a time sends requests to KRS. After an HTTP 403 or 429 the source gets no
+So only one process at a time sends requests to KRS. A day or file whose request is refused or
+whose check fails is named with the reason and the others go on; after five refused in a row the
+source is left. After an HTTP 403 or 429 the source gets no
 request from the daily run for 6 hours.
 
 | Exit | Meaning |
@@ -60,6 +63,34 @@ records are unreadable, or a refetch lists less than half as much as before. The
 published when a test fails or a source would lose more than 20% of its published rows; the old
 files stay online. If such a loss is right, delete `portal.duckdb` and run again; if a bad landing
 file caused it, delete that file.
+
+## Backfill
+
+```sh
+export PUBLIC_SPEND_DATA_DIR=<data-directory>
+nohup uv run python -m public_spend.pipeline backfill --from 2021-01-01 >> backfill.log 2>&1 &
+uv run python -m public_spend.pipeline gaps --from 2021-01-01
+```
+
+Loads every TED and BZP day of a range (`--to`, by default yesterday; `--source` for one source)
+with the collectors, filter, files and checks of the daily run. It takes about 15 to 20 hours,
+nearly all of it for BZP, and under 2 GB of disk. A build over all these years peaks near 1.7 GB of
+memory and takes about 4 minutes on two cores. Stop it at any time: the same command goes on where
+it stopped, and asks again for every day that is missing. `gaps` lists those days with the reason
+and sends no request; both exit 1 while there is one. `--replace` fetches published days again.
+
+Days are fetched into `backfill/` of the data directory and published one month at a time, when the
+month passes: the days list as many notices as the source counts for them, at most 5% of the awards
+lack a date, buyer, winner, number or CPV, and the drop share and the share without a value stay
+near those of the month before. A held month is reported and leaves the published files as they
+are. Look at `pipeline/backfill/<source>/<month>.json`; then run again with `--replace` for a wrong
+count, or with `--accept <YYYY-MM>` when the change is in the source.
+
+It may run beside the daily run, which it waits for, but not beside another command or data
+directory that asks TED or BZP: they would not share the request rate. The next daily run, or
+`python -m public_spend.marts`, puts the new days in the portal.
+
+In a container: `docker compose run -d -T job python -m public_spend.pipeline backfill`.
 
 ## Containers
 
@@ -109,7 +140,10 @@ PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend ted
 ```
 
 Lands the award notices of Polish buyers of the last 365 finished days, one file per publication
-day, with one row per winner and lot. A rerun resumes and adds the days that are new. A row of a
+day, with one row per winner and lot. Notices since late 2022 can be eForms XML; older ones use the
+`TED_EXPORT` forms F03, F06, F21, F22, F25, T02 and 18 (defence). F13, a design contest, awards no
+contract. A day with a notice of any other kind is not written. Older forms rarely state the NIP of
+a party, so fewer of their rows are linked by an identifier. A rerun resumes and adds the days that are new. A row of a
 joint tender carries the value only once: join its parties by `publication_number` and
 `tender_id`. A row whose `changes_notice` is set corrects an earlier notice, which stays stored.
 Each winner of a `framework` agreement can carry the same ceiling, so the [marts](#marts) never add

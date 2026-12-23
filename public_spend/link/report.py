@@ -28,6 +28,23 @@ def _rates(connection: duckdb.DuckDBPyConnection, title: str, counted: str) -> l
     return lines
 
 
+def _by_year(connection: duckdb.DuckDBPyConnection) -> list[str]:
+    rows = connection.execute(
+        "with awards as ("
+        "select 'ted' as source, row_id, published_on from stg_ted_award union all "
+        "select 'bzp', row_id, published_on from stg_bzp_award) "
+        "select source, year(published_on), role, count(*), "
+        "count(*) filter (state = 'confirmed'), count(*) filter (state = 'probable') "
+        "from party_link join awards using (source, row_id) where record = 'award' "
+        "group by all order by all"
+    ).fetchall()
+    return ["award parties by year of publication:"] + [
+        f"  {source} {year} {role}: {total}; confirmed {confirmed / total:.1%}, "
+        f"probable {probable / total:.1%}"
+        for source, year, role, total, confirmed, probable in rows
+    ]
+
+
 def link_report(data_dir: Path) -> str:
     """Rates over party rows and over distinct parties, and the methods behind them.
 
@@ -43,6 +60,7 @@ def link_report(data_dir: Path) -> str:
         lines += _rates(
             connection, "distinct parties:", "distinct (stg_party.name, nip, regon)"
         )
+        lines += _by_year(connection)
     lines.append("methods:")
     lines += [f"  {source} {method}: {count}" for source, method, count in methods]
     return "\n".join(lines)

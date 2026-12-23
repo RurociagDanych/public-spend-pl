@@ -1,7 +1,7 @@
 """One daily run: each source on its own, then the build. A failed source stays stale.
 
-Partitions, landing files and checks are those of the single source commands, so a run over an
-explicit date range only has to choose other partitions for ``fetch_partitions``.
+Partitions, landing files and checks are those of the single source commands, and the backfill
+goes through the same ones.
 """
 
 from __future__ import annotations
@@ -24,33 +24,62 @@ from public_spend.landing import AlreadyRunning, Partition, land, partition_path
 from public_spend.marts.build import build
 from public_spend.pipeline import manifest
 from public_spend.privacy import Source
-from public_spend.tally import check
+from public_spend.tally import check, tally
 
 SOURCES = (Source.KRS, Source.TED, Source.BZP, Source.EU_FUNDS)
 # BZP notices of a day can still arrive later.
 BZP_REFETCH_DAYS = 7
+# A recent day listed as empty can be a wrong answer, so it is asked for again.
+EMPTY_REFETCH_DAYS = 14
+# How long to wait for the backfill to finish its partition of a source.
+_BACKFILL_WAIT = 1800
 # After a source refuses a request, no run sends it another one for this long.
 REFUSED_PAUSE = 6 * 3600
 _KRS_FIRST_DAYS = 7
+RUN_LOCK = ".lock"
+BACKFILL_LOCK = ".backfill.lock"
 
 
 @contextlib.contextmanager
-def _run_lock(data_dir: Path) -> Iterator[None]:
+def process_lock(data_dir: Path, name: str, taken: str) -> Iterator[None]:
+    """Hold the lock ``name`` of the pipeline, or raise ``AlreadyRunning`` with ``taken``."""
     directory = data_dir / "pipeline"
     directory.mkdir(parents=True, exist_ok=True)
-    with open(directory / ".lock", "wb") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise AlreadyRunning("pipeline: another daily run is active") from None
+    with open(directory / name, "wb") as handle:
+        for attempt in range(3):
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                # ``locked`` of the other process holds it for an instant.
+                if attempt == 2:
+                    raise AlreadyRunning(taken) from None
+                time.sleep(0.05)
         yield
+
+
+def locked(data_dir: Path, name: str) -> bool:
+    """True while a process holds the lock ``name``."""
+    try:
+        with open(data_dir / "pipeline" / name, "rb") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        return False
+    except BlockingIOError:
+        return True
+    return False
+
+
+def _run_lock(data_dir: Path) -> contextlib.AbstractContextManager[None]:
+    return process_lock(data_dir, RUN_LOCK, "pipeline: another daily run is active")
 
 
 def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def _paused(data_dir: Path, source: Source) -> bool:
+def paused(data_dir: Path, source: Source) -> bool:
+    """True while ``source`` must not be asked after a refusal."""
     until = _read(data_dir / "pipeline" / "pauses.json").get(source.value, 0)
     if source == Source.KRS:
         # The pause of the full run holds for this run too. Its state is only read.
@@ -58,7 +87,8 @@ def _paused(data_dir: Path, source: Source) -> bool:
     return time.time() < until
 
 
-def _pause(data_dir: Path, source: Source) -> None:
+def pause(data_dir: Path, source: Source) -> None:
+    """Keep every run from asking ``source`` for ``REFUSED_PAUSE``."""
     path = data_dir / "pipeline" / "pauses.json"
     manifest.save(path, _read(path) | {source.value: time.time() + REFUSED_PAUSE})
 
@@ -85,14 +115,34 @@ def fetch_partitions(
 
 
 def _fetch_source(
-    data_dir: Path, source: Source, planned: list[Partition], report: Callable[[str], None]
+    data_dir: Path,
+    source: Source,
+    planned: list[Partition],
+    report: Callable[[str], None],
+    sleep: Callable[[float], None],
 ) -> int:
     planned += JOBS[source].partitions()
     again = planned[-BZP_REFETCH_DAYS:] if source == Source.BZP else []
+    if source in (Source.BZP, Source.TED):
+        for partition in planned[-EMPTY_REFETCH_DAYS:]:
+            path = partition_path(data_dir, source, partition)
+            if path.exists() and tally(path, source).source == 0:
+                again = [*again, partition]
     due = [p for p in planned if p in again or not partition_path(data_dir, source, p).exists()]
     if not due:
         return 0
-    return fetch_partitions(data_dir, source, due, Client(source), report)
+    client = Client(source)
+    for waited in range(0, _BACKFILL_WAIT + 1, 10):
+        try:
+            if locked(data_dir, BACKFILL_LOCK):
+                # The backfill may have just sent a request of its own.
+                sleep(POLICIES[source].interval)
+            return fetch_partitions(data_dir, source, due, client, report)
+        except AlreadyRunning:
+            # The backfill releases the source after one partition; another command may not.
+            if waited == _BACKFILL_WAIT or not locked(data_dir, BACKFILL_LOCK):
+                raise
+            sleep(10)
 
 
 def _krs_first(data_dir: Path, today: date) -> date:
@@ -170,18 +220,18 @@ def _run_source(
             report(line)
 
     try:
-        if _paused(data_dir, source):
+        if paused(data_dir, source):
             status, problem = "paused", "an earlier refusal asks for no requests yet"
         elif source == Source.KRS:
             _fetch_krs(data_dir, planned, progress, register, sleep)
-        elif _fetch_source(data_dir, source, planned, progress):
+        elif _fetch_source(data_dir, source, planned, progress, sleep):
             status, problem = "failed", "partitions failed, see missing and the log"
     except AlreadyRunning:
         status, problem = "deferred", "another run of this source holds its lock"
     except (FetchError, Throttled) as error:
         status, problem = "failed", str(error)
         if isinstance(error, Throttled) or error.status in (403, 429):
-            _pause(data_dir, source)
+            pause(data_dir, source)
     except Exception as error:
         # A message can quote a response.
         status, problem = "failed", type(error).__name__

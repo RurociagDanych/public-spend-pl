@@ -69,6 +69,13 @@ def list_notices(client: Client, day: date, notice_type: str) -> list[dict]:
     raise Incomplete("the list did not end")
 
 
+def count_notices(client: Client, first: date, last: date) -> int:
+    """How many notices of the read types BZP counts from ``first`` to ``last``, both included."""
+    window = _window(first) | {"PublicationDateTo": _window(last)["PublicationDateTo"]}
+    rows = json.loads(client.get(f"{URL}/stats", window))
+    return sum(r["numberOfNotices"] for r in rows if r["noticeType"] in (CONTRACT, RESULT))
+
+
 def day_notices(client: Client, day: date) -> dict[str, list[dict]]:
     """The notices of both types published on ``day``.
 

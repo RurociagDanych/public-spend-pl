@@ -43,8 +43,8 @@ def _errors(skip: type[Exception] | tuple[type[Exception], ...]) -> tuple[type[E
 
 
 def skipped_errors(job: Job) -> tuple[type[Exception], ...]:
-    """What leaves one partition for the next run: the source's own errors and failed checks."""
-    return (*_errors(job.skip), QualityError)
+    """What leaves one partition for the next run: failed requests, checks and the source's own."""
+    return (*_errors(job.skip), QualityError, FetchError)
 
 
 def main(argv: list[str] | None = None) -> int:
