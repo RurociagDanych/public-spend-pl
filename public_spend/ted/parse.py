@@ -135,6 +135,7 @@ def parse_notice(body: bytes) -> list[Award]:
         "published_on": _date(extension, "Publication/PublicationDate"),
         "notice_id": f"{_text(root, 'ID')}-{_text(root, 'VersionID')}",
         "changes_notice": changed[0].text if changed else None,
+        "procedure_id": _text(root, "ContractFolderID"),
     }
     public = _public_bodies(root)
     # Some notices give one lot several results that name one contract, so tenders are gathered

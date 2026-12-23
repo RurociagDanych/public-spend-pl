@@ -14,6 +14,7 @@ from public_spend.marts.publish import ALLOWED, PUBLISHED, UnexpectedColumns
 from public_spend.privacy import Drop, Reason, Record, Source
 
 DAY = date(2026, 1, 5)
+PROCEDURE = "-".join(("0" * 8, "0000", "4000", "8000", "0" * 11 + "{}"))
 ZOO = "SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ"
 
 
@@ -204,9 +205,17 @@ def data_dir(tmp_path_factory):
         # One company under two organisation numbers of the notice.
         *_contract_award(202, [beta, beta], value="70", tenderers=2),
         *_contract_award(203, [alfa, beta], value="30", tenderers=2),
-        *_contract_award(204, [alfa], value="20000000000"),
+        *_contract_award(204, [alfa], value="1000000000.01"),
+        # A later notice lists the contract of 205 again.
+        *_contract_award(205, [beta], value="90", procedure_id=PROCEDURE.format(1)),
+        *_contract_award(
+            206, [beta], value="90", procedure_id=PROCEDURE.format(1), published_on=date(2026, 1, 6)
+        ),
+        # Another procedure with the same price and day is another contract.
+        *_contract_award(207, [beta], value="90", procedure_id=PROCEDURE.format(2)),
     ]
     _land(path, Source.TED, Partition.of_day(DAY), [*awards, *contracts, awards[0]])
+    _land(path, Source.TED, Partition.of_day(date(2026, 1, 6)), [])
     notice = privacy.bzp_notice(
         {
             "notice_number": "2026/BZP 00000001",
@@ -240,7 +249,7 @@ def data_dir(tmp_path_factory):
             path,
             Source.EU_FUNDS,
             Partition.of_resource(3, resource, DAY),
-            [_project(2, f"{name} sp. z o.o.", "100")],
+            [_project(2, f"{name} sp. z o.o.", "2000000000")],
         )
     assert build(path, quiet=True), "a model or a dbt test failed"
     return path
@@ -338,11 +347,14 @@ def test_each_award_is_summed_once_or_says_why_not(data_dir):
     )
     assert _published(data_dir, query) == [
         ("201-2026", "Alfa sp. z o.o.", 500, "counted", False),
-        ("202-2026", "Beta sp. z o.o.", 70, "counted", True),
+        ("202-2026", "Beta sp. z o.o.", 70, "counted", False),
         ("2026/BZP 00000011", "Alfa sp. z o.o.", 500, "also_in_ted", False),
         ("2026/BZP 00000012", "Alfa sp. z o.o.", 500, "counted", False),
         ("203-2026", "Alfa sp. z o.o.", 30, "counted", True),
-        ("203-2026", "Beta sp. z o.o.", None, "no_value", True),
+        ("203-2026", "Beta sp. z o.o.", None, "joint_partner", True),
+        ("205-2026", "Beta sp. z o.o.", 90, "repeated", False),
+        ("206-2026", "Beta sp. z o.o.", 90, "counted", False),
+        ("207-2026", "Beta sp. z o.o.", 90, "counted", False),
     ]
     query = (
         "select value_status, value is not null, summable_value from award "
@@ -351,9 +363,9 @@ def test_each_award_is_summed_once_or_says_why_not(data_dir):
     assert _published(data_dir, query) == [
         ("framework", True, None),
         ("framework", True, None),
-        ("implausible", True, None),
         # The fixture's correcting row has no currency, so it cannot be added up.
         ("no_value", True, None),
+        ("out_of_range", True, None),
     ]
 
 
@@ -362,33 +374,33 @@ def test_buyer_and_company_totals(data_dir):
         "select buyer.awards, sum(summable_value)::int from award join buyer using (buyer_id) "
         f"where buyer.nip = '{nip(70)}' group by all"
     )
-    assert _published(data_dir, query) == [(7, 1100)]
+    assert _published(data_dir, query) == [(10, 1280)]
     query = (
-        "select awards_won, grants_received, sum(summable_value)::int from company "
+        "select awards_won, grants_received, sum(summable_company_value)::int from company "
         f"join award on winner_krs = krs where krs = '{krs(1)}' and buyer_id = 'nip:{nip(70)}' "
         "group by all"
     )
-    # Its grants are linked by name only, which is never shown.
+    # Its grants are linked by name only, which is never shown. The joint bid of 30 is left out.
     ((won, received, total),) = _published(data_dir, query)
-    assert (won >= 5, received, total) == (True, 0, 1030)
+    assert (won >= 5, received, total) == (True, 0, 1000)
 
 
-def test_grants_and_months_leave_out_implausible_amounts(data_dir):
+def test_grants_and_months_leave_out_amounts_out_of_range(data_dir):
     query = (
         "select value_status, summable_value::int, beneficiary_krs from \"grant\" order by all"
     )
     assert _published(data_dir, query) == [
-        ("counted", 100, None),
-        ("implausible", None, None),
+        ("counted", 2000000000, None),
+        ("out_of_range", None, None),
     ]
     query = (
-        "select source, total_value::int, implausible_records from monthly_summary "
+        "select source, total_value::int, out_of_range_records from monthly_summary "
         "where currency = 'PLN' order by all"
     )
     assert _published(data_dir, query) == [
         ("bzp", 500, 0),
-        ("eu_funds", 100, 1),
-        ("ted", 600, 1),
+        ("eu_funds", 2000000000, 1),
+        ("ted", 780, 1),
     ]
 
 
@@ -403,6 +415,11 @@ def test_source_status_reconciles_landed_published_and_dropped(data_dir):
         ("krs", 0, True, 0),
         ("ted", 0, True, 0),
     ]
+
+
+def test_a_finished_day_without_rows_is_not_missing(data_dir):
+    query = "select files, last_date, missing_days from source_status where source = 'ted'"
+    assert _published(data_dir, query) == [(2, date(2026, 1, 6), 0)]
 
 
 @pytest.mark.parametrize("failure", ["dbt", "column"])

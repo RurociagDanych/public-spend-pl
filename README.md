@@ -139,14 +139,21 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 
 Rules for totals:
 
-- Add up `summable_value` (`summable_eu_amount` for grants) only, per currency. Nothing is
+- Add up `summable_value` (`summable_eu_amount` for grants) only, and `summable_company_value` for
+  a company, per currency. Nothing is
   converted. `value` is the amount as published; `value_status` says why it is not summed.
 - `framework`: a framework agreement gives a ceiling, not spending, so it enters no total.
-- Joint bids: one row carries the value, so a total counts it once. A company total therefore
-  holds the whole value for that one bidder; `joint_bid` marks such rows.
-- `implausible`: below zero, or above PLN 10 billion (2.5 billion in any other currency). The row
-  stays and is counted in `monthly_summary` and `source_status`. The rule only catches amounts
-  that cannot be right; wrong amounts below the cap remain.
+- Joint bids: one row carries the value, so a buyer or month counts it once; the other bidders are
+  `joint_partner`. The notices do not give the shares, so no company total holds a joint bid: show
+  those awards beside the total. `joint_bid` marks them.
+- `out_of_range`: below zero, or an award above PLN 1 billion (250 million in any other currency),
+  or a grant above PLN 10 billion (2.5 billion). Many awards above that are source errors, such as
+  a lost decimal comma or a NIP typed as the value, but some are real. The row stays with its
+  published amount and is counted in `monthly_summary` and `source_status`. Say next to a total
+  that it leaves these out; wrong amounts below the limit remain.
+- An award to a sole trader is never stored, so it is missing from the total of its buyer.
+- `repeated`: a TED row with the procedure, winner, lot, value, currency and contract date of a row
+  in a later notice, which keeps the value. Buyers list earlier contracts again in new notices.
 - TED and BZP overlap: a BZP row with the buyer, winner, value, currency and contract date of a
   counted TED row is `also_in_ted`. A procedure described differently in the two is not found, so
   show totals per source, as `monthly_summary` does.

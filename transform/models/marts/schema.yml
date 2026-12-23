@@ -38,7 +38,14 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: [counted, no_value, framework, implausible, also_in_ted]
+                values:
+                  - counted
+                  - no_value
+                  - joint_partner
+                  - framework
+                  - out_of_range
+                  - repeated
+                  - also_in_ted
   - name: buyer
     columns:
       - name: buyer_id
@@ -64,7 +71,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: [counted, no_value, implausible]
+                values: [counted, no_value, out_of_range]
   - name: monthly_summary
     columns:
       - name: source

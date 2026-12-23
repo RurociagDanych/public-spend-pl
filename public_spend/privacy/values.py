@@ -170,7 +170,8 @@ krs = _matching(r"\d{10}")
 pkd = _matching(r"\d{2}\.\d{2}\.[A-Z]")
 bzp_notice_number = _matching(r"\d{4}/BZP \d{8}(?:/\d{2})?")
 ted_publication_number = _matching(r"\d{1,8}-\d{4}")
-_UUID_VERSION = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}-\d{2}"
+_UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+_UUID_VERSION = rf"{_UUID}-\d{{2}}"
 
 
 def _shaped(pattern: str) -> Validator:
@@ -185,6 +186,7 @@ def _shaped(pattern: str) -> Validator:
 
 
 ted_notice_id = _shaped(_UUID_VERSION)
+ted_procedure_id = _shaped(_UUID)
 ted_notice_reference = _shaped(rf"\d{{1,8}}-\d{{4}}|{_UUID_VERSION}")
 ted_tender_id = _matching(r"TEN-\d{4}")
 contract_notice_type = _matching(r"ContractNotice")

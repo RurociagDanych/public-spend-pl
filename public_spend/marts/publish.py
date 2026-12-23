@@ -16,7 +16,8 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     "award": (
         *("award_id", "source", "notice_number", "lot_number", "cpv", "published_on"),
         *("awarded_on", "concluded_on", "buyer_id", "winner_name", "winner_krs", "joint_bid"),
-        *("framework", "value", "currency", "summable_value", "value_status"),
+        *("framework", "value", "currency", "summable_value"),
+        *("summable_company_value", "value_status"),
     ),
     "buyer": ("buyer_id", "name", "nip", "regon", "krs", "awards"),
     "grant": (
@@ -26,12 +27,12 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     ),
     "monthly_summary": (
         *("month", "source", "currency", "records", "counted_records", "total_value"),
-        *("total_eu_amount", "implausible_records"),
+        *("total_eu_amount", "out_of_range_records"),
     ),
     "source_status": (
         *("source", "files", "first_date", "last_date", "missing_days", "landed_records"),
         *("published_records", "superseded_or_repeated", "dropped_by_filter", "unreadable"),
-        "implausible_values",
+        "out_of_range_values",
     ),
 }
 

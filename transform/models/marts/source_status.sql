@@ -18,6 +18,17 @@ with landed as (
     {% endfor %}
 ),
 
+-- Listed from the directory: a finished day without a row, such as a weekend of TED, has a file.
+listed as (
+    {% for source, _ in sources %}
+    select
+        '{{ source }}' as source,
+        regexp_replace(parse_filename(file, false, 'system'), '\.jsonl\.gz$', '') as file_stem
+    from glob('{{ var("landing") | replace("'", "''") }}/{{ source }}/*.jsonl.gz')
+    {% if not loop.last %}union all{% endif %}
+    {% endfor %}
+),
+
 files as (
     select
         source,
@@ -26,7 +37,8 @@ files as (
             try_cast(nullif(regexp_extract(file_stem, '\d{4}-\d{2}-\d{2}'), '') as date),
             max(retrieved_on)
         ) as day
-    from landed
+    from listed
+    left join landed using (source, file_stem)
     group by source, file_stem
 ),
 
@@ -60,11 +72,11 @@ counts as (
 ),
 
 published as (
-    select source, count(*) as records, count(*) filter (value_status = 'implausible') as flagged
+    select source, count(*) as records, count(*) filter (value_status = 'out_of_range') as flagged
     from {{ ref('award') }}
     group by source
     union all
-    select 'eu_funds', count(*), count(*) filter (value_status = 'implausible')
+    select 'eu_funds', count(*), count(*) filter (value_status = 'out_of_range')
     from {{ ref('grant') }}
     union all
     select 'krs', count(*), 0 from {{ ref('company') }}
@@ -82,7 +94,7 @@ select
     counts.landed_records - coalesce(published.records, 0) as superseded_or_repeated,
     counts.dropped_by_filter,
     counts.unreadable,
-    coalesce(published.flagged, 0) as implausible_values
+    coalesce(published.flagged, 0) as out_of_range_values
 from spans
 inner join counts using (source)
 left join published using (source)

@@ -4,6 +4,7 @@ from {{ ref('award') }}
 where
     (summable_value is not null) <> (value_status = 'counted')
     or (framework and summable_value is not null)
+    or summable_company_value is distinct from case when not joint_bid then summable_value end
 union all
 select source || ':' || coalesce(currency, '')
 from {{ ref('monthly_summary') }}

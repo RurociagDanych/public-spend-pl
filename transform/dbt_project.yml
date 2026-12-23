@@ -14,6 +14,8 @@ models:
 vars:
   # Directory of the landing files; public_spend.link passes it.
   landing: ""
-  # The plausibility rule, see macros/plausibility.sql.
-  plausible_max_pln: 10000000000
-  plausible_max_other: 2500000000
+  # The largest single amounts that enter a total, see macros/amount_range.sql.
+  award_max_pln: 1000000000
+  award_max_other: 250000000
+  grant_max_pln: 10000000000
+  grant_max_other: 2500000000

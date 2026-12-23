@@ -13,7 +13,6 @@ import json
 from collections import Counter
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 from public_spend import privacy
 from public_spend.bzp.contract import parse_contract
@@ -37,7 +36,8 @@ class Incomplete(Exception):
 
 def history_days(today: date | None = None) -> list[Partition]:
     """The finished publication days of the last twelve months, oldest first."""
-    today = today or datetime.now(ZoneInfo("Europe/Warsaw")).date()
+    # Days are cut in UTC: after midnight in Warsaw the UTC day before is still growing.
+    today = today or datetime.now(UTC).date()
     return [Partition.of_day(today - timedelta(days=n)) for n in range(HISTORY_DAYS, 0, -1)]
 
 

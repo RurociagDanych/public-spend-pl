@@ -16,6 +16,6 @@ select
     count(summable_value) as counted_records,
     sum(summable_value) as total_value,
     sum(eu) as total_eu_amount,
-    count(*) filter (value_status = 'implausible') as implausible_records
+    count(*) filter (value_status = 'out_of_range') as out_of_range_records
 from rows
 group by all

@@ -2,7 +2,7 @@
 with rows as (
     select
         *,
-        {{ implausible('value', 'currency') }} as implausible
+        {{ out_of_range('grant', 'value', 'currency') }} as out_of_range
     from {{ ref('stg_eu_funds_project') }}
 )
 
@@ -18,13 +18,13 @@ select
     rows.value,
     rows.eu_amount,
     rows.currency,
-    case when not rows.implausible and rows.currency is not null then rows.value end
+    case when not rows.out_of_range and rows.currency is not null then rows.value end
         as summable_value,
-    case when not rows.implausible and rows.currency is not null then rows.eu_amount end
+    case when not rows.out_of_range and rows.currency is not null then rows.eu_amount end
         as summable_eu_amount,
     case
         when rows.value is null or rows.currency is null then 'no_value'
-        when rows.implausible then 'implausible'
+        when rows.out_of_range then 'out_of_range'
         else 'counted'
     end as value_status
 from rows

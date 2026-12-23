@@ -18,6 +18,7 @@ select
     {{ field('publication_number') }} as publication_number,
     {{ field('notice_id') }} as notice_id,
     {{ field('changes_notice') }} as changes_notice,
+    {{ field('procedure_id') }} as procedure_id,
     coalesce(
         {{ field('publication_number') }} in (select reference from changed)
         or {{ field('notice_id') }} in (select reference from changed),

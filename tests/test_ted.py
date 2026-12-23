@@ -150,6 +150,7 @@ def notice():
         "ContractAwardNotice",
         tag("UBLExtensions", extension),
         tag("ID", UUID),
+        tag("ContractFolderID", UUID),
         tag("VersionID", "01"),
         tag("ContractingParty", buyer),
         tag("ProcurementProjectLot", criteria),
@@ -180,6 +181,7 @@ def test_winners_are_joined_by_identifier_and_a_joint_value_counts_once():
     assert (first["publication_number"], first["notice_id"]) == ("123-2026", f"{UUID}-01")
     assert (first["buyer_name"], first["buyer_regon"]) == ("Gmina Testowo", REGON)
     assert (first["winner_nip"], first["changes_notice"]) == (None, None)
+    assert first["procedure_id"] == UUID
     assert first["published_on"] == DAY
     assert (first["awarded_on"], first["concluded_on"]) == (date(2025, 12, 1), date(2025, 12, 9))
 

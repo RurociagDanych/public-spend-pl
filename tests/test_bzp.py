@@ -1,6 +1,6 @@
 import gzip
 import json
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
@@ -591,6 +591,16 @@ def test_free_text_in_a_nested_contract_field_never_passes():
     )
 
     assert PERSON not in str(dict(record.fields))
+
+
+def test_the_utc_day_in_progress_is_not_a_finished_day(monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 5, 23, 30, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(collect, "datetime", Clock)
+    assert collect.history_days()[-1].day == date(2026, 1, 4)
 
 
 def test_history_is_the_last_twelve_months_of_finished_days():

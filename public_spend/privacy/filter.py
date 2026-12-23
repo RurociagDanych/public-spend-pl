@@ -230,6 +230,7 @@ def ted_award(parsed: Mapping, known_ids: Container[str]) -> Record:
         "publication_number": values.ted_publication_number,
         "notice_id": values.ted_notice_id,
         "changes_notice": values.ted_notice_reference,
+        "procedure_id": values.ted_procedure_id,
         "tender_id": values.ted_tender_id,
         "tenderers": values.count,
         "framework": values.flag,
