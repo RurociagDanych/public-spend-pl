@@ -73,6 +73,8 @@ linked as (
         buyers.buyer_id,
         {{ canonical_name('single.winner_name') }} as winner_canonical,
         links.confirmed_krs as winner_krs,
+        case when {{ var('show_probable_links') }} then links.probable_krs end
+            as winner_probable_krs,
         case
             when single.value is null and single.joint_bid and single.tender_has_value
                 then 'joint_partner'
@@ -143,6 +145,7 @@ select
     buyer_id,
     winner_name,
     winner_krs,
+    winner_probable_krs,
     joint_bid,
     framework,
     value,

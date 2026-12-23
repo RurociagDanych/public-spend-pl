@@ -385,6 +385,14 @@ def test_buyer_and_company_totals(data_dir):
     assert (won >= 5, received, total) == (True, 0, 1000)
 
 
+def test_links_by_name_are_not_published_while_the_switch_is_off(data_dir):
+    query = (
+        "select (select count(winner_probable_krs) from award), "
+        '(select count(beneficiary_probable_krs) from "grant")'
+    )
+    assert _published(data_dir, query) == [(0, 0)]
+
+
 def test_grants_and_months_leave_out_amounts_out_of_range(data_dir):
     query = (
         "select value_status, summable_value::int, beneficiary_krs from \"grant\" order by all"

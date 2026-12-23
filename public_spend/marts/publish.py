@@ -15,14 +15,16 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     ),
     "award": (
         *("award_id", "source", "notice_number", "lot_number", "cpv", "published_on"),
-        *("awarded_on", "concluded_on", "buyer_id", "winner_name", "winner_krs", "joint_bid"),
+        *("awarded_on", "concluded_on", "buyer_id", "winner_name", "winner_krs",
+          "winner_probable_krs", "joint_bid"),
         *("framework", "value", "currency", "summable_value"),
         *("summable_company_value", "value_status"),
     ),
     "buyer": ("buyer_id", "name", "nip", "regon", "krs", "awards"),
     "grant": (
         *("grant_id", "contract_number", "programme", "fund", "beneficiary_name"),
-        *("beneficiary_krs", "started_on", "ended_on", "value", "eu_amount", "currency"),
+        *("beneficiary_krs", "beneficiary_probable_krs", "started_on", "ended_on", "value"),
+        *("eu_amount", "currency"),
         *("summable_value", "summable_eu_amount", "value_status"),
     ),
     "monthly_summary": (

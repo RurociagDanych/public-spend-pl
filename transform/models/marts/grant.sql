@@ -13,6 +13,8 @@ select
     rows.fund,
     rows.beneficiary_name,
     links.confirmed_krs as beneficiary_krs,
+    case when {{ var('show_probable_links') }} then links.probable_krs end
+        as beneficiary_probable_krs,
     rows.started_on,
     rows.ended_on,
     rows.value,

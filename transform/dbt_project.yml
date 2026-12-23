@@ -19,3 +19,6 @@ vars:
   award_max_other: 250000000
   grant_max_pln: 10000000000
   grant_max_other: 2500000000
+  # The single switch for links by name. Off, their columns are empty in the published file and the
+  # portal shows none; turn on only when the register holds the full KRS run.
+  show_probable_links: false
