@@ -36,10 +36,13 @@ is not personal data. This is the project's reading, not legal advice.
 
 | Party | Stored |
 |---|---|
-| Shown to be a legal entity or public body: the legal form in its name, the public body class that TED or BZP gives for a buyer, or a name that opens like an institution ("Gmina ...", "Fundacja ...") | everything, even with a surname in the name |
+| Shown to be a legal entity or public body: the legal form in its name, the public body class that TED or BZP gives for a buyer, a name that opens like an institution ("Gmina ..."), or a foundation, association or cooperative by name ("Fundacja ...", "Stowarzyszenie ...", "Spółdzielnia ...") | everything, even with a surname in the name |
 | Named with a first name and surname, in either order, inflected or as an initial; flagged as a natural person by TED; holding a PESEL; or described as a sole trader ("prowadząca działalność") | `[masked]` in place of the name, nothing else |
 | Anything else, such as a trade name or a civil partnership without a person's name | the name and country, no NIP, REGON, locality or voivodeship |
 
+- A foundation, association or cooperative is a legal person: with its Polish word in the name it is
+  stored in full, NIP and REGON included, even when named after a person. A person named before that
+  word, a second party, a civil partnership or sole trader wording still counts against it.
 - An institution may carry a patron: "Szkoła im. Jana ..." is no person. The inflected form counts as
   a patron after "im." or in the name of a proven institution, and as a person everywhere else.
 - When it is unclear whether words are a person's name, the party is masked. For a party that nothing

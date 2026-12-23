@@ -107,10 +107,6 @@ _LOCAL_BODY = (
 
 # Forms that open a name.
 _OPENINGS = (
-    r"fundacja",
-    r"stowarzyszenie",
-    r"(?:(?:okregowa|gminna|powszechna|rolnicza|wojewodzka|regionalna) )?spoldzielnia",
-    r"bank spoldzielczy",
     r"gmina",
     r"miasto stoleczne",
     r"miasto i gmina",
@@ -135,6 +131,11 @@ _OPENINGS = (
     rf"(?:{_LOCAL_BODY}|szpital|urzad|inspektorat|fundusz|dom pomocy"
     r"|zaklad (?:komunikacji|gospodarki|wodociagow|uslug komunalnych|opieki|komunalny))",
     r"szpital (?:powiatowy|wojewodzki|specjalistyczny|uniwersytecki|kliniczny)",
+)
+
+# Foundations, associations and cooperatives are legal persons, whomever they are named after.
+_LEGAL_PERSON = re.compile(
+    r"(?<![\w.-])(?:fundacja|stowarzyszenie|spoldzielnia|bank spoldzielczy)(?![\w-])"
 )
 
 # Contracting authorities only: a winner with such a name can be a sole trader.
@@ -302,6 +303,14 @@ def _without_address(kept: str, rest: str) -> str:
     return _HOUSE.sub("", kept).rstrip(" ,")
 
 
+def _names_legal_person(folded: str) -> bool:
+    """True for a foundation, association or cooperative by name, with no person before the word."""
+    found = _LEGAL_PERSON.search(folded)
+    if not found or found[0] == folded:
+        return False
+    return not may_name_person(folded[: found.start()].strip())
+
+
 def _values(value: object, depth: int = 0) -> list[str]:
     if isinstance(value, Mapping):
         value = list(value.values())
@@ -355,6 +364,8 @@ def _is_entity(name: str, party: Mapping, known_ids: Container[str], buyer: bool
     if _MIXED.search(folded) or "," in head or _ANY_POLISH.search(fold(head)):
         return False
     if has_form and re.search(r"\w", head):
+        return True
+    if _names_legal_person(fold(head)):
         return True
     # An institution can have a patron, so only the nominative speaks against it from here on.
     if person is Person.NOMINATIVE:
