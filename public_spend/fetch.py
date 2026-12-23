@@ -141,6 +141,7 @@ class Client:
         *,
         attempts: int | None = None,
         data: bytes | None = None,
+        isolated: bool = False,
     ) -> Response:
         """Return the answer of a successful GET.
 
@@ -149,7 +150,27 @@ class Client:
         a row, on a 403, or when the source asks for a longer pause than ``backoff_cap`` or names
         it in a form other than seconds. A 404 is an
         answer of a working source, so it ends such a row like a success does.
+
+        The failures of an ``isolated`` request, one broken resource, do not add to that row.
+        Give it ``attempts`` below ``max_failures``.
         """
+        before = self._failures
+        if isolated:
+            self._failures = 0
+        try:
+            return self._fetch(url, params, attempts, data)
+        except FetchError:
+            if isolated:
+                self._failures = before
+            raise
+
+    def _fetch(
+        self,
+        url: str,
+        params: Mapping[str, object] | None,
+        attempts: int | None,
+        data: bytes | None,
+    ) -> Response:
         failed = 0
         if params:
             url = f"{url}?{urllib.parse.urlencode(params)}"

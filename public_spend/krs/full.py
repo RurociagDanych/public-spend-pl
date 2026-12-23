@@ -22,9 +22,9 @@ from pathlib import Path
 from public_spend.fetch import FetchError, SourceStopped
 from public_spend.krs.api import EARLIEST_BULLETIN, Register, Throttled
 from public_spend.krs.collect import (
+    BROKEN_IN_A_ROW,
     FULL_RANGE,
     Collector,
-    bulletin_numbers,
     refresh_days,
     sample_batches,
 )
@@ -167,7 +167,6 @@ class _Run:
             refresh_days(
                 self.data_dir,
                 self.collector,
-                self.register,
                 first,
                 today,
                 today,
@@ -189,16 +188,24 @@ class _Run:
             day += timedelta(days=1)
 
     def listed(self) -> list[int]:
-        """The numbers of all bulletins before the first run, frozen once gathered."""
+        """The numbers of all bulletins before the first run, frozen once gathered.
+
+        The reading is saved about once a month of days, so that a restart goes on from there.
+        """
         path = self.directory / "listed.json"
         if path.exists():
             return _read(path)
-        today, day, found, missing = self.today(), EARLIEST_BULLETIN, set(), []
+        checkpoint = self.directory / "listing.json"
+        saved = _read(checkpoint, {})
+        day = date.fromisoformat(saved.get("next", EARLIEST_BULLETIN.isoformat()))
+        found = set(saved.get("found", []))
+        missing = [date.fromisoformat(text) for text in saved.get("missing", [])]
+        broken = saved.get("broken", [])
+        today, saved_at = self.today(), day
         while day < today:
             self.check_disk()
             try:
-                body = self.register.bulletin(day)
-                numbers = None if body is None else bulletin_numbers(body)
+                numbers = self.collector.bulletin(day)
             except SourceStopped:
                 raise
             except (FetchError, ValueError) as error:
@@ -206,6 +213,7 @@ class _Run:
                 # quote the body.
                 problem = error if isinstance(error, FetchError) else "not a list of numbers"
                 self.report(f"krs {day}: {problem}")
+                broken.append(day.isoformat())
                 numbers = None
             if numbers is None:
                 missing.append(day)
@@ -214,12 +222,28 @@ class _Run:
             if day.day == 1:
                 self.report(f"krs: bulletins read up to {day}, {len(found)} numbers")
             day += timedelta(days=1)
+            # Not inside a short row of broken days: it may be the start of an outage.
+            if (day - saved_at).days >= 30 and self.collector.broken % BROKEN_IN_A_ROW == 0:
+                _save(
+                    checkpoint,
+                    {
+                        "next": day.isoformat(),
+                        "found": sorted(found),
+                        "missing": [each.isoformat() for each in missing],
+                        "broken": broken,
+                    },
+                )
+                saved_at = day
         numbers = sorted(number for number in found if 0 < number <= 2 * FULL_RANGE)
         late = [day for day in missing if today - day <= timedelta(days=3)]
         self.state["refresh_from"] = min([today, *late]).isoformat()
         self.state["upper"] = max([FULL_RANGE, *numbers[-1:]])
+        self.state["broken_bulletins"] = broken
         self.save_state()
         _save(path, numbers)
+        checkpoint.unlink(missing_ok=True)
+        if broken:
+            self.report(f"krs: {len(broken)} bulletin days not read: {', '.join(broken)}")
         return numbers
 
     def run(self) -> None:
@@ -320,6 +344,8 @@ def status(data_dir: Path) -> str:
         age = (time.time() - manifest.stat().st_mtime) / 60
         lines.append(f"last partition recorded {age:.0f} minutes ago")
     lines += pause
+    if broken := state.get("broken_bulletins"):
+        lines.append(f"bulletin days not read: {len(broken)}: {', '.join(broken)}")
     lines.append(f"numbers in error: {len(errors)}")
     lines += [f"  {number}" for number in sorted(errors)]
     return "\n".join(lines)

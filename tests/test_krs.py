@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from public_spend import privacy
-from public_spend.fetch import Response, SourceStopped
+from public_spend.fetch import FetchError, Response, SourceStopped
 from public_spend.krs import __main__ as cli
 from public_spend.krs import collect, full
 from public_spend.krs.api import Register, Throttled
@@ -338,9 +338,7 @@ def test_commands_need_a_data_directory_and_hide_messages(monkeypatch, tmp_path,
         assert cli.main(["run"]) == code
 
 
-def test_full_run_reuses_the_sample_retries_errors_and_resumes(
-    small_sample, monkeypatch, tmp_path
-):
+def test_full_run_reuses_the_sample_retries_errors_and_resumes(small_sample, monkeypatch, tmp_path):
     for module in (collect, full):
         monkeypatch.setattr(module, "FULL_RANGE", 20)
     monkeypatch.setattr(full, "BLOCK", 10)
@@ -403,3 +401,85 @@ def test_broken_bulletins_neither_stop_the_run_nor_hide_later_days(
     assert partition_path(tmp_path, Source.KRS, Partition.of_day(days[2])).exists()
     assert not partition_path(tmp_path, Source.KRS, Partition.of_day(days[0])).exists()
     assert "of 40 numbers" in full.status(tmp_path)
+
+
+# Five broken days in a row, as the service showed them.
+BROKEN = [f"2026-11-{day}" for day in (21, 22, 23, 24, 25)]
+
+
+def bulletin_days(service):
+    return [number_of(url) for url in service.urls if "Biuletyn" in url]
+
+
+def test_broken_bulletin_days_are_passed_over_and_the_reading_resumes(monkeypatch, tmp_path):
+    for module in (collect, full):
+        monkeypatch.setattr(module, "FULL_RANGE", 20)
+    monkeypatch.setattr(collect, "SAMPLE_SIZE", 0)
+    monkeypatch.setattr(full, "BLOCK", 20)
+    monkeypatch.setattr(full, "EARLIEST_BULLETIN", date(2026, 10, 1))
+    outage, blocked = [], {"2026-12-10": Response(429)}
+
+    def answer(url):
+        day = number_of(url)
+        if outage and ("Biuletyn" not in url or day >= outage[0]):
+            return Response(500)
+        if "Biuletyn" not in url:
+            return found(url)
+        return blocked.get(day) or Response(500 if day in BROKEN else 200, b"[]")
+
+    service = Service(answer)
+
+    def go():
+        full.run(tmp_path, service.register(), lambda: TODAY, lambda line: None, 0)
+
+    now = [0.0]
+    monkeypatch.setattr(full.time, "time", lambda: now[0])
+    outage.append("2026-11-05")
+    with pytest.raises(SourceStopped):
+        go()
+    outage.clear()
+    now[0] += 1e6
+    service.urls.clear()
+    with pytest.raises(Throttled):
+        go()
+    # Nothing of the outage was saved as read.
+    assert bulletin_days(service)[0] == "2026-10-31"
+
+    blocked.clear()
+    now[0] += 1e6
+    service.urls.clear()
+    go()
+    assert bulletin_days(service)[0] == "2026-11-30"
+    text = full.status(tmp_path)
+    assert f"bulletin days not read: 5: {', '.join(BROKEN)}" in text
+    assert "20 of 20 numbers" in text
+
+
+def test_daily_refresh_passes_broken_days_but_stops_on_an_outage(tmp_path):
+    service = Service(lambda url: Response(500 if number_of(url) in BROKEN else 200, b"[]"))
+    service.answer = lambda url, ok=service.answer: found(url) if "Odpis" in url else ok(url)
+
+    def go():
+        collect.refresh(
+            tmp_path, service.register(), date(2026, 11, 20), date(2026, 11, 27), TODAY, str
+        )
+
+    for asked in (8, 5):
+        service.urls.clear()
+        with pytest.raises(FetchError) as caught:
+            go()
+        assert not isinstance(caught.value, SourceStopped)
+        assert len(set(bulletin_days(service))) == asked
+    assert len(list((tmp_path / "landing" / "krs").glob("*.gz"))) == 3
+
+    service.answer = lambda url: Response(500)
+    with pytest.raises(SourceStopped):
+        go()
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_throttle_or_block_of_a_bulletin_still_stops(status):
+    service = Service(lambda url: Response(status))
+    with pytest.raises((Throttled, SourceStopped)):
+        service.register().bulletin(TODAY)
+    assert len(service.urls) == 1

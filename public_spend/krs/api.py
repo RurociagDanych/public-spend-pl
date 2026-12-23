@@ -64,10 +64,13 @@ class Register:
         return ("empty", b"") if answer.status == 204 else ("found", answer.body)
 
     def bulletin(self, day: date) -> bytes | None:
-        """Return the bulletin of ``day``, or None when the service has none for it."""
+        """Return the bulletin of ``day``, or None when the service has none for it.
+
+        A day that fails does not count towards stopping the client; 403 and 429 still stop.
+        """
         try:
             url = f"{BASE_URL}/Krs/Biuletyn/{day.isoformat()}"
-            return self._client.fetch(url, attempts=_ATTEMPTS).body
+            return self._client.fetch(url, attempts=_ATTEMPTS, isolated=True).body
         except FetchError as error:
             if error.status == 404 and not isinstance(error, SourceStopped):
                 return None

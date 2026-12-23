@@ -27,6 +27,9 @@ SAMPLE_SIZE = 10_000
 SEED = 20261222
 BATCH = 100
 _ERRORS_IN_A_ROW = 5
+# After this many broken bulletin days in a row an extract shows whether the service works.
+BROKEN_IN_A_ROW = 5
+_PROBE = "0000000001"
 # A bulletin missing this recently may only be late, so the day is asked for again.
 UNSETTLED_DAYS = 3
 
@@ -40,6 +43,27 @@ class Collector:
         self._errors = 0
         # A number known to answer: it tells a broken number from a broken service.
         self.canary = canary
+        self.broken = 0
+
+    def bulletin(self, day: date) -> list[str] | None:
+        """The numbers of the bulletin of ``day``, or None when there is none.
+
+        Raises ``FetchError`` or ``ValueError`` for a broken day and ``SourceStopped`` when
+        extracts fail too, which is an outage.
+        """
+        try:
+            body = self._register.bulletin(day)
+            numbers = None if body is None else bulletin_numbers(body)
+        except SourceStopped:
+            raise
+        except (FetchError, ValueError):
+            self.broken += 1
+            if self.broken % BROKEN_IN_A_ROW == 0:
+                if self._register.extract(self.canary or _PROBE)[0] == "error":
+                    raise SourceStopped(Source.KRS, None, "bulletins and extracts fail") from None
+            raise
+        self.broken = 0
+        return numbers
 
     def collect(self, numbers: Sequence[str]) -> Iterator[Record | Drop]:
         """One item per number, then the batch record with what the numbers cost."""
@@ -132,13 +156,12 @@ def refresh(
 ) -> None:
     """Refetch the numbers changed on each finished day from ``first`` to ``last``."""
     with source_lock(data_dir, Source.KRS):
-        refresh_days(data_dir, Collector(register, today), register, first, last, today, report)
+        refresh_days(data_dir, Collector(register, today), first, last, today, report)
 
 
 def refresh_days(
     data_dir: Path,
     collector: Collector,
-    register: Register,
     first: date,
     last: date,
     today: date,
@@ -159,8 +182,7 @@ def refresh_days(
             report(f"krs {partition.name}: already finished")
         else:
             try:
-                body = register.bulletin(day)
-                numbers = [] if body is None else bulletin_numbers(body)
+                numbers = collector.bulletin(day)
             except SourceStopped:
                 raise
             except (FetchError, ValueError) as error:
@@ -168,9 +190,10 @@ def refresh_days(
                 # A ValueError is a 200 or 204 that is not a list.
                 status = getattr(error, "status", 200)
             else:
-                if body is None and today - day <= timedelta(days=UNSETTLED_DAYS):
+                if numbers is None and today - day <= timedelta(days=UNSETTLED_DAYS):
                     report(f"krs {partition.name}: no bulletin yet")
                 else:
+                    numbers = numbers or []
                     seen(max(map(int, numbers), default=0))
                     items = collector.collect(numbers)
                     try:

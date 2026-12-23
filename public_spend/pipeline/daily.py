@@ -130,7 +130,6 @@ def _fetch_krs(
             refresh_days(
                 data_dir,
                 Collector(register, today),
-                register,
                 first,
                 today,
                 today,

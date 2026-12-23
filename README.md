@@ -154,7 +154,9 @@ refetches the numbers listed in the daily bulletins.
 `run` covers the whole range in about 15 days: first the numbers of all bulletins, then the other
 numbers up to the highest one listed (at least 1,300,000), then a second pass over the numbers that
 ended in error. It reuses the sample files, fetches new bulletins daily within the same request per
-second, and resumes after any stop. Outcome counts per file are in `krs_run/manifest.jsonl` of the
+second, and resumes after any stop, also while reading the bulletins. A bulletin day that fails is
+reported and passed over; after five in a row one extract is asked for, and the run stops only if
+that fails too. Outcome counts per file are in `krs_run/manifest.jsonl` of the
 data directory. `status` prints progress, the time left and the numbers in error. After a throttle
 or an outage, `run` sends nothing for 6 hours or 15 minutes, however often it is restarted.
 
