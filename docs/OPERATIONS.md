@@ -180,9 +180,10 @@ PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend ted
 Lands the award notices of Polish buyers of the last 365 finished days, one file per publication
 day, with one row per winner and lot. Notices since late 2022 can be eForms XML; older ones use the
 `TED_EXPORT` forms F03, F06, F21, F22, F25, T02 and 18 (defence). F13, a design contest, awards no
-contract. A day with a notice of any other kind is not written. Older forms rarely state the NIP of
-a party, so fewer of their rows are linked by an identifier. A rerun resumes and adds the days that are new. A row of a
-joint tender carries the value only once: join its parties by `publication_number` and
+contract. A utility's F06 award that states only the conclusion date, with no contractor, gives no
+row and counts as a `malformed` drop. A day with a notice of any other kind is not written. Older
+forms rarely state the NIP of a party, so fewer of their rows are linked by an identifier. A rerun resumes
+and adds the days that are new. A row of a joint tender carries the value only once: join its parties by `publication_number` and
 `tender_id`. A row whose `changes_notice` is set corrects an earlier notice, which stays stored.
 Each winner of a `framework` agreement can carry the same ceiling, so the [marts](DATA_MODEL.md) never add
 framework values up, and they leave out corrected notices.

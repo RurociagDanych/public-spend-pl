@@ -8,7 +8,7 @@ from test_ted import NIP, PESEL, PLANTED, REGON, Ted, package, ref, tag
 
 from public_spend.fetch import Client
 from public_spend.landing import Partition
-from public_spend.privacy import MASKED, Source
+from public_spend.privacy import MASKED, Drop, Reason, Source
 from public_spend.ted import collect
 from public_spend.ted.award import UnknownFormat
 from public_spend.ted.parse import parse_notice
@@ -171,6 +171,31 @@ def test_a_pesel_in_an_old_notice_masks_the_winner():
 
 def test_a_design_contest_awards_no_contract():
     assert parse_notice(export(tag("F13_2014", ref("RESULTS", "x"), FORM="F13"))) == []
+
+
+def without_contractor(element="F06_2014", *extra):
+    body = standard(element).decode()
+    start = body.index("<CONTRACTORS>")
+    end = body.index("</AWARDED_CONTRACT>")
+    return (body[:start] + "".join(extra) + body[end:]).encode()
+
+
+def test_a_utility_award_without_a_contractor_is_counted_as_dropped():
+    (item,) = rows(without_contractor())
+    assert item == Drop(Source.TED, Reason.MALFORMED)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        without_contractor("F03_2014"),
+        without_contractor("F06_2014", "<CONTRACTORS/>"),
+        without_contractor("F06_2014", tag("WINNER", tag("OFFICIALNAME", "Alfa Testowa"))),
+    ],
+)
+def test_any_other_award_without_a_contractor_is_unreadable(body):
+    with pytest.raises(ValueError, match="without a contractor"):
+        parse_notice(body)
 
 
 @pytest.mark.parametrize(

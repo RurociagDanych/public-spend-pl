@@ -91,7 +91,12 @@ def _standard(form: ET.Element, notice: dict) -> list[Award]:
             for contractor in _find(awarded, "CONTRACTORS/CONTRACTOR")
         ]
         if not winners:
-            raise ValueError("an awarded contract without a contractor")
+            # A utility may publish only the date. The nameless winner makes the filter count a
+            # drop; any other award without a contractor stays unreadable.
+            date_only = [_local(child) for child in awarded] == ["DATE_CONCLUSION_CONTRACT"]
+            if _local(form) != "F06_2014" or not date_only:
+                raise ValueError("an awarded contract without a contractor")
+            winners = [_address(None)]
         amount = _first(awarded, "VALUES/VAL_TOTAL")
         awards.append(
             Award(
