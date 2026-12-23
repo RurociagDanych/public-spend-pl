@@ -90,12 +90,32 @@ export PUBLIC_SPEND_DATA_DIR=<data-directory>
 uv run python -m public_spend.krs sample
 uv run python -m public_spend.krs report
 uv run python -m public_spend.krs refresh --from <YYYY-MM-DD> [--to <YYYY-MM-DD>]
+uv run python -m public_spend.krs run [--min-free-gb 5]
+uv run python -m public_spend.krs status
 ```
 
 `sample` fetches 10,000 fixed random numbers of the register of entrepreneurs at one request per
 second, about three hours; a rerun resumes it. It stops at the first HTTP 403 or 429. `report`
 reads the sample files, and exits 1 when their field or personal-data scan fails. `refresh`
 refetches the numbers listed in the daily bulletins.
+
+`run` covers the whole range in about 15 days: first the numbers of all bulletins, then the other
+numbers up to the highest one listed (at least 1,300,000), then a second pass over the numbers that
+ended in error. It reuses the sample files, fetches new bulletins daily within the same request per
+second, and resumes after any stop. Outcome counts per file are in `krs_run/manifest.jsonl` of the
+data directory. `status` prints progress, the time left and the numbers in error. After a throttle
+or an outage, `run` sends nothing for 6 hours or 15 minutes, however often it is restarted.
+
+| Exit | Meaning of `run` | Restart |
+|---|---|---|
+| 0 | the range is done | no |
+| 1 | unexpected failure | look first |
+| 2 | wrong arguments or no data directory | no |
+| 3 | throttled or blocked (HTTP 403 or 429) | after hours |
+| 4 | source unavailable | after minutes |
+| 5 | free space below the floor | after freeing space |
+| 6 | another KRS run holds the lock | later |
+| 143 | stopped by SIGTERM | when wanted |
 
 ## Marts
 

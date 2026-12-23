@@ -21,7 +21,9 @@ from pathlib import Path
 
 from public_spend.privacy import Drop, DropCounter, Record, Source
 
-_NAME = re.compile(r"\d{4}-\d{2}-\d{2}|\d{10}-\d{10}|\d{1,6}-\d{4}-\d{2}-\d{2}-\d{1,10}", re.ASCII)
+_NAME = re.compile(
+    r"\d{4}-\d{2}-\d{2}|\d{10}-\d{10}(-retry)?|\d{1,6}-\d{4}-\d{2}-\d{2}-\d{1,10}", re.ASCII
+)
 
 
 class AlreadyRunning(Exception):
@@ -55,6 +57,11 @@ class Partition:
         return cls(f"{first:010d}-{last:010d}", retrieved_on)
 
     @classmethod
+    def of_retry(cls, first: int, last: int, retrieved_on: date) -> Partition:
+        """The partition of a second pass over numbers between ``first`` and ``last``."""
+        return cls(f"{first:010d}-{last:010d}-retry", retrieved_on)
+
+    @classmethod
     def of_resource(cls, dataset_id: int, resource_id: int, data_date: date) -> Partition:
         """The partition of one published file of a dataset."""
         return cls(f"{dataset_id}-{data_date.isoformat()}-{resource_id}", data_date)
@@ -81,9 +88,10 @@ def source_lock(data_dir: Path, source: Source) -> Iterator[None]:
         yield
 
 
-def _write(
+def write_partition(
     path: Path, source: Source, partition: Partition, items: Iterable[Record | Drop]
 ) -> None:
+    """Write one partition file atomically. The caller holds the ``source_lock``."""
     temporary = path.with_name(f".{path.name}.tmp")
     drops = DropCounter()
     try:
@@ -138,7 +146,7 @@ def land(
                 report(f"{source} {partition.name}: already finished")
                 continue
             try:
-                _write(path, source, partition, collect(partition))
+                write_partition(path, source, partition, collect(partition))
             except skip:
                 skipped += 1
                 report(f"{source} {partition.name}: incomplete, not written")

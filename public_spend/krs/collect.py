@@ -12,7 +12,13 @@ from public_spend import privacy
 from public_spend.fetch import SourceStopped
 from public_spend.krs.api import EARLIEST_BULLETIN, Register
 from public_spend.krs.extract import parse_extract
-from public_spend.landing import Partition, land, partition_path
+from public_spend.landing import (
+    Partition,
+    land,
+    partition_path,
+    source_lock,
+    write_partition,
+)
 from public_spend.privacy import Drop, Record, Source
 
 FULL_RANGE = 1_300_000
@@ -27,10 +33,12 @@ _UNSETTLED_DAYS = 3
 class Collector:
     """Turn KRS numbers into filtered items; stops the run when errors come in a row."""
 
-    def __init__(self, register: Register, today: date) -> None:
+    def __init__(self, register: Register, today: date, canary: str | None = None) -> None:
         self._register = register
-        self._today = today
+        self.today = today
         self._errors = 0
+        # A number known to answer: it tells a broken number from a broken service.
+        self.canary = canary
 
     def collect(self, numbers: Sequence[str]) -> Iterator[Record | Drop]:
         """One item per number, then the batch record with what the numbers cost."""
@@ -39,27 +47,37 @@ class Collector:
             yield self._one(krs)
         yield privacy.krs_batch(
             {
-                "retrieved_on": self._today,
+                "retrieved_on": self.today,
                 "requests": self._register.requests - requests,
                 "seconds": round(self._register.clock() - started),
             }
         )
 
     def _one(self, krs: str) -> Record | Drop:
-        outcome, body = self._register.extract(krs)
-        parsed = None
-        if outcome == "found":
-            try:
-                parsed = parse_extract(body, krs)
-            except Exception:
-                # The message could quote the body.
-                outcome = "error"
-        self._errors = self._errors + 1 if outcome == "error" else 0
+        outcome, parsed = self._ask(krs)
+        if outcome != "error":
+            self._errors = 0
+            if parsed and self.canary:
+                self.canary = krs
+        elif self.canary and self._ask(self.canary)[1]:
+            self._errors = 0
+        else:
+            self._errors += 1
         if self._errors >= _ERRORS_IN_A_ROW:
             raise SourceStopped(Source.KRS, None, "stopped after errors in a row")
         if parsed is None:
             return privacy.krs_lookup({"krs": krs, "outcome": outcome})
         return privacy.krs_company(parsed)
+
+    def _ask(self, krs: str) -> tuple[str, dict[str, object] | None]:
+        outcome, body = self._register.extract(krs)
+        if outcome != "found":
+            return outcome, None
+        try:
+            return outcome, parse_extract(body, krs)
+        except Exception:
+            # The message could quote the body.
+            return "error", None
 
 
 def sample_batches(today: date) -> list[tuple[Partition, list[str]]]:
@@ -111,11 +129,25 @@ def refresh(
     report: Callable[[str], None],
 ) -> None:
     """Refetch the numbers changed on each finished day from ``first`` to ``last``."""
-    day = max(first, EARLIEST_BULLETIN)
-    collector = Collector(register, today)
+    with source_lock(data_dir, Source.KRS):
+        refresh_days(data_dir, Collector(register, today), register, first, last, today, report)
+
+
+def refresh_days(
+    data_dir: Path,
+    collector: Collector,
+    register: Register,
+    first: date,
+    last: date,
+    today: date,
+    report: Callable[[str], None],
+) -> int:
+    """``refresh`` for a caller that holds the lock; returns the highest number listed."""
+    day, highest = max(first, EARLIEST_BULLETIN), 0
     while day <= min(last, today - timedelta(days=1)):
         partition = Partition.of_day(day)
-        if partition_path(data_dir, Source.KRS, partition).exists():
+        path = partition_path(data_dir, Source.KRS, partition)
+        if path.exists():
             report(f"krs {partition.name}: already finished")
         else:
             body = register.bulletin(day)
@@ -123,11 +155,8 @@ def refresh(
                 report(f"krs {partition.name}: no bulletin yet")
             else:
                 numbers = [] if body is None else bulletin_numbers(body)
-                land(
-                    data_dir,
-                    Source.KRS,
-                    [partition],
-                    lambda _, listed=numbers: collector.collect(listed),
-                    report=report,
-                )
+                write_partition(path, Source.KRS, partition, collector.collect(numbers))
+                highest = max([highest, *map(int, numbers)])
+                report(f"krs {partition.name}: written")
         day += timedelta(days=1)
+    return highest

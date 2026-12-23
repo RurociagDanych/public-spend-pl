@@ -7,7 +7,7 @@ import pytest
 from public_spend import privacy
 from public_spend.fetch import Response, SourceStopped
 from public_spend.krs import __main__ as cli
-from public_spend.krs import collect
+from public_spend.krs import collect, full
 from public_spend.krs.api import Register, Throttled
 from public_spend.krs.extract import parse_extract
 from public_spend.krs.report import sample_report
@@ -327,3 +327,54 @@ def test_commands_need_a_data_directory_and_hide_messages(monkeypatch, tmp_path,
     output = "".join(capsys.readouterr())
     assert "KeyError" in output
     assert PERSON not in output
+
+    for error, code in ((Throttled(429), 3), (full.DiskFull("x"), 5), (cli.AlreadyRunning(), 6)):
+
+        def stop(*args, error=error):
+            raise error
+
+        monkeypatch.setattr(cli, "run", stop)
+        monkeypatch.setattr(cli.signal, "signal", lambda *args: None)
+        assert cli.main(["run"]) == code
+
+
+def test_full_run_reuses_the_sample_retries_errors_and_resumes(
+    small_sample, monkeypatch, tmp_path
+):
+    for module in (collect, full):
+        monkeypatch.setattr(module, "FULL_RANGE", 20)
+    monkeypatch.setattr(full, "BLOCK", 10)
+    monkeypatch.setattr(full, "EARLIEST_BULLETIN", date(2026, 12, 19))
+    sample = [number for _, batch in collect.sample_batches(TODAY) for number in batch]
+    rest = [f"{n:010d}" for n in range(1, 21) if f"{n:010d}" not in sample]
+    listed, bad, stop = rest[0], rest[1], rest[-1]
+    answers = {
+        bad: Response(500),
+        "2026-12-19": Response(200, f'["{listed}", "{bad}"]'.encode()),
+    }
+    service = Service(lambda url: answers.get(number_of(url)) or found(url))
+    collect.run_sample(tmp_path, service.register(), TODAY, lambda line: None)
+
+    def go(floor=0):
+        full.run(tmp_path, service.register(), lambda: TODAY, lambda line: None, floor)
+
+    service.urls.clear()
+    answers[stop] = Response(429)
+    with pytest.raises(Throttled):
+        go()
+    count = len(service.urls)
+    with pytest.raises(full.Paused):
+        go()
+    assert len(service.urls) == count
+
+    del answers[stop]
+    monkeypatch.setattr(full.time, "time", lambda: 1e12)
+    go()
+    asked = [number_of(url) for url in service.urls if "OdpisAktualny" in url]
+    assert asked.count(bad) == 4  # two attempts in each pass
+    assert set(rest) <= set(asked)
+    text = full.status(tmp_path)
+    assert "20 of 20 numbers (100.0%)" in text
+    assert f"numbers in error: 1\n  {bad}" in text
+    with pytest.raises(full.DiskFull):
+        go(1e12)

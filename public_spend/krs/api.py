@@ -66,8 +66,9 @@ class Register:
     def bulletin(self, day: date) -> bytes | None:
         """Return the bulletin of ``day``, or None when the service has none for it."""
         try:
-            return self._client.get(f"{BASE_URL}/Krs/Biuletyn/{day.isoformat()}")
+            url = f"{BASE_URL}/Krs/Biuletyn/{day.isoformat()}"
+            return self._client.fetch(url, attempts=_ATTEMPTS).body
         except FetchError as error:
-            if error.status == 404:
+            if error.status == 404 and not isinstance(error, SourceStopped):
                 return None
             raise
