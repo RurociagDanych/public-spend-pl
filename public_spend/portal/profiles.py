@@ -15,10 +15,33 @@ _AWARD = (
 _ORDER = " order by published_on desc, award_id limit ? offset ?"
 
 
+def _title(name: str) -> Html:
+    # Register names are long and often in capitals.
+    return tag("h1", name, class_="long" if len(name) > 40 else None)
+
+
+def _uncounted(totals: list[dict]) -> Html | None:
+    """A sentence for each source with rows but nothing to add up, instead of a zero."""
+    counted = {row["source"] for row in totals if row["counted"]}
+    lines = []
+    for source in dict.fromkeys(r["source"] for r in totals if r["source"] not in counted):
+        rows = [r for r in totals if r["source"] == source]
+        records_count = sum(r["records"] for r in rows)
+        joint = sum(r.get("joint", 0) for r in rows)
+        line = f"{text.SOURCES[source]}: brak kwoty do sumy. Pozycje: {records_count}"
+        lines.append(line + (f", w tym z ofert wspólnych: {joint}." if joint else "."))
+    return tag("div", [tag("p", line) for line in lines], class_="empty") if lines else None
+
+
 def _facts(pairs: list[tuple[str, object]]) -> Html:
     return tag(
         "dl",
-        [tag("div", tag("dt", key), tag("dd", value)) for key, value in pairs if value],
+        [
+            # A legal form in capitals does not fit half a phone screen.
+            tag("div", tag("dt", key), tag("dd", value), class_=len(value) > 24 and "wide")
+            for key, value in pairs
+            if value
+        ],
         class_="register",
     )
 
@@ -60,7 +83,7 @@ def company(reader: Reader, krs: str, parameters: dict) -> Html | None:
     )
     return join(
         tag("p", "Spółka z KRS", class_="kicker"),
-        tag("h1", found["name"]),
+        _title(found["name"]),
         register,
         tag(
             "p",
@@ -73,8 +96,14 @@ def company(reader: Reader, krs: str, parameters: dict) -> Html | None:
             ),
             ".",
         ),
-        _company_awards(reader, krs, parameters),
-        _company_grants(reader, krs, parameters),
+        # Sections with content first; what is missing takes one box each after them.
+        sorted(
+            [
+                _company_awards(reader, krs, parameters),
+                _company_grants(reader, krs, parameters),
+            ],
+            key=lambda block: block.startswith("<div"),
+        ),
         _probable(reader, krs),
     )
 
@@ -88,16 +117,11 @@ def _company_awards(reader: Reader, krs: str, parameters: dict) -> Html:
         krs,
     )
     count = sum(row["records"] for row in totals)
-    heading = tag("h2", "Zamówienia publiczne", id="u")
     if not count:
-        return tag(
-            "section",
-            heading,
-            layout.empty(
-                "Brak udzieleń powiązanych numerem NIP lub REGON.",
-                "To nie dowodzi, że spółka ich nie ma: dane obejmują ograniczony okres, "
-                "a część ogłoszeń nie podaje numerów.",
-            ),
+        return layout.empty(
+            "Zamówienia publiczne: brak udzieleń powiązanych numerem NIP lub REGON.",
+            "To nie dowodzi, że spółka ich nie ma: dane obejmują ograniczony okres, "
+            "a część ogłoszeń nie podaje numerów.",
         )
     figures = [
         layout.total(
@@ -105,18 +129,18 @@ def _company_awards(reader: Reader, krs: str, parameters: dict) -> Html:
             text.short_money(row["value"], row["currency"]),
             f"W sumie: {text.number(row['counted'])} z {text.number(row['records'])} pozycji",
             row["joint"] and f"Obok sumy, pozycje z ofert wspólnych: {row['joint']}",
-            text.AWARD_LIMIT_NOTE,
         )
         for row in totals
-        if row["currency"]
+        if row["counted"]
     ]
     current, limit, offset = _slice(parameters["u"], count)
     rows = reader.rows(_AWARD + "where a.winner_krs = ?" + _ORDER, krs, limit, offset)
     return tag(
         "section",
-        heading,
-        tag("div", figures, class_="totals"),
-        layout.notes(text.JOINT_NOTE),
+        tag("h2", "Zamówienia publiczne", id="u"),
+        figures and tag("div", figures, class_="totals"),
+        _uncounted(totals),
+        layout.notes(text.AWARD_LIMIT_NOTE, text.JOINT_NOTE),
         records.listing([records.award(r, _buyer_link(r), company=True) for r in rows]),
         layout.pages(f"/firmy/{krs}", parameters, "u", current, count),
     )
@@ -130,16 +154,10 @@ def _company_grants(reader: Reader, krs: str, parameters: dict) -> Html:
         krs,
     )
     count = sum(row["records"] for row in totals)
-    heading = tag("h2", "Projekty z Funduszy Europejskich", id="d")
     if not count:
-        return tag(
-            "section",
-            heading,
-            layout.empty(
-                "Brak projektów powiązanych z tą spółką.",
-                "Listy projektów nie podają NIP, więc bez powiązania po nazwie zwykle nie da "
-                "się przypisać ich do spółki.",
-            ),
+        return layout.empty(
+            "Fundusze Europejskie: brak projektów powiązanych z tą spółką.",
+            "Listy projektów nie podają NIP, więc zwykle nie da się ich przypisać.",
         )
     figures = [
         layout.total(
@@ -147,10 +165,9 @@ def _company_grants(reader: Reader, krs: str, parameters: dict) -> Html:
             text.short_money(row["value"], row["currency"]),
             f"w tym z UE: {text.short_money(row['eu'], row['currency'])}",
             f"{row['counted']} z {row['records']} projektów w sumie",
-            text.GRANT_LIMIT_NOTE,
         )
         for row in totals
-        if row["currency"]
+        if row["counted"]
     ]
     current, limit, offset = _slice(parameters["d"], count)
     rows = reader.rows(
@@ -162,8 +179,11 @@ def _company_grants(reader: Reader, krs: str, parameters: dict) -> Html:
     )
     return tag(
         "section",
-        heading,
-        tag("div", figures, class_="totals"),
+        tag("h2", "Projekty z Funduszy Europejskich", id="d"),
+        figures
+        and tag("div", figures, class_="totals")
+        or tag("p", "Żaden projekt nie ma kwoty, którą można zsumować.", class_="detail"),
+        layout.notes(text.GRANT_LIMIT_NOTE),
         records.listing([records.grant(row) for row in rows]),
         layout.pages(f"/firmy/{krs}", parameters, "d", current, count),
     )
@@ -215,16 +235,15 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
             row["source"],
             text.short_money(row["value"], row["currency"]),
             f"W sumie: {text.number(row['counted'])} z {text.number(row['records'])} pozycji",
-            text.AWARD_LIMIT_NOTE,
         )
         for row in totals
-        if row["currency"]
+        if row["counted"]
     ]
     current, limit, offset = _slice(parameters["u"], count)
     rows = reader.rows(_AWARD + "where a.buyer_id = ?" + _ORDER, buyer_id, limit, offset)
     return join(
         tag("p", "Zamawiający", class_="kicker"),
-        tag("h1", found["name"]),
+        _title(found["name"]),
         _facts(
             [
                 ("NIP", found["nip"]),
@@ -238,8 +257,10 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
         tag(
             "section",
             tag("h2", "Udzielone zamówienia", id="u"),
-            tag("div", figures, class_="totals"),
+            figures and tag("div", figures, class_="totals"),
+            _uncounted(totals),
             layout.notes(
+                text.AWARD_LIMIT_NOTE,
                 text.SOLE_TRADER_NOTE,
                 "Oferta wspólna liczy się tu raz. TED i BZP pokazujemy osobno.",
             ),

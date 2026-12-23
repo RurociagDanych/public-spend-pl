@@ -38,6 +38,7 @@ def grant(row: dict, *, probable: bool = False) -> Html:
         row["programme"] or "Program nieznany",
         text.money(row["value"], row["currency"]),
         status,
+        probable and f"Nazwa na liście: {row['beneficiary_name']}",
         f"Umowa {row['contract_number']}",
         f"od {text.day(row['started_on'])} do {text.day(row['ended_on'])}",
         row["fund"],

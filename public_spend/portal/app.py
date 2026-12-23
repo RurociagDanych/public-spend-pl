@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from public_spend.portal import layout
-from public_spend.portal.data import Database, Unavailable
+from public_spend.portal.data import Database, Reader, Unavailable
 from public_spend.portal.html import Html, join, tag
 from public_spend.portal.method import method
 from public_spend.portal.overview import overview
@@ -58,6 +58,11 @@ def _error(status: int, heading: str, explanation: str) -> tuple[int, str, str]:
 def _page_number(parameters: dict[str, list[str]], name: str, last: int) -> int:
     value = parameters.get(name, ["1"])[0]
     return min(max(int(value), 1), last) if re.fullmatch(r"\d{1,7}", value) else 1
+
+
+def _sources(reader: Reader, column: str, value: str) -> set[str]:
+    query = f"select distinct source from award where {column} = ?"
+    return {row["source"] for row in reader.rows(query, value)}
 
 
 class Portal:
@@ -124,10 +129,13 @@ class Portal:
         with self.database.read() as reader:
             status = reader.rows("select source, last_date from source_status")
             body: Html | None
+            # The sources whose age matters here; the data page lists every date itself.
+            shown: set[str] = set()
             if path == "/":
+                shown = {"ted", "bzp", "eu_funds"}
                 title, section, body = "Przegląd", "/", overview(reader, self.today())
             elif path == "/firmy":
-                title, section = "Spółki", "/firmy"
+                title, section, shown = "Spółki", "/firmy", {"krs"}
                 body = search(
                     reader,
                     parameters.get("q", [""])[0],
@@ -138,12 +146,14 @@ class Portal:
             elif company_id:
                 title, section = "Spółka", ""
                 body = company(reader, company_id[1], lists)
+                shown = {"krs"} | _sources(reader, "winner_krs", company_id[1])
             else:
                 title, section = "Zamawiający", ""
                 body = buyer(reader, buyer_id[1], lists)
+                shown = _sources(reader, "buyer_id", buyer_id[1])
         if body is None:
             return self._not_found()
-        stale = layout.stale_sources(status, self.today())
+        stale = layout.stale_sources(status, self.today(), shown)
         return 200, _HTML, layout.page(title, section, body, stale=stale)
 
     def _not_found(self) -> tuple[int, str, str]:

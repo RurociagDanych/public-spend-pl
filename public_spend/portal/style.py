@@ -26,9 +26,10 @@ nav ul { display: flex; gap: 1.1rem; list-style: none; margin: 0; padding: 0; }
 nav a { display: inline-block; padding: .4rem 0; }
 header nav a { color: var(--ink); text-decoration: none; }
 header nav a[aria-current] { border-bottom: 3px solid var(--accent); }
-main { padding-top: 1.75rem; padding-bottom: 3rem; }
+main.wrap { padding-top: 1.25rem; padding-bottom: 3rem; }
 h1, h2, h3 { font-family: var(--serif); line-height: 1.2; text-wrap: balance; }
 h1 { font-size: clamp(1.45rem, 6vw, 2.7rem); margin: 0 0 .75rem; letter-spacing: -.01em; }
+h1.long { font-size: clamp(1.15rem, 4.5vw, 2rem); }
 h2 { font-size: 1.45rem; margin: 2.75rem 0 .9rem; padding-bottom: .35rem;
   border-bottom: 1px solid var(--line); }
 h3 { font-size: 1.05rem; margin: 0 0 .25rem; }
@@ -54,10 +55,15 @@ button { border: 0; background: var(--accent); color: #fff; font-weight: 600; cu
 .notes { color: var(--soft); font-size: .925rem; padding-left: 1.1rem; max-width: 48rem; }
 .chart { margin: 0; }
 figcaption { font-weight: 600; color: var(--tone); }
-svg { display: block; width: 100%; height: 8rem; fill: var(--tone);
+.plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 .5rem;
+  margin-top: .9rem; }
+.yaxis { display: flex; flex-direction: column; justify-content: space-between; height: 8rem;
+  font-size: .75rem; line-height: 1; text-align: right; color: var(--soft); white-space: nowrap; }
+svg { display: block; width: 100%; height: 8rem; fill: var(--tone); overflow: visible;
   border-bottom: 1px solid var(--ink); }
-.axis { display: flex; justify-content: space-between; margin: .25rem 0 .5rem; font-size: .8rem;
-  color: var(--soft); }
+line { stroke: var(--line); }
+.axis { grid-column: 2; display: flex; justify-content: space-between; margin: .25rem 0 .5rem;
+  font-size: .8rem; color: var(--soft); }
 summary { cursor: pointer; padding: .3rem 0; }
 details ul { list-style: none; padding: 0; margin: 0; font-variant-numeric: tabular-nums; }
 details li, .ranking li { display: flex; justify-content: space-between; gap: 1rem;
@@ -84,12 +90,14 @@ dd { margin: 0; font-weight: 600; }
 .source dl > div { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0;
   border-bottom: 1px solid var(--line); }
 .source dt { flex: 0 0 45%; font-size: .875rem; }
-.source dd { flex: 1; min-width: 0; text-align: right; }
+.source dd { flex: 1; min-width: 0; }
 .pages { display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: center; }
 .pages a { padding: .5rem 0; }
-.banner { margin: 0 0 1.25rem; }
+.banner { margin: 0 0 1rem; font-size: .875rem; }
 .banner, .warning { background: #fff1cc; border: 1px solid #c99a1e; border-radius: 6px;
   padding: .7rem 1rem; }
+.banner { padding: .35rem .75rem; }
+.empty { margin: 1rem 0; }
 .empty p { margin: .25rem 0; }
 blockquote { margin: 0; padding-left: 1rem; border-left: 3px solid var(--line);
   color: var(--soft); }
@@ -98,5 +106,15 @@ footer { border-top: 1px solid var(--line); padding: 1.25rem 0 2rem; font-size: 
 @media (min-width: 40rem) {
   .record > div:last-child { text-align: right; }
   .record .status { margin-left: auto; }
+}
+@media (max-width: 40rem) {
+  .totals { gap: .5rem; }
+  .total { padding: .5rem .8rem; }
+  .total h3 { font-size: .95rem; margin: 0; }
+  .figure { font-size: 1.45rem; margin: .1rem 0; }
+  .total .detail { margin: 0; font-size: .8rem; }
+  .register { grid-template-columns: 1fr 1fr; gap: .4rem .8rem; padding: .7rem .8rem; }
+  .register .wide { grid-column: 1 / -1; }
+  h2 { margin-top: 1.75rem; }
 }
 """

@@ -11,7 +11,7 @@ from socketserver import ThreadingMixIn
 from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer, make_server
 
 from public_spend.marts.publish import PUBLISHED
-from public_spend.portal.app import Portal
+from public_spend.portal.app import SECURITY_HEADERS, Portal
 
 
 class _Server(ThreadingMixIn, WSGIServer):
@@ -31,6 +31,12 @@ class _Request(WSGIRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         """No access log: it would hold addresses and search terms."""
+
+    def end_headers(self) -> None:
+        # Only the refusals of the server itself (400, 414, 501) pass through here.
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
+        super().end_headers()
 
     def version_string(self) -> str:
         return "portal"

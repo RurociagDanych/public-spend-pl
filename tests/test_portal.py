@@ -131,7 +131,25 @@ def test_every_page_is_polish_secured_and_needs_no_script(portal, path):
     assert dict(SECURITY_HEADERS).items() <= headers.items()
     assert "Set-Cookie" not in headers
     assert 'src="' not in body and 'href="/style.css"' in body
-    assert "Dane mogą być nieaktualne" in body
+
+
+def test_the_age_warning_names_only_the_sources_the_page_shows(portal):
+    _, front, _ = get(portal, "/")
+    assert "BZP (zamówienia krajowe): dane tylko do 01.12.2025" in front
+    assert "Fundusze Europejskie: brak danych" in front
+    # The company has TED rows only, and the data page lists every date itself.
+    assert "dane tylko do" not in get(portal, f"/firmy/{KRS}")[1]
+    assert 'class="banner"' not in get(portal, "/dane")[1]
+
+
+def test_caveats_appear_once_and_nothing_to_add_up_is_said_in_words(tmp_path):
+    path = tmp_path / "portal.duckdb"
+    joint = _award(1, 90, 90, joint_bid=True, summable_company_value=None)
+    _publish(path, ROWS | {"award": [joint]})
+    _, body, _ = get(Portal(path), f"/firmy/{KRS}")
+    assert "brak kwoty do sumy" in body and 'class="figure"' not in body
+    assert body.count(text.AWARD_LIMIT_NOTE) == 1
+    assert body.index("Zamówienia publiczne</h2>") < body.index("Fundusze Europejskie: brak")
 
 
 def test_company_totals_leave_out_joint_bids_frameworks_and_links_by_name(portal):
@@ -159,6 +177,17 @@ def test_figures_say_what_they_cover_and_never_invent_a_zero(portal):
     assert text.short_money(None) == "brak kwoty"
     probable = get(portal, f"/firmy/{KRS}")[1].split("Prawdopodobne powiązania")[1]
     assert "liczone do sumy" not in probable and "po nazwie, poza sumą" in probable
+
+
+def test_charts_share_their_months_and_have_an_axis(tmp_path):
+    path = tmp_path / "portal.duckdb"
+    month = ROWS["monthly_summary"][0]
+    early = month | {"source": "bzp", "month": date(2025, 11, 1)}
+    _publish(path, ROWS | {"monthly_summary": [month, early]})
+    _, front, _ = get(Portal(path, today=lambda: TODAY), "/")
+    assert front.count('class="yaxis"') == 2 and "brak danych" in front
+    # Each chart: first and last month on the axis and in its list.
+    assert front.count("lis 2025</span>") == 4 and front.count("sty 2026</span>") == 4
 
 
 def test_buyer_counts_a_joint_bid_once_and_pages_the_list(portal):

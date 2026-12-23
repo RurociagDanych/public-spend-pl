@@ -15,29 +15,26 @@ STALE_AFTER = {"ted": 5, "bzp": 5, "krs": 45, "eu_funds": 130}
 _NAV = (("/", "Przegląd"), ("/firmy", "Spółki"), ("/dane", "Dane i metoda"))
 
 
-def stale_sources(status: list[dict], today: date) -> list[dict]:
-    """The sources whose newest partition is too old."""
-    return [
-        row
-        for row in status
-        if row["last_date"] and (today - row["last_date"]).days > STALE_AFTER[row["source"]]
-    ]
+def stale_sources(status: list[dict], today: date, shown: set[str]) -> list[str]:
+    """One phrase for each source on the page that is too old or was never loaded."""
+    last = {row["source"]: row["last_date"] for row in status}
+    phrases = []
+    for source in (s for s in STALE_AFTER if s in shown):
+        found = last.get(source)
+        if found is None:
+            phrases.append(f"{text.SOURCES[source]}: brak danych")
+        elif (today - found).days > STALE_AFTER[source]:
+            phrases.append(f"{text.SOURCES[source]}: dane tylko do {text.day(found)}")
+    return phrases
 
 
-def page(title: str, path: str, *body: object, stale: list[dict] = ()) -> str:
+def page(title: str, path: str, *body: object, stale: list[str] = ()) -> str:
     """A whole document; ``path`` marks the current section."""
     links = [
         tag("li", tag("a", label, href=href, aria_current="page" if href == path else None))
         for href, label in _NAV
     ]
-    banner = stale and tag(
-        "div",
-        tag("strong", "Dane mogą być nieaktualne. "),
-        "Ostatnie pobrane dni: ",
-        ", ".join(f"{text.SOURCES[r['source']]}: {text.day(r['last_date'])}" for r in stale),
-        ".",
-        class_="banner",
-    )
+    banner = stale and tag("p", "Uwaga. ", "; ".join(stale), ".", class_="banner")
     document = tag(
         "html",
         tag(

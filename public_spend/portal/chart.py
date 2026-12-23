@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
 from public_spend.portal import text
 from public_spend.portal.html import Html, tag
 
@@ -9,42 +12,64 @@ _HEIGHT = 120
 _STEP = 30
 
 
-def bars(source: str, rows: list[dict]) -> Html:
-    """One bar per row of ``month`` and ``total_value``."""
-    values = [row["total_value"] or 0 for row in rows]
-    top = max(values) or 1
-    shapes = []
-    for index, value in enumerate(values):
-        height = max(1, round(float(value / top) * _HEIGHT))
-        shapes.append(
-            tag("rect", x=index * _STEP + 3, y=_HEIGHT - height, width=_STEP - 6, height=height)
-        )
-    title = f"{text.SOURCES[source]}: od {text.month(rows[0]['month'])}"
+def _scale(value: Decimal) -> Decimal:
+    """The next round figure at or above ``value``, for the top of the axis."""
+    if value <= 0:
+        return Decimal(1)
+    unit = Decimal(1).scaleb(value.adjusted())
+    return next(unit * step for step in (1, 2, Decimal("2.5"), 5, 10) if unit * step >= value)
+
+
+def bars(source: str, months: list[date], values: dict[date, Decimal | None]) -> Html:
+    """One bar per month of ``months``; a month without a value stays empty."""
+    top = _scale(max((values.get(month) or Decimal(0) for month in months), default=Decimal(0)))
+    width = _STEP * len(months)
+    shapes = [
+        tag("line", x1=0, x2=width, y1=y, y2=y, vector_effect="non-scaling-stroke")
+        for y in (0, _HEIGHT // 2)
+    ]
+    for index, month in enumerate(months):
+        if values.get(month):
+            height = max(1, round(float(values[month] / top) * _HEIGHT))
+            shapes.append(
+                tag("rect", x=index * _STEP + 3, y=_HEIGHT - height, width=_STEP - 6, height=height)
+            )
+    title = text.SOURCES[source]
     items = [
         tag(
             "li",
-            tag("span", text.month(row["month"])),
-            tag("span", text.short_money(row["total_value"])),
+            tag("span", text.month(month)),
+            tag("span", text.short_money(values[month]) if month in values else "brak danych"),
         )
-        for row in rows
+        for month in months
     ]
     return tag(
         "figure",
         tag("figcaption", title),
-        tag("p", f"najwyższy słupek: {text.short_money(top)}", class_="detail"),
         tag(
-            "svg",
-            shapes,
-            viewBox=f"0 0 {_STEP * len(rows)} {_HEIGHT}",
-            preserveAspectRatio="none",
-            role="img",
-            aria_label=f"{title}. Kwoty w tabeli poniżej.",
-        ),
-        tag(
-            "p",
-            tag("span", text.month(rows[0]["month"])),
-            tag("span", text.month(rows[-1]["month"])),
-            class_="axis",
+            "div",
+            tag(
+                "div",
+                tag("span", text.short_money(top)),
+                tag("span", text.short_money(top / 2)),
+                tag("span", "0"),
+                class_="yaxis",
+            ),
+            tag(
+                "svg",
+                shapes,
+                viewBox=f"0 0 {width} {_HEIGHT}",
+                preserveAspectRatio="none",
+                role="img",
+                aria_label=f"{title}, kwoty miesięczne. Liczby w liście poniżej.",
+            ),
+            tag(
+                "p",
+                tag("span", text.month(months[0])),
+                tag("span", text.month(months[-1])),
+                class_="axis",
+            ),
+            class_="plot",
         ),
         tag("details", tag("summary", "Kwoty miesięczne"), tag("ul", items)),
         class_=f"chart {source}",

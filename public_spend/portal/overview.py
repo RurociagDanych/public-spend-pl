@@ -46,7 +46,6 @@ def overview(reader: Reader, today: date) -> Html:
             _period(source, spans.get(source)),
             f"{text.number(row['counted'])} pozycji w sumie z {text.number(row['records'])}",
             source == "eu_funds" and f"w tym z UE: {text.short_money(row['eu'])}",
-            text.GRANT_LIMIT_NOTE if source == "eu_funds" else text.AWARD_LIMIT_NOTE,
         )
         for source in ("ted", "bzp", "eu_funds")
         if (row := totals.get(source))
@@ -58,6 +57,8 @@ def overview(reader: Reader, today: date) -> Html:
             tag("h2", "Sumy w złotych"),
             tag("div", figures, class_="totals"),
             layout.notes(
+                "TED i BZP: " + text.AWARD_LIMIT_NOTE,
+                "Fundusze Europejskie: " + text.GRANT_LIMIT_NOTE,
                 "Źródeł nie należy dodawać: ta sama umowa może być w TED i BZP z innymi danymi.",
                 text.SOLE_TRADER_NOTE,
                 "Kwot w innych walutach nie przeliczamy i nie ma ich w tych sumach.",
@@ -83,26 +84,40 @@ def _period(source: str, span: dict | None) -> str | None:
 
 
 def _months(reader: Reader, today: date) -> Html:
-    charts = []
-    for source in ("ted", "bzp"):
-        rows = reader.rows(
-            "select month, total_value from monthly_summary "
-            "where source = ? and currency = 'PLN' and month <= ? order by month desc limit 12",
-            source,
-            today,
-        )
-        if rows:
-            charts.append(bars(source, rows[::-1]))
+    values: dict[str, dict[date, object]] = {}
+    for row in reader.rows(
+        "select source, month, total_value from monthly_summary "
+        "where source in ('ted', 'bzp') and currency = 'PLN' and month <= ?",
+        today,
+    ):
+        values.setdefault(row["source"], {})[row["month"]] = row["total_value"]
+    months = _range([month for found in values.values() for month in found])
+    # A source that stopped before the range has no chart; the warning at the top names it.
+    charts = [
+        bars(source, months, values[source])
+        for source in ("ted", "bzp")
+        if any(month in values.get(source, {}) for month in months)
+    ]
     return tag(
         "section",
         tag("h2", "Miesiąc po miesiącu"),
         tag(
             "p",
-            "Według daty publikacji ogłoszenia. Skrajne miesiące mogą być niepełne. ",
-            text.AWARD_LIMIT_NOTE,
+            "Według daty publikacji ogłoszenia. Skrajne miesiące mogą być niepełne; brak słupka "
+            "to brak danych. Każdy wykres ma własną skalę pionową.",
+            class_="detail",
         ),
         tag("div", charts, class_="charts") if charts else layout.empty("Brak miesięcy."),
     )
+
+
+def _range(found: list[date]) -> list[date]:
+    """Up to twelve calendar months ending with the newest, the same for every chart."""
+    if not found:
+        return []
+    numbers = [m.year * 12 + m.month - 1 for m in found]
+    first = max(min(numbers), max(numbers) - 11)
+    return [date(n // 12, n % 12 + 1, 1) for n in range(first, max(numbers) + 1)]
 
 
 def _buyers(reader: Reader) -> Html | None:
