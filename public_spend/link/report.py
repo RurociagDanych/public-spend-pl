@@ -6,7 +6,7 @@ from pathlib import Path
 
 import duckdb
 
-from public_spend.link.build import DATABASE
+from public_spend.marts.build import DATABASE
 
 STATES = ("confirmed", "probable", "ambiguous", "absent")
 

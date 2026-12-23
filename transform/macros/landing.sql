@@ -5,7 +5,8 @@
         regexp_replace(parse_filename(filename, false, 'system'), '\.jsonl\.gz$', '') as file_stem,
         row_number() over (partition by filename) as line,
         json_extract_string(json, '$.kind') as kind,
-        json_extract(json, '$.fields') as fields
+        json_extract(json, '$.fields') as fields,
+        try_cast(json_extract_string(json, '$.count') as bigint) as drop_count
     from read_ndjson_objects(
         '{{ var("landing") | replace("'", "''") }}/{{ source }}/*.jsonl.gz', filename = true
     )

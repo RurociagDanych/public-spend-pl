@@ -7,8 +7,8 @@ import os
 import sys
 from pathlib import Path
 
-from public_spend.link.build import build
 from public_spend.link.report import link_report
+from public_spend.marts.build import build
 
 
 def main(argv: list[str] | None = None) -> int:

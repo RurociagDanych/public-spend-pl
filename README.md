@@ -3,7 +3,7 @@
 A read-only portal on Polish companies, public tenders and EU funds, built on public sources.
 Work in progress: the repository holds its cleanliness gates, the privacy filter and the base of
 the fetch step. KRS, BZP, TED and EU Funds have collectors, and a dbt project on DuckDB links
-their parties to register companies.
+their parties to register companies and builds the tables of the portal.
 
 ## Setup
 
@@ -60,8 +60,8 @@ Lands the award notices of Polish buyers of the last 365 finished days, one file
 day, with one row per winner and lot. A rerun resumes and adds the days that are new. A row of a
 joint tender carries the value only once: join its parties by `publication_number` and
 `tender_id`. A row whose `changes_notice` is set corrects an earlier notice, which stays stored.
-Each winner of a `framework` agreement can carry the same ceiling: the `stg_ted_award` model counts
-equal values once per notice and lot in `countable_value`, which also leaves out corrected notices.
+Each winner of a `framework` agreement can carry the same ceiling, so the [marts](#marts) never add
+framework values up, and they leave out corrected notices.
 
 ## BZP
 
@@ -97,6 +97,44 @@ second, about three hours; a rerun resumes it. It stops at the first HTTP 403 or
 reads the sample files, and exits 1 when their field or personal-data scan fails. `refresh`
 refetches the numbers listed in the daily bulletins.
 
+## Marts
+
+```sh
+PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.marts
+```
+
+Builds every dbt model and runs its data tests in a work directory, then renames two files over the
+old ones: `public_spend.duckdb`, internal, with every model, and `portal.duckdb`, the only file to
+publish, with the tables below. A failed build or an unexpected column keeps the old files. The
+column list is in `public_spend/marts/publish.py`. A full build reads all landing files again.
+
+| Table | One row per |
+|---|---|
+| `company` | company of the register data, with its counts of linked awards and grants |
+| `award` | notice, tender, lot and winner of TED and BZP; corrected notices are left out |
+| `buyer` | buyer of an award |
+| `grant` | project of the newest EU Funds lists |
+| `monthly_summary` | month, source and currency |
+| `source_status` | source: partition dates, missing days, published and dropped rows |
+
+Rules for totals:
+
+- Add up `summable_value` (`summable_eu_amount` for grants) only, per currency. Nothing is
+  converted. `value` is the amount as published; `value_status` says why it is not summed.
+- `framework`: a framework agreement gives a ceiling, not spending, so it enters no total.
+- Joint bids: one row carries the value, so a total counts it once. A company total therefore
+  holds the whole value for that one bidder; `joint_bid` marks such rows.
+- `implausible`: below zero, or above PLN 10 billion (2.5 billion in any other currency). The row
+  stays and is counted in `monthly_summary` and `source_status`. The rule only catches amounts
+  that cannot be right; wrong amounts below the cap remain.
+- TED and BZP overlap: a BZP row with the buyer, winner, value, currency and contract date of a
+  counted TED row is `also_in_ted`. A procedure described differently in the two is not found, so
+  show totals per source, as `monthly_summary` does.
+- Only NIP and REGON links are published; a name match never reaches these tables.
+- A buyer is its NIP; a REGON seen with one NIP only counts as that NIP; without a number it is
+  its name. Units that publish under one NIP are one buyer.
+- Months are those of publication for awards and of the project start for grants.
+
 ## Link
 
 ```sh
@@ -104,9 +142,8 @@ PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.link
 PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.link report
 ```
 
-The first command builds the dbt project in `transform/` from the landing files into
-`public_spend.duckdb` in the data directory, runs its data tests and prints match rates.
-`report` prints them again. `party_link` gives every buyer, winner and beneficiary row one state:
+The first command does the [marts](#marts) build and prints match rates. `report` prints them
+again. `party_link` gives every buyer, winner and beneficiary row one state:
 
 - `confirmed`: the NIP or REGON is that of one company of the register.
 - `probable`: no identifier matched, and the name with its legal form is that of exactly one

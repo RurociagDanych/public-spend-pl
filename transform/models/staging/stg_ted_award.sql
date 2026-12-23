@@ -1,6 +1,5 @@
--- One row per winner and lot. Sum countable_value, never value: it skips superseded rows and counts
--- equal values of a framework agreement once per notice and lot. Joint bidders share publication_number and
--- tender_id, and only one of them carries the value.
+-- One row per winner and lot. Joint bidders share publication_number and tender_id, and only one
+-- of them carries the value. The award mart says which values add up.
 with awards as (
     select * from ({{ landing('ted') }}) where kind = 'award'
     -- Rows equal in every field are one tender twice: older landing files repeat rows.
@@ -39,13 +38,4 @@ select
 from awards
 )
 
-select
-    *,
-    case
-        when superseded then null
-        when framework and row_number() over (
-            partition by publication_number, lot_number, value, currency order by row_id
-        ) > 1 then null
-        else value
-    end as countable_value
-from staged
+select * from staged

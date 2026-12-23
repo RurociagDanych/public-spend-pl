@@ -1,0 +1,36 @@
+-- One buyer per award row. The key is the NIP; a REGON seen with exactly one NIP counts as that
+-- NIP; without either, the canonical name. A name never joins a buyer that has a number.
+with rows as (
+    {% for source in ('ted', 'bzp') %}
+    select
+        '{{ source }}:' || row_id as award_id,
+        buyer_name as name,
+        buyer_nip as nip,
+        buyer_regon as regon,
+        published_on
+    from {{ ref('stg_' ~ source ~ '_award') }}
+    {% if not loop.last %}union all{% endif %}
+    {% endfor %}
+),
+
+regon_nip as (
+    select regon, min(nip) as nip
+    from rows
+    where regon is not null and nip is not null
+    group by regon
+    having count(distinct nip) = 1
+)
+
+select
+    rows.award_id,
+    coalesce(
+        'nip:' || coalesce(rows.nip, regon_nip.nip),
+        'regon:' || rows.regon,
+        'name:' || md5({{ canonical_name('rows.name') }})
+    ) as buyer_id,
+    rows.name,
+    coalesce(rows.nip, regon_nip.nip) as nip,
+    rows.regon,
+    rows.published_on
+from rows
+left join regon_nip on rows.regon = regon_nip.regon

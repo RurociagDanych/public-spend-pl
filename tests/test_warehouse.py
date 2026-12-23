@@ -1,4 +1,4 @@
-"""The link built by dbt over artificial landing files."""
+"""The link and the marts built by dbt over artificial landing files."""
 
 from datetime import date
 
@@ -7,9 +7,11 @@ import pytest
 
 from public_spend import privacy
 from public_spend.landing import Partition, land
-from public_spend.link.build import DATABASE, build
 from public_spend.link.report import link_report
-from public_spend.privacy import Record, Source
+from public_spend.marts import build as marts_build
+from public_spend.marts.build import DATABASE, build
+from public_spend.marts.publish import ALLOWED, PUBLISHED, UnexpectedColumns
+from public_spend.privacy import Drop, Reason, Record, Source
 
 DAY = date(2026, 1, 5)
 ZOO = "SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ"
@@ -111,9 +113,54 @@ def _award(name: str, own_nip: str | None, own_regon: str | None, number: int, *
     )
 
 
-def _project(number: int, name: str) -> Record:
+def _project(number: int, name: str, value: str) -> Record:
     return privacy.eu_funds_project(
-        {"contract_number": f"TEST/000{number}", "beneficiary": {"name": name}}
+        {
+            "contract_number": f"TEST/000{number}",
+            "beneficiary": {"name": name},
+            "value": value,
+            "currency": "PLN",
+            "started_on": DAY,
+        }
+    )
+
+
+def _contract_award(number: int, winners: list[tuple[str, int]], **extra) -> list[Record]:
+    """The TED rows of one tender of buyer 70; only the first winner carries the value."""
+    shared = {
+        "publication_number": f"{number}-2026",
+        "published_on": DAY,
+        "concluded_on": DAY,
+        "currency": "PLN",
+        "tender_id": "TEN-0001",
+        "lot_number": 1,
+        "buyer": {"name": "Gmina Przykładowa", "nip": nip(70), "country": "POL"},
+        **extra,
+    }
+    return [
+        privacy.ted_award(
+            shared
+            | {"value": extra.get("value") if position == 0 else None}
+            | {"winner": {"name": name, "nip": nip(company), "country": "POL"}}
+        )
+        for position, (name, company) in enumerate(winners)
+    ]
+
+
+def _bzp_copy(number: int, **extra) -> Record:
+    """A BZP result of buyer 70 for company 1."""
+    return privacy.bzp_award(
+        {
+            "notice_number": f"2026/BZP 000000{number}",
+            "published_on": DAY,
+            "concluded_on": DAY,
+            "lot_number": 1,
+            "value": "500",
+            "currency": "PLN",
+            "buyer": {"name": "Gmina Przykładowa", "nip": nip(70)},
+            "winner": {"name": "Alfa sp. z o.o.", "nip": nip(1)},
+            **extra,
+        }
     )
 
 
@@ -146,11 +193,20 @@ def data_dir(tmp_path_factory):
         for number, (name, own_nip, own_regon, *_) in enumerate(CASES.values(), 1)
     ]
     awards.append(_award("Nowa sp. z o.o.", None, None, 99, changes_notice="1-2026"))
+    shared = {"framework": True, "lot_number": 1, "currency": "PLN"}
     awards += [
-        _award("Nowa sp. z o.o.", None, None, 99, framework=True, lot_number=1, tender_id=key)
+        _award("Nowa sp. z o.o.", None, None, 99, tender_id=key, **shared)
         for key in ("TEN-0001", "TEN-0002")
     ]
-    _land(path, Source.TED, Partition.of_day(DAY), [*awards, awards[0]])
+    alfa, beta = ("Alfa sp. z o.o.", 1), ("Beta sp. z o.o.", 2)
+    contracts = [
+        *_contract_award(201, [alfa], value="500"),
+        # One company under two organisation numbers of the notice.
+        *_contract_award(202, [beta, beta], value="70", tenderers=2),
+        *_contract_award(203, [alfa, beta], value="30", tenderers=2),
+        *_contract_award(204, [alfa], value="20000000000"),
+    ]
+    _land(path, Source.TED, Partition.of_day(DAY), [*awards, *contracts, awards[0]])
     notice = privacy.bzp_notice(
         {
             "notice_number": "2026/BZP 00000001",
@@ -160,7 +216,14 @@ def data_dir(tmp_path_factory):
         }
     )
     award = privacy.bzp_award(AWARD)
-    _land(path, Source.BZP, Partition.of_day(DAY), [notice, award])
+    # The first repeats TED 201; the second was signed on another day, so it is another contract.
+    copies = [_bzp_copy(11), _bzp_copy(12, concluded_on=date(2026, 1, 6))]
+    land(
+        path,
+        Source.BZP,
+        [Partition.of_day(DAY)],
+        lambda _: [notice, award, *copies, Drop(Source.BZP, Reason.SOLE_TRADER)],
+    )
     # The day before returns the same notices again, and a result under a later number.
     again = privacy.bzp_award({**AWARD, "notice_number": "2026/BZP 00000003"})
     _land(path, Source.BZP, Partition.of_day(date(2026, 1, 4)), [notice, award, again])
@@ -169,7 +232,7 @@ def data_dir(tmp_path_factory):
             path,
             Source.EU_FUNDS,
             Partition.of_resource(1, 2, data_date),
-            [_project(1, f"{name} sp. z o.o.")],
+            [_project(1, f"{name} sp. z o.o.", "20000000000")],
         )
     # Two files of one date: the higher resource id is newer, though not the higher text.
     for resource, name in ((9, "Alfa Testowa"), (10, "Beta Testowa")):
@@ -177,7 +240,7 @@ def data_dir(tmp_path_factory):
             path,
             Source.EU_FUNDS,
             Partition.of_resource(3, resource, DAY),
-            [_project(2, f"{name} sp. z o.o.")],
+            [_project(2, f"{name} sp. z o.o.", "100")],
         )
     assert build(path, quiet=True), "a model or a dbt test failed"
     return path
@@ -216,7 +279,8 @@ def test_every_source_is_staged_and_only_the_newest_list_counts(data_dir):
     rows = _rows(
         data_dir,
         "select source, record, role, state, coalesce(confirmed_krs, probable_krs) "
-        "from party_link where source <> 'ted' order by all",
+        "from party_link where source <> 'ted' and row_id not in "
+        "(select row_id from stg_bzp_award where buyer_nip is not null) order by all",
     )
     assert rows == [
         ("bzp", "award", "buyer", "absent", None),
@@ -234,16 +298,10 @@ def test_a_changed_notice_is_marked_superseded(data_dir):
     assert _rows(data_dir, query) == [("1-2026",)]
 
 
-def test_a_sum_skips_superseded_rows_and_repeated_framework_values(data_dir):
-    query = (
-        "select publication_number, count(value), count(countable_value) from stg_ted_award "
-        "where publication_number in ('1-2026', '99-2026') group by all order by all"
-    )
-    assert _rows(data_dir, query) == [("1-2026", 1, 0), ("99-2026", 3, 2)]
-
-
 def test_a_repeated_result_is_superseded_and_repeated_rows_count_once(data_dir):
-    query = "select notice_number, superseded from stg_bzp_award order by all"
+    query = (
+        "select notice_number, superseded from stg_bzp_award where buyer_nip is null order by all"
+    )
     assert _rows(data_dir, query) == [("2026/BZP 00000002", True), ("2026/BZP 00000003", False)]
     query = "select count(*) from stg_ted_award where publication_number = '1-2026'"
     assert _rows(data_dir, query) == [(1,)]
@@ -257,3 +315,114 @@ def test_report_counts_each_state_without_names(data_dir):
     report = link_report(data_dir)
     assert "eu_funds project beneficiary: 2; confirmed 0 (0.0%), probable 2 (100.0%)" in report
     assert "Testow" not in report
+
+
+def _published(data_dir, query: str) -> list[tuple]:
+    with duckdb.connect(data_dir / PUBLISHED, read_only=True) as connection:
+        return connection.execute(query).fetchall()
+
+
+def test_the_published_file_holds_the_allowed_columns_only(data_dir):
+    query = (
+        "select table_name, list(column_name order by column_index) from duckdb_columns() "
+        "where not internal group by table_name"
+    )
+    assert dict(_published(data_dir, query)) == {k: list(v) for k, v in ALLOWED.items()}
+
+
+def test_each_award_is_summed_once_or_says_why_not(data_dir):
+    query = (
+        "select notice_number, winner_name, value::int, value_status, joint_bid from award "
+        "where notice_number like '20_-2026' and notice_number <> '204-2026' "
+        "or notice_number like '2026/BZP 0000001_' order by all"
+    )
+    assert _published(data_dir, query) == [
+        ("201-2026", "Alfa sp. z o.o.", 500, "counted", False),
+        ("202-2026", "Beta sp. z o.o.", 70, "counted", True),
+        ("2026/BZP 00000011", "Alfa sp. z o.o.", 500, "also_in_ted", False),
+        ("2026/BZP 00000012", "Alfa sp. z o.o.", 500, "counted", False),
+        ("203-2026", "Alfa sp. z o.o.", 30, "counted", True),
+        ("203-2026", "Beta sp. z o.o.", None, "no_value", True),
+    ]
+    query = (
+        "select value_status, value is not null, summable_value from award "
+        "where notice_number in ('99-2026', '204-2026') order by all"
+    )
+    assert _published(data_dir, query) == [
+        ("framework", True, None),
+        ("framework", True, None),
+        ("implausible", True, None),
+        # The fixture's correcting row has no currency, so it cannot be added up.
+        ("no_value", True, None),
+    ]
+
+
+def test_buyer_and_company_totals(data_dir):
+    query = (
+        "select buyer.awards, sum(summable_value)::int from award join buyer using (buyer_id) "
+        f"where buyer.nip = '{nip(70)}' group by all"
+    )
+    assert _published(data_dir, query) == [(7, 1100)]
+    query = (
+        "select awards_won, grants_received, sum(summable_value)::int from company "
+        f"join award on winner_krs = krs where krs = '{krs(1)}' and buyer_id = 'nip:{nip(70)}' "
+        "group by all"
+    )
+    # Its grants are linked by name only, which is never shown.
+    ((won, received, total),) = _published(data_dir, query)
+    assert (won >= 5, received, total) == (True, 0, 1030)
+
+
+def test_grants_and_months_leave_out_implausible_amounts(data_dir):
+    query = (
+        "select value_status, summable_value::int, beneficiary_krs from \"grant\" order by all"
+    )
+    assert _published(data_dir, query) == [
+        ("counted", 100, None),
+        ("implausible", None, None),
+    ]
+    query = (
+        "select source, total_value::int, implausible_records from monthly_summary "
+        "where currency = 'PLN' order by all"
+    )
+    assert _published(data_dir, query) == [
+        ("bzp", 500, 0),
+        ("eu_funds", 100, 1),
+        ("ted", 600, 1),
+    ]
+
+
+def test_source_status_reconciles_landed_published_and_dropped(data_dir):
+    query = (
+        "select source, landed_records - published_records - superseded_or_repeated, "
+        "superseded_or_repeated > 0, dropped_by_filter from source_status order by source"
+    )
+    assert _published(data_dir, query) == [
+        ("bzp", 0, True, 1),
+        ("eu_funds", 0, True, 0),
+        ("krs", 0, True, 0),
+        ("ted", 0, True, 0),
+    ]
+
+
+@pytest.mark.parametrize("failure", ["dbt", "column"])
+def test_a_failed_build_keeps_the_old_files(tmp_path, monkeypatch, failure):
+    def run(data_dir, database, *, quiet):
+        with duckdb.connect(database) as connection:
+            for table, columns in ALLOWED.items():
+                listed = ", ".join(f'"{c}" int' for c in (*columns, "extra"))
+                connection.execute(f'create table "{table}" ({listed})')
+        return failure != "dbt"
+
+    monkeypatch.setattr(marts_build, "_dbt", run)
+    for name in (DATABASE, PUBLISHED):
+        (tmp_path / name).write_text("old")
+
+    if failure == "dbt":
+        assert not marts_build.build(tmp_path)
+    else:
+        with pytest.raises(UnexpectedColumns):
+            marts_build.build(tmp_path)
+
+    assert [(tmp_path / name).read_text() for name in (DATABASE, PUBLISHED)] == ["old", "old"]
+    assert not (tmp_path / ".build").exists()

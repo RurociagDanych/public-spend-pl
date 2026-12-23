@@ -1,0 +1,83 @@
+version: 2
+
+models:
+  - name: int_award_buyer
+    columns:
+      - name: award_id
+        data_tests: [not_null, unique]
+      - name: buyer_id
+        data_tests: [not_null]
+  - name: company
+    columns:
+      - name: krs
+        data_tests: [not_null, unique]
+  - name: award
+    columns:
+      - name: award_id
+        data_tests: [not_null, unique]
+      - name: source
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [ted, bzp]
+      - name: buyer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('buyer')
+                field: buyer_id
+      - name: winner_krs
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: krs
+      - name: value_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [counted, no_value, framework, implausible, also_in_ted]
+  - name: buyer
+    columns:
+      - name: buyer_id
+        data_tests: [not_null, unique]
+      - name: krs
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: krs
+  - name: grant
+    columns:
+      - name: grant_id
+        data_tests: [not_null, unique]
+      - name: beneficiary_krs
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: krs
+      - name: value_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [counted, no_value, implausible]
+  - name: monthly_summary
+    columns:
+      - name: source
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [ted, bzp, eu_funds]
+  - name: source_status
+    columns:
+      - name: source
+        data_tests:
+          - not_null
+          - unique
+          - accepted_values:
+              arguments:
+                values: [ted, bzp, eu_funds, krs]
