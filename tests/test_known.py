@@ -56,3 +56,8 @@ def test_every_run_path_passes_the_known_companies(tmp_path, monkeypatch):
     monkeypatch.setenv(cli.DATA_DIR_ENV, str(tmp_path))
     assert cli.main(["ted", "--replace"]) == 0
     assert seen == [{NIP, REGON}]
+
+
+def test_a_zero_placeholder_is_not_a_known_number(tmp_path):
+    land_company(tmp_path, nip="0000000000")
+    assert known_ids(tmp_path) == {REGON}

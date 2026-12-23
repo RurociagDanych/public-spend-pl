@@ -80,6 +80,7 @@ KEPT = [
     "Spółdzielnia Stanisława Testowska",
     "Polskie Stowarzyszenie Jana Testowego",
     "Testowa Fundacja Anna Testowa",
+    "Gminna Spółdzielnia Jana Testowego",
     "Miejski Zespół Szkół im. Jana Testowego",
     "Miejski Zespół Szkół im. ks. Jana Pola",
     "Miejski Zespół Szkół im. Konstytucji 3 Maja Testowo",
@@ -142,6 +143,11 @@ PERSONS = [
     "Uniwersytet Malucha Anna Testowa",
     "Ministerstwo Dobrej Kawy Jan Testowy",
     "Zespół Szkół Anna Testowa",
+    "Firma Handlowa Spółdzielnia Jan Testowy",
+    "PHU Spółdzielnia Jan Testowy",
+    "Usługi Stowarzyszenie Jan Testowy",
+    "Testak Fundacja Jan",
+    "PHU Fundacja Testak J.",
     "Testowa sp. z o.o. Anna Testowa",
     "Anna Testowa, Testowa sp. z o.o.",
     "Anna Testowa; Testowa S.A.",
@@ -707,3 +713,20 @@ def test_street_without_a_dot_is_not_a_locality(street):
 def test_lot_outcome_refuses_the_result_number_as_the_contract_number(contract, own):
     parsed = lot(None) | {"contract_notice_number": contract, "notice_number": own}
     assert privacy.bzp_lot_outcome(parsed) == Drop(Source.BZP, Reason.MALFORMED)
+
+
+@pytest.mark.parametrize(
+    "name", ["Testak Usługi Transportowe Jan", "PHU-Jan Testowy", "Testak J.", "J.K. Testowy"]
+)
+def test_a_known_number_does_not_show_a_person(name):
+    assert judge({"name": name, "nip": "0000000017"}, {"0000000017"}) == (Standing.PERSON, "")
+
+
+def test_every_given_number_must_be_known():
+    party = {"name": "Testex", "nip": "0000000017", "regon": "990000000"}
+    for known, standing in (
+        ({"0000000017"}, Standing.UNPROVEN),
+        ({"990000000"}, Standing.UNPROVEN),
+        ({"0000000017", "990000000"}, Standing.ENTITY),
+    ):
+        assert judge(party, known) == (standing, "Testex")

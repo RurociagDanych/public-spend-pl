@@ -25,5 +25,7 @@ def known_ids(data_dir: Path) -> set[str]:
                     continue
                 fields = row["fields"]
                 if fields["legal_form"] in LEGAL_ENTITY_FORMS:
-                    found.update(filter(None, (fields["nip"], fields["regon"])))
+                    # All zeros stands for "no number" and passes the checksum.
+                    numbers = (fields["nip"], fields["regon"])
+                    found.update(number for number in numbers if number and number.strip("0"))
     return found

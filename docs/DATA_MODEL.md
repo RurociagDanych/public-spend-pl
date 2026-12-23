@@ -41,7 +41,8 @@ is not personal data. This is the project's reading, not legal advice.
 | Anything else, such as a trade name or a civil partnership without a person's name | the name and country, no NIP, REGON, locality or voivodeship |
 
 - A foundation, association or cooperative is a legal person: with its Polish word in the name it is
-  stored in full, NIP and REGON included, even when named after a person. A person named before that
+  stored in full, NIP and REGON included, even when named after a person. Where the word neither opens the name
+  nor follows adjectives, no person may be named anywhere in it. A person named before that
   word, a second party, a civil partnership or sole trader wording still counts against it.
 - An institution may carry a patron: "Szkoła im. Jana ..." is no person. The inflected form counts as
   a patron after "im." or in the name of a proven institution, and as a person everywhere else.
@@ -51,8 +52,8 @@ is not personal data. This is the project's reading, not legal advice.
 - A general or limited partnership that lists its partners before or after its legal form is one
   entity and is stored in full.
 - Contact data, addresses and long numbers inside a name are cut off with all that follows them.
-- A known number does not override a person's name, sole trader or civil partnership wording, or a
-  second party in the name.
+- A known number counts only when every NIP and REGON given is known. It does not override a
+  person's name, sole trader or civil partnership wording, or a second party in the name.
 - A masked party is linked to no company, has no page, and is in no search or ranking. Its values
   count in totals under the usual rules. The portal shows all of them as one group.
 - A row is dropped only when a party has no name at all. KRS records are never masked: that register

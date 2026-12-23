@@ -138,6 +138,9 @@ _LEGAL_PERSON = re.compile(
     r"(?<![\w.-])(?:fundacja|stowarzyszenie|spoldzielnia|bank spoldzielczy)(?![\w-])"
 )
 
+# What can stand before that word in a registered name: "Polskie", "Gminna", "Regionalna".
+_ADJECTIVES = re.compile(r"(?:[\w-]+(?:(?:sk|ck|dzk)(?:a|ie|i|y)|(?:n|w|cz|l|j)(?:a|e|y)) )+")
+
 # Contracting authorities only: a winner with such a name can be a sole trader.
 _BUYER_ADJECTIVE = (
     r"(?:(?:\d+|(?:samodzieln|publiczn|miejsk|gminn|miejsko-gminn|powiatow|wojewodzk|panstwow|narodow"
@@ -304,11 +307,20 @@ def _without_address(kept: str, rest: str) -> str:
 
 
 def _names_legal_person(folded: str) -> bool:
-    """True for a foundation, association or cooperative by name, with no person before the word."""
+    """True for a foundation, association or cooperative by name.
+
+    The word can open the name or follow adjectives. Elsewhere it can be part of a sole trader's
+    trade name, so then no person may be named anywhere.
+    """
     found = _LEGAL_PERSON.search(folded)
     if not found or found[0] == folded:
         return False
-    return not may_name_person(folded[: found.start()].strip())
+    before = folded[: found.start()]
+    if not before:
+        return True
+    if may_name_person(before.strip()):
+        return False
+    return bool(_ADJECTIVES.fullmatch(before)) or not may_name_person(folded)
 
 
 def _values(value: object, depth: int = 0) -> list[str]:
@@ -371,8 +383,11 @@ def _is_entity(name: str, party: Mapping, known_ids: Container[str], buyer: bool
     if person is Person.NOMINATIVE:
         return False
     ids = (normalise_nip(party.get("nip")), normalise_regon(party.get("regon")))
-    if any(number and number in known_ids for number in ids):
-        return person is None
+    # Every number given must be a company's: another one can be a sole trader's own. A local
+    # unit's REGON opens with the nine digits of its company.
+    numbers = [number for number in (ids[0], ids[1] and ids[1][:9]) if number]
+    if numbers and all(number in known_ids for number in numbers):
+        return not may_name_person(fold(head))
     opening = _OPENING.match(fold(head)) or (buyer and _BUYER.match(fold(head)))
     return bool(opening) or fold(head) in _WHOLE_NAMES
 
