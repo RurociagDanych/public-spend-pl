@@ -247,6 +247,8 @@ def ted_award(parsed: Mapping, known_ids: Container[str]) -> Record:
         "framework": values.flag,
         "awarded_on": values.iso_date,
         "concluded_on": values.iso_date,
+        "notice_value": values.amount,
+        "notice_currency": values.currency,
         **_AWARD,
     }
     fields = _read(parsed, rules, ("publication_number", "published_on"))

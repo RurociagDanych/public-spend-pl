@@ -163,6 +163,36 @@ def test_a_defence_value_is_stored_without_vat(vat, net):
     assert rows(defence(vat))[0].fields["value"] == net
 
 
+def test_a_standard_form_gives_the_stated_total():
+    total = value("VAL_TOTAL", "300.50", CURRENCY="EUR")
+    body = standard().replace(b"<OBJECT_CONTRACT>", f"<OBJECT_CONTRACT>{total}".encode())
+    (item,) = rows(body)
+    assert (item.fields["notice_value"], item.fields["notice_currency"]) == (
+        Decimal("300.50"),
+        "EUR",
+    )
+    assert rows(standard())[0].fields["notice_value"] is None
+
+
+def test_a_defence_form_gives_the_stated_total_without_vat():
+    final = tag(
+        "COSTS_RANGE_AND_CURRENCY_WITH_VAT_RATE",
+        '<VALUE_COST FMTVAL="123.00">123,00</VALUE_COST>',
+        tag("INCLUDING_VAT", tag("VAT_PRCT", "23")),
+        CURRENCY="PLN",
+    )
+    section = tag(
+        "OBJECT_CONTRACT_INFORMATION_CONTRACT_AWARD_NOTICE_DEFENCE",
+        tag("TOTAL_FINAL_VALUE", final),
+    )
+    end = b"</FD_CONTRACT_AWARD_DEFENCE>"
+    (item,) = rows(defence().replace(end, section.encode() + end))
+    assert (item.fields["notice_value"], item.fields["notice_currency"]) == (
+        Decimal("100.00"),
+        "PLN",
+    )
+
+
 def test_a_pesel_in_an_old_notice_masks_the_winner():
     body = standard().replace(f"NIP {NIP}".encode(), PESEL.encode())
     assert {item.fields["winner_name"] for item in rows(body)} == {MASKED}

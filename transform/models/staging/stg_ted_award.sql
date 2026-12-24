@@ -31,6 +31,8 @@ select
     {{ field('cpv') }} as cpv,
     {{ amount('value') }} as value,
     {{ field('currency') }} as currency,
+    {{ amount('notice_value') }} as notice_value,
+    {{ field('notice_currency') }} as notice_currency,
     try_cast({{ field('published_on') }} as date) as published_on,
     try_cast({{ field('awarded_on') }} as date) as awarded_on,
     try_cast({{ field('concluded_on') }} as date) as concluded_on,

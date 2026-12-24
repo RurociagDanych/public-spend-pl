@@ -79,6 +79,8 @@ ALLOWED: Mapping[tuple[Source, str], frozenset[str]] = MappingProxyType(
                 *("tender_id", "tenderers", "framework", "awarded_on", "concluded_on"),
                 *_party("buyer"),
                 *_party("winner"),
+                # The total that the notice states itself, the same on each of its rows.
+                *("notice_value", "notice_currency"),
             ),
         }.items()
     }

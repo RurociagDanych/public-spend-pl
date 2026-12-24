@@ -127,6 +127,10 @@ def _eforms(root: ET.Element) -> list[Award]:
         "changes_notice": changed[0].text if changed else None,
         "procedure_id": _text(root, "ContractFolderID"),
     }
+    totals = _find(result, "TotalAmount")
+    if totals:
+        notice["notice_value"] = totals[0].text
+        notice["notice_currency"] = totals[0].get("currencyID")
     public = _public_bodies(root)
     # Some notices give one lot several results that name one contract, so tenders are gathered
     # over all results before any award is made.

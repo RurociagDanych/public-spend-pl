@@ -79,6 +79,9 @@ def _standard(form: ET.Element, notice: dict) -> list[Award]:
         "framework": _first(form, "PROCEDURE/FRAMEWORK") is not None,
     }
     buyer = _address(body) if body is not None else None
+    total = _first(subject, "VAL_TOTAL")
+    if total is not None:
+        notice |= {"notice_value": total.text, "notice_currency": total.get("CURRENCY")}
     # An undivided contract is lot 1, as in eForms.
     whole = "1" if _first(subject, "NO_LOT_DIVISION") is not None else None
     awards = []
@@ -167,6 +170,12 @@ def _defence(form: ET.Element, notice: dict) -> list[Award]:
         ),
         "framework": False,
     }
+    total = _first(
+        content, f"{_DEFENCE_OBJECT}/TOTAL_FINAL_VALUE/COSTS_RANGE_AND_CURRENCY_WITH_VAT_RATE"
+    )
+    stated = _defence_value(total)
+    if stated:
+        notice |= {"notice_value": stated, "notice_currency": total.get("CURRENCY")}
     awards = []
     for number, block in enumerate(_find(content, "AWARD_OF_CONTRACT_DEFENCE"), 1):
         winners = []

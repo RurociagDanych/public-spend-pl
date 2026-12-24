@@ -154,6 +154,18 @@ def _contract_award(number: int, winners: list[tuple[str, int]], **extra) -> lis
     ]
 
 
+def _stated(
+    number: int, winners: list[tuple[str, int]], value: str, total: str, currency: str = "PLN"
+) -> list[Record]:
+    """Equal contracts of one lot, one per winner, in a notice that states its total."""
+    extra = {"value": value, "notice_value": total, "notice_currency": currency}
+    return [
+        row
+        for tender, winner in enumerate(winners, 1)
+        for row in _contract_award(number, [winner], tender_id=f"TEN-000{tender}", **extra)
+    ]
+
+
 def _bzp_copy(number: int, **extra) -> Record:
     """A BZP result of buyer 70 for company 1."""
     return privacy.bzp_award(
@@ -226,6 +238,12 @@ def data_dir(tmp_path_factory):
         *_contract_award(209, [beta], value="12", tender_id="TEN-0002"),
         *_contract_award(210, [("Anna Testowa", 1)], value="13"),
         *_contract_award(210, [("Jan Testowy", 2)], value="13", tender_id="TEN-0002"),
+        # The stated total of the notice: once for one company, all for two, none for persons, and
+        # another currency.
+        *_stated(211, [beta, beta], "14", total="14"),
+        *_stated(212, [alfa, beta], "15", total="30"),
+        *_stated(213, [("Anna Testowa", 1), ("Jan Testowy", 2)], "16", total="99"),
+        *_stated(214, [alfa, beta], "17", total="34", currency="EUR"),
     ]
     _land(path, Source.TED, Partition.of_day(DAY), [*awards, *contracts, awards[0]])
     _land(path, Source.TED, Partition.of_day(date(2026, 1, 6)), [])
@@ -412,7 +430,7 @@ def test_each_award_is_summed_once_or_says_why_not(data_dir):
     query = (
         "select notice_number, winner_name, value::int, value_status, joint_bid from award "
         "where notice_number like '20_-2026' and notice_number not in ('204-2026', '208-2026', "
-        "'209-2026', '210-2026') "
+        "'209-2026', '210-2026', '211-2026', '212-2026', '213-2026', '214-2026') "
         "or notice_number like '2026/BZP 0000001_' and winner_krs is not null order by all"
     )
     assert _published(data_dir, query) == [
@@ -456,6 +474,25 @@ def test_one_amount_of_several_named_winners_of_a_ted_lot_is_summed_once(data_di
     ]
 
 
+def test_the_stated_total_of_a_notice_decides_how_equal_amounts_are_summed(data_dir):
+    query = (
+        "select notice_number, value_status, summable_value::int, summable_company_value::int "
+        "from award where notice_number in ('211-2026', '212-2026', '213-2026', '214-2026') "
+        "order by all"
+    )
+    assert _published(data_dir, query) == [
+        ("211-2026", "counted", 14, 14),
+        ("211-2026", "same_amount", None, None),
+        ("212-2026", "counted", 15, 15),
+        ("212-2026", "counted", 15, 15),
+        # No sum gives the total, or it is in another currency: the rule without a total holds.
+        ("213-2026", "counted", 16, 16),
+        ("213-2026", "counted", 16, 16),
+        ("214-2026", "counted", 17, None),
+        ("214-2026", "same_amount", None, None),
+    ]
+
+
 def test_masked_parties_count_in_totals_and_are_linked_to_nothing(data_dir):
     query = (
         "select notice_number, buyer_id, winner_name, winner_krs, summable_value::int "
@@ -480,7 +517,7 @@ def test_buyer_and_company_totals(data_dir):
         "select buyer.awards, sum(summable_value)::int from award join buyer using (buyer_id) "
         f"where buyer.nip = '{nip(70)}' group by all"
     )
-    assert _published(data_dir, query) == [(18, 1421)]
+    assert _published(data_dir, query) == [(26, 1514)]
     query = (
         "select awards_won, grants_received, sum(summable_company_value)::int from company "
         f"join award on winner_krs = krs where krs = '{krs(1)}' and buyer_id = 'nip:{nip(70)}' "
@@ -488,7 +525,7 @@ def test_buyer_and_company_totals(data_dir):
     )
     # Its grants are linked by name only, which is never shown. The joint bid of 30 is left out.
     ((won, received, total),) = _published(data_dir, query)
-    assert (won >= 5, received, total) == (True, 0, 1000)
+    assert (won >= 5, received, total) == (True, 0, 1015)
 
 
 def test_links_by_name_are_not_published_while_the_switch_is_off(data_dir):
@@ -515,7 +552,7 @@ def test_grants_and_months_leave_out_amounts_out_of_range(data_dir):
     assert _published(data_dir, query) == [
         ("bzp", 587, 0),
         ("eu_funds", 2000000005, 1),
-        ("ted", 841, 1),
+        ("ted", 934, 1),
     ]
 
 
@@ -529,7 +566,7 @@ def test_source_status_reconciles_landed_published_and_dropped(data_dir):
         ("bzp", 0, True, 4, 3),
         ("eu_funds", 0, True, 0, 2),
         ("krs", 0, True, 0, 0),
-        ("ted", 0, True, 0, 2),
+        ("ted", 0, True, 0, 4),
     ]
 
 

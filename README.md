@@ -66,7 +66,8 @@ flowchart LR
 - **Links by name.** A match on name alone is a guess while the register is incomplete, so it is
   computed but not published.
 - **Some amounts from totals.** TED framework ceilings, implausibly large values, repeats, one amount
-  stated for several winners of a TED lot and exact BZP copies of TED awards are not added up
+  stated for several winners of a TED lot (unless the total the notice states says
+  otherwise) and exact BZP copies of TED awards are not added up
   ([rules](docs/DATA_MODEL.md#rules-for-totals)).
 
 ## Other places to look

@@ -160,7 +160,11 @@ would be a guess and is not made.
 - `framework`: a framework agreement gives a ceiling, not spending, so a TED row marked as one
   enters no total. BZP rows carry no such mark: a BZP framework cannot be told from a contract, so
   BZP totals can hold ceilings instead of spending, and each winner of one can carry the same ceiling.
-- `same_amount`: when two or more named winners of one TED notice and lot (or without a usable lot
+- `same_amount`: a TED notice can state its own total. When all rows of the notice add up to it,
+  every row is summed. When they do with each value of a lot taken once, equal values of a lot are
+  summed once, also for one winner; a company total takes it only when the winner is one. This needs
+  an exact match in one currency. Otherwise, and for rows landed before the total was stored: when
+  two or more named winners of one TED notice and lot (or without a usable lot
   number) have the same value and currency, it is summed once. Such rows are mostly contracts under
   an agreement not marked as a framework, each stating the total or ceiling. The row that keeps the
   amount enters buyer and month totals but no company total, since the shares are not known. Equal

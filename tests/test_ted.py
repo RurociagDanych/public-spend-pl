@@ -188,6 +188,15 @@ def test_winners_are_joined_by_identifier_and_a_joint_value_counts_once():
     assert (first["awarded_on"], first["concluded_on"]) == (date(2025, 12, 1), date(2025, 12, 9))
 
 
+def test_each_row_carries_the_total_that_the_notice_states():
+    total = tag("TotalAmount", "300.50", currencyID="PLN")
+    body = notice().replace(b"<NoticeResult>", f"<NoticeResult>{total}".encode())
+    assert {(i.fields["notice_value"], i.fields["notice_currency"]) for i in records(body)} == {
+        (Decimal("300.50"), "PLN")
+    }
+    assert records(notice())[0].fields["notice_value"] is None
+
+
 def test_results_of_one_lot_that_share_a_contract_give_each_tender_once():
     result = lot_result(1, contracts=[1], tenders=[2])
     body = notice().replace(result.encode(), result.encode() * 2)
