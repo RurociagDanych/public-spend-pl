@@ -46,6 +46,7 @@ models:
                   - out_of_range
                   - repeated
                   - also_in_ted
+                  - same_amount
   - name: buyer
     columns:
       - name: buyer_id

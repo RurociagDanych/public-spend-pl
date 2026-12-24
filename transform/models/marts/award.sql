@@ -122,17 +122,42 @@ repeated as (
     ) > 1
 ),
 
+-- A lot that lists one amount on several contracts of a notice states a total or a ceiling on each
+-- of them, such as a framework agreement not marked as one. It is counted on one row. When the
+-- winners differ the shares are not known, so no company total takes it. Masked winners differ.
+shared as (
+    select
+        award_id,
+        row_number() over (same_amount order by joint_bid, award_id) as place,
+        min(winner_key) over same_amount <> max(winner_key) over same_amount as several_winners
+    from (
+        select
+            *,
+            case when {{ is_masked('winner_name') }} then award_id
+                else coalesce(winner_nip, winner_canonical) end as winner_key
+        from linked
+        anti join in_ted using (award_id)
+        anti join repeated using (award_id)
+        where source = 'ted' and own_status = 'counted' and notice_number is not null
+            and value > 0
+    )
+    window same_amount as (partition by source, notice_number, lot_number, value, currency)
+),
+
 marked as (
     select
         linked.*,
+        coalesce(shared.several_winners, false) as several_winners,
         case
             when in_ted.award_id is not null then 'also_in_ted'
             when repeated.award_id is not null then 'repeated'
+            when shared.place > 1 then 'same_amount'
             else own_status
         end as value_status
     from linked
     left join in_ted using (award_id)
     left join repeated using (award_id)
+    left join shared using (award_id)
 )
 
 select
@@ -153,7 +178,7 @@ select
     value,
     currency,
     case when value_status = 'counted' then value end as summable_value,
-    case when value_status = 'counted' and not joint_bid then value end
+    case when value_status = 'counted' and not joint_bid and not several_winners then value end
         as summable_company_value,
     value_status
 from marked

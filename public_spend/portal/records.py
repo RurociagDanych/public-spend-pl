@@ -16,6 +16,8 @@ def award(row: dict, heading: object, *, company: bool, probable: bool = False) 
         status = PROBABLE_STATUS
     elif company and row["joint_bid"] and row["value_status"] in ("counted", "joint_partner"):
         status = "oferta wspólna, poza sumą spółki"
+    elif company and row["value_status"] == "counted" and row["summable_company_value"] is None:
+        status = "kwota wspólna dla kilku wykonawców, poza sumą spółki"
     label = f"Ogłoszenie {row['source'].upper()} {row['notice_number']}"
     return layout.record(
         row["source"],
