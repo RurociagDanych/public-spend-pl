@@ -60,12 +60,13 @@ def _dbt(
     quiet: bool,
     landing: Path | None = None,
     manifests: Path | None = None,
+    month_checks: Path | None = None,
 ) -> bool:
     os.environ["PUBLIC_SPEND_DUCKDB"] = str(database)
     variables = {
         "landing": str(landing or (data_dir / "landing")),
         "manifests": str(manifests or (data_dir / "pipeline" / "manifest")),
-        "month_checks": str(data_dir / "pipeline" / "backfill"),
+        "month_checks": str(month_checks or (data_dir / "pipeline" / "backfill")),
         "filter_version": FILTER_VERSION,
     }
     arguments = [
@@ -115,17 +116,18 @@ def build(data_dir: Path, *, quiet: bool = False) -> bool:
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir()
         try:
-            # Snapshot landing files first so concurrent writes or replacements cannot race dbt.
+            # Snapshot landing files and month checks so concurrent runs cannot race dbt.
             _snapshot_tree(data_dir / "landing", work / "landing", ".jsonl.gz")
-            # The quality mart counts from the manifests, also after a build without a run.
-            manifest.refresh(data_dir, work / "landing")
-            _snapshot_tree(data_dir / "pipeline" / "manifest", work / "manifests", ".json")
+            _snapshot_tree(data_dir / "pipeline" / "backfill", work / "backfill", ".json")
+            # Build snapshot manifests directly into work/manifests without mixing live updates.
+            manifest.refresh(data_dir, work / "landing", work / "manifests")
             if not _dbt(
                 data_dir,
                 work / DATABASE,
                 quiet=quiet,
                 landing=work / "landing",
                 manifests=work / "manifests",
+                month_checks=work / "backfill",
             ):
                 return False
             publish(work / DATABASE, work / PUBLISHED)

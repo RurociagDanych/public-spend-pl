@@ -11,6 +11,12 @@ models:
     columns:
       - name: krs
         data_tests: [not_null, unique]
+  - name: int_award
+    columns:
+      - name: award_id
+        data_tests: [not_null, unique]
+      - name: file_stem
+        data_tests: [not_null]
   - name: award
     columns:
       - name: award_id

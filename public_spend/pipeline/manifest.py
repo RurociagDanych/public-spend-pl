@@ -33,35 +33,57 @@ def save(path: Path, value: object) -> None:
     os.replace(temporary, path)
 
 
-def partition_entry(data_dir: Path, source: Source, landed: Path) -> dict:
-    """The manifest entry of a landing file, counted again only when the file has changed."""
+def partition_entry(
+    data_dir: Path, source: Source, landed: Path, *, target: Path | None = None
+) -> dict:
+    """The manifest entry of a landing file, counted again only when the file has changed.
+
+    When ``target`` is given, the entry is written there (for a build snapshot) and the live
+    manifest cache is updated only if the live landing file still has the same modification time.
+    """
     name = landed.name.removesuffix(".jsonl.gz")
-    path = data_dir / "pipeline" / "manifest" / source.value / f"{name}.json"
+    live_manifest = data_dir / "pipeline" / "manifest" / source.value / f"{name}.json"
     modified = landed.stat().st_mtime_ns
-    if path.exists():
-        entry = json.loads(path.read_text(encoding="utf-8"))
+    if live_manifest.exists():
+        entry = json.loads(live_manifest.read_text(encoding="utf-8"))
         # Entries from before masking or filter-version lineage are counted again.
         if (
-            entry["file_modified_ns"] == modified
+            entry.get("file_modified_ns") == modified
             and "masked" in entry
             and "filter_version" in entry
         ):
+            if target is not None:
+                save(target / source.value / f"{name}.json", entry)
             return entry
     found = asdict(tally(landed, source))
     parser_version = found.pop("parser_version")
     entry = {"source_name": source.value, "partition": name, **found}
     entry |= {"status": "complete", "parser_version": parser_version}
     entry |= {"recorded_at": now(), "file_modified_ns": modified}
-    save(path, entry)
+    if target is None:
+        save(live_manifest, entry)
+    else:
+        save(target / source.value / f"{name}.json", entry)
+        live_landed = data_dir / "landing" / source.value / landed.name
+        try:
+            same_live = live_landed.stat().st_mtime_ns == modified
+        except FileNotFoundError:
+            same_live = False
+        if same_live:
+            save(live_manifest, entry)
     return entry
 
 
-def refresh(data_dir: Path, landing: Path | None = None) -> None:
+def refresh(
+    data_dir: Path, landing: Path | None = None, target: Path | None = None
+) -> None:
     """Write the entry of every landing file that has none or has changed."""
     root = landing or (data_dir / "landing")
     for source in Source:
+        if target is not None:
+            (target / source.value).mkdir(parents=True, exist_ok=True)
         for landed in sorted((root / source.value).glob("*.jsonl.gz")):
-            partition_entry(data_dir, source, landed)
+            partition_entry(data_dir, source, landed, target=target)
 
 
 def totals(entries: Iterable[dict]) -> dict:

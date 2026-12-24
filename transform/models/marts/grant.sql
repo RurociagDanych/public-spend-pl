@@ -17,13 +17,17 @@ keyed as (
                     partition by dataset_id, contract_number
                     order by
                         beneficiary_name nulls last,
+                        beneficiary_nip nulls last,
+                        beneficiary_regon nulls last,
                         programme nulls last,
                         fund nulls last,
                         started_on nulls last,
                         ended_on nulls last,
                         value nulls last,
                         eu_amount nulls last,
-                        row_id
+                        currency nulls last,
+                        split_part(row_id, ':', 1),
+                        try_cast(split_part(row_id, ':', 2) as bigint)
                 )
             )::varchar
         ) as grant_id

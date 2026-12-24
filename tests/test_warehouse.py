@@ -322,8 +322,8 @@ def data_dir(tmp_path_factory):
     original_empty = empty_ted.read_bytes()
     refresh = manifest.refresh
 
-    def refresh_then_land(data_dir, landing=None):
-        refresh(data_dir, landing)
+    def refresh_then_land(data_dir, landing=None, target=None):
+        refresh(data_dir, landing, target)
         _land(data_dir, Source.TED, Partition.of_day(date(2026, 3, 2)), [])
         extra = _award("Alfa Testowa sp. z o.o.", None, None, 999)
         land(
@@ -711,32 +711,70 @@ def test_award_and_grant_ids_are_stable_across_reordered_and_newer_files(tmp_pat
         *_contract_award(201, [("Jan Testowy", 2)], value="50", tender_id="TEN-0002"),
     ]
     person = {"name": "Anna Testowa", "nip": nip(1), "regon": COMPANIES[1][3]}
-    bzp_existing = privacy.bzp_award({**AWARD, "notice_number": "2026/BZP 00000010"})
+    # Place 8 filler notices before two tied masked rows so they sit at lines 9 and 10;
+    # prepending one row shifts them to lines 10 and 11 (crossing a power-of-10 boundary).
+    bzp_filler = [
+        privacy.bzp_award(
+            {
+                **AWARD,
+                "notice_number": f"2026/BZP 0000002{i}",
+                "contract_notice_number": f"2026/BZP 0000003{i}",
+            }
+        )
+        for i in range(8)
+    ]
     bzp_masked = [
         _bzp_copy(11, winner=person, value="40"),
         _bzp_copy(11, winner=person, value="40"),
     ]
-    eu_existing = _project(1, "Alfa Testowa sp. z o.o.", "500")
+    eu_filler = [_project(10 + i, "Alfa Testowa sp. z o.o.", "100") for i in range(8)]
+    eu_existing = [
+        privacy.eu_funds_project(
+            {
+                "contract_number": "TEST/0001",
+                "beneficiary": {"name": "Alfa Testowa sp. z o.o.", "nip": nip(1)},
+                "value": "500",
+                "currency": "PLN",
+            }
+        ),
+        privacy.eu_funds_project(
+            {
+                "contract_number": "TEST/0001",
+                "beneficiary": {"name": "Alfa Testowa sp. z o.o.", "nip": nip(2)},
+                "value": "500",
+                "currency": "EUR",
+            }
+        ),
+    ]
 
     _land(tmp_path, Source.TED, Partition.of_day(DAY), [*ted_named, *ted_masked])
-    _land(tmp_path, Source.BZP, Partition.of_day(DAY), [bzp_existing, *bzp_masked])
-    _land(tmp_path, Source.EU_FUNDS, Partition.of_resource(3, 9, DAY), [eu_existing])
+    _land(tmp_path, Source.BZP, Partition.of_day(DAY), [*bzp_filler, *bzp_masked])
+    _land(
+        tmp_path,
+        Source.EU_FUNDS,
+        Partition.of_resource(3, 9, DAY),
+        [*eu_filler, *eu_existing],
+    )
     assert build(tmp_path, quiet=True)
 
     before_awards = _published(
         tmp_path,
         "select source, notice_number, award_id from award "
+        "where notice_number in ('200-2026', '201-2026', '2026/BZP 00000011') "
         "order by source, notice_number, award_id",
     )
     before_grants = _published(
-        tmp_path, 'select contract_number, grant_id from "grant" order by contract_number'
+        tmp_path,
+        "select contract_number, currency, grant_id from \"grant\" "
+        "where contract_number = 'TEST/0001' order by currency",
     )
     bzp_masked_ids = [
         aid for src, num, aid in before_awards if src == "bzp" and num == "2026/BZP 00000011"
     ]
     assert len(bzp_masked_ids) == 2 and len(set(bzp_masked_ids)) == 2
+    assert len(before_grants) == 2 and len({g[2] for g in before_grants}) == 2
 
-    # Prepend new rows in TED and BZP (shifting line numbers) and add a newer EU Funds list file.
+    # Prepend new rows in TED and BZP (shifting lines 9,10 -> 10,11) and add a newer EU Funds file.
     ted_extra = _contract_award(100, [("Beta sp. z o.o.", 2)], value="200")
     bzp_extra = privacy.bzp_award(
         {
@@ -757,31 +795,64 @@ def test_award_and_grant_ids_are_stable_across_reordered_and_newer_files(tmp_pat
         tmp_path,
         Source.BZP,
         [Partition.of_day(DAY)],
-        lambda _: [bzp_extra, bzp_existing, *bzp_masked],
+        lambda _: [bzp_extra, *bzp_filler, *bzp_masked],
         replace=True,
     )
     _land(
         tmp_path,
         Source.EU_FUNDS,
         Partition.of_resource(3, 10, date(2026, 4, 5)),
-        [eu_extra, eu_existing],
+        [eu_extra, *eu_filler, *eu_existing],
     )
     assert build(tmp_path, quiet=True)
 
     after_awards = _published(
         tmp_path,
         "select source, notice_number, award_id from award "
-        "where notice_number in ('200-2026', '201-2026', '2026/BZP 00000010', '2026/BZP 00000011') "
+        "where notice_number in ('200-2026', '201-2026', '2026/BZP 00000011') "
         "order by source, notice_number, award_id",
     )
     after_grants = _published(
         tmp_path,
-        "select contract_number, grant_id from \"grant\" where contract_number = 'TEST/0001'",
+        "select contract_number, currency, grant_id from \"grant\" "
+        "where contract_number = 'TEST/0001' order by currency",
     )
     assert after_awards == before_awards
     assert after_grants == before_grants
 
     quality_rows = _quality(tmp_path)
     assert quality_rows["ted", "2026-01"]["records"] == 4
-    assert quality_rows["bzp", "2026-01"]["records"] == 4
-    assert quality_rows["eu_funds", "2026-04"]["records"] == 2
+    assert quality_rows["bzp", "2026-01"]["records"] == 11
+    assert quality_rows["eu_funds", "2026-04"]["records"] == 11
+
+
+def test_manifest_refresh_snapshot_does_not_mix_or_overwrite_live_manifests(tmp_path):
+    import os
+
+    v1 = _contract_award(200, [("Alfa sp. z o.o.", 1)], value="100")
+    v2 = [
+        *_contract_award(200, [("Alfa sp. z o.o.", 1)], value="100"),
+        *_contract_award(201, [("Beta sp. z o.o.", 2)], value="200"),
+    ]
+    _land(tmp_path, Source.TED, Partition.of_day(DAY), v1)
+    live = tmp_path / "landing" / "ted" / f"{DAY}.jsonl.gz"
+
+    snap_landing = tmp_path / ".build" / "landing"
+    snap_manifests = tmp_path / ".build" / "manifests"
+    marts_build._snapshot_tree(tmp_path / "landing", snap_landing, ".jsonl.gz")
+
+    # Concurrent replacement of the live landing file and its live manifest to V2.
+    land(tmp_path, Source.TED, [Partition.of_day(DAY)], lambda _: v2, replace=True)
+    mtime = live.stat().st_mtime_ns + 1_000_000_000
+    os.utime(live, ns=(mtime, mtime))
+    live_entry = manifest.partition_entry(tmp_path, Source.TED, live)
+    assert live_entry["kept"] == 2
+
+    manifest.refresh(tmp_path, snap_landing, snap_manifests)
+
+    snap_entry = json.loads((snap_manifests / "ted" / f"{DAY}.json").read_text(encoding="utf-8"))
+    live_after = json.loads(
+        (tmp_path / "pipeline" / "manifest" / "ted" / f"{DAY}.json").read_text(encoding="utf-8")
+    )
+    assert snap_entry["kept"] == 1
+    assert live_after["kept"] == 2
