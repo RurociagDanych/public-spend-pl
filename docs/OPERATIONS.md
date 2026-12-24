@@ -2,7 +2,7 @@
 
 > Purpose: run, schedule and repair the pipeline and the portal.
 > Audience: operators and reviewers.
-> Last reviewed: 2026-12-23
+> Last reviewed: 2026-12-24
 
 - [Daily run](#daily-run)
 - [Backfill](#backfill)
@@ -66,7 +66,8 @@ uv run python -m public_spend.pipeline gaps --from 2021-01-01
 
 Loads every TED and BZP day of a range (`--to`, by default yesterday; `--source` for one source)
 with the collectors, filter, files and checks of the daily run. BZP takes most of
-the time, because of its request limit; a full run from 2021 has not been made yet. Stop it at any
+the time, because of its request limit: January 2021 to April 2026 took about 14 hours, and the
+landing files of 2021 to 2026-12-22 take 200 MB (measured 2026-12-24). Stop it at any
 time: the same command goes on where
 it stopped, and asks again for every day that is missing. `gaps` lists those days with the reason
 and sends no request; both exit 1 while there is one. `--replace` fetches published days again, from the start of the range each time.
@@ -81,7 +82,9 @@ checks and records the whole month, so the count is compared only when all its d
 
 It may run beside the daily run, which it waits for, but not beside another command or data
 directory that asks TED or BZP: they would not share the request rate. The next daily run, or
-`python -m public_spend.marts`, puts the new days in the portal.
+`python -m public_spend.marts`, puts the new days in the portal. On 2 cores and 2.07 million awards
+that build took 13 minutes with a peak resident size of 1.8 GB (2026-12-24, `/usr/bin/time -v`); it
+ran under a 3 GB cgroup limit, which the file cache filled without the build being killed.
 
 In a container: `docker compose run -d -T job python -m public_spend.pipeline backfill`.
 
@@ -208,7 +211,7 @@ A contract notice is kept as first published, so a deadline may have changed lat
 Result notices give one `award` row per lot and winner and one internal `lot_outcome` row per lot,
 also for cancelled lots. A row of a joint bid is flagged `joint_bid` and only
 the first one carries the value. `report` prints counts: failures by reason and how many results
-link to a landed contract notice by its number.
+link to a landed contract notice by its number, overall and by year of the result.
 
 ## KRS
 

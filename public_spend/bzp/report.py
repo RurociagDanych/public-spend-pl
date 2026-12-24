@@ -6,8 +6,9 @@ import gzip
 import json
 import os
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable
+from itertools import chain
 from pathlib import Path
 
 from public_spend.privacy import Source
@@ -46,8 +47,9 @@ def main() -> int:
         print("set PUBLIC_SPEND_DATA_DIR", file=sys.stderr)
         return 2
     totals: Counter[str] = Counter()
-    numbers: list[str | None] = []
-    awarded: list[str | None] = []
+    # Contract notice numbers of results, by the year of publication of the result.
+    numbers: defaultdict[str, list[str | None]] = defaultdict(list)
+    awarded: defaultdict[str, list[str | None]] = defaultdict(list)
     fetched: set[str] = set()
     for path in sorted((Path(data_dir) / "landing" / Source.BZP.value).glob("*.jsonl.gz")):
         totals["days"] += 1
@@ -60,19 +62,27 @@ def main() -> int:
                 elif row["kind"] == "drops":
                     totals[f"dropped_{row['reason']}"] += row["count"]
                 elif row["kind"] == "lot_outcome":
-                    numbers.append(fields["contract_notice_number"])
+                    numbers[path.name[:4]].append(fields["contract_notice_number"])
                 elif row["kind"] == "award":
-                    awarded.append(fields["contract_notice_number"])
+                    awarded[path.name[:4]].append(fields["contract_notice_number"])
                 elif row["kind"] == "contract_notice":
                     fetched.add(fields["notice_number"])
     for name, number in sorted(totals.items()):
         print(f"{name}: {number}")
     # Lot outcomes of every buyer first, then awards, whose buyer passed the privacy filter.
-    for prefix, rows in (("", numbers), ("award ", awarded)):
-        links = link_counts(rows, fetched)
+    for prefix, years in (("", numbers), ("award ", awarded)):
+        links = link_counts(chain.from_iterable(years.values()), fetched)
         for name, number in sorted(links.items()):
             print(f"{prefix}{name}: {number}")
-        in_range = links.get("linked", 0) + links.get("not_collected", 0)
-        if in_range:
-            print(f"{prefix}link rate in range: {100 * links.get('linked', 0) / in_range:.1f}%")
+        _print_rate(prefix, links)
+        for year, rows in sorted(years.items()):
+            links = link_counts(rows, fetched)
+            _print_rate(f"{year} {prefix}", links)
+            print(f"{year} {prefix}no_number: {links.get('no_number', 0)} of {len(rows)}")
     return 0
+
+
+def _print_rate(prefix: str, links: dict[str, int]) -> None:
+    in_range = links.get("linked", 0) + links.get("not_collected", 0)
+    if in_range:
+        print(f"{prefix}link rate in range: {100 * links.get('linked', 0) / in_range:.1f}%")

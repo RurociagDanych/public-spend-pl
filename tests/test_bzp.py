@@ -637,6 +637,7 @@ def test_command_skips_a_short_day_and_reports_linking(tmp_path, monkeypatch, ca
     out = capsys.readouterr().out
     assert "linked: 1" in out
     assert "link rate in range: 100.0%" in out
+    assert "2026 award link rate in range: 100.0%" in out and "2026 no_number: 0 of" in out
     assert COMPANY not in out
 
 
