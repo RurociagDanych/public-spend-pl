@@ -28,7 +28,8 @@ tokens or a one-line placeholder file outside the repository.
 ## Conventions
 
 - **Commit messages:** Conventional Commits (`type(scope): subject`), subject at most 72
-  characters, no AI or co-author trailers.
+  characters, no AI or co-author trailers. This also holds for a merge or squash commit made on
+  GitHub, whose default text can fail it.
 - **Fixtures and privacy:** Invented values only, never trimmed real responses or real personal
   data. Follow the fixture and privacy rules in [AGENTS.md](AGENTS.md).
 - **File types:** Allowed extensions are `.py`, `.md`, `.toml`, `.yml`, `.yaml`, `.sql` under

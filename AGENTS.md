@@ -33,6 +33,8 @@ Setup enables the versioned hooks and downloads the pinned, checksum-verified gi
 - The private denylist lives outside the repository (`PUBLIC_SPEND_DENYLIST` or
   `git config gates.denylist`), one entry per line, matched as a whole token. Never commit it.
   Without it every local gate fails; CI checks the generic patterns only.
+- CI skips the owner identity, local gates do not: they refuse a history that holds a commit of
+  another author or one merged in the GitHub interface.
 - A new file type needs a reviewed addition to `gates/checks.py`. SQL is allowed in `transform/`
   only, PNG screenshots in `docs/` only and without metadata. Look at a screenshot before adding
   it: no gate reads its pixels.
@@ -46,6 +48,7 @@ Setup enables the versioned hooks and downloads the pinned, checksum-verified gi
   everything, name only, or masked. Masking is irreversible: no hash, initials or number is kept.
 - Unsure whether a name is a person's: mask. Unsure whether a party is a sole trader: name only.
 - Change a rule together with a test, and measure on real rows what it masks. Print counts only.
+  Bump `FILTER_VERSION` in `filter.py` and `filter_version` in `transform/dbt_project.yml`.
 - Never log parsed values or response bodies. `lot_outcome` records are internal.
 - Known limits: [remaining risk](docs/DATA_MODEL.md#remaining-risk).
 - `first_names.py` and `rare_names.py` come from the PESEL register list, see
