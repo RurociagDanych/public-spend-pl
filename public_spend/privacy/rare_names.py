@@ -1,13 +1,13 @@
 """Rarer registered first names: the ones that ``first_names`` leaves out.
 
-Source: "Lista imion występujących w rejestrze PESEL" of the Ministry of Digital Affairs, first
-names as of 2026-01-20 (https://dane.gov.pl/pl/dataset/1667), licence CC0 1.0. Taken from the copy
-with counts at https://rejestrimion.pl/dane-do-pobrania (CC BY 4.0), because dane.gov.pl did not
-answer. 56065 folded one-word names over two letters that are no words of trade names, without
-counts.
-
-The names are sorted; each is stored as the number of letters (at most 9) it shares with the one
-before it and the rest, then compressed with zlib and written in base85.
+Derived from data prepared by RejestrImion.pl (https://rejestrimion.pl/dane-do-pobrania),
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), based on "Lista imion
+wystepujacych w rejestrze PESEL" of the Ministry of Digital Affairs as of 2026-01-20
+(https://dane.gov.pl/pl/dataset/1667, CC0 1.0:
+https://creativecommons.org/publicdomain/zero/1.0/).
+Modifications: extracted 56,065 one-word names longer than two letters not in ``first_names.py``,
+folded case and diacritics, filtered trade words, removed counts, and delta/zlib/base85-packed
+them. RejestrImion.pl does not endorse this project or its use of the data.
 """
 
 from __future__ import annotations

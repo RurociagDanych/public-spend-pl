@@ -19,3 +19,19 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Third-party data
+
+`public_spend/privacy/rare_names.py` contains a derived list of rarer Polish first names
+based on data prepared by RejestrImion.pl (https://rejestrimion.pl/dane-do-pobrania),
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The underlying
+dataset is "Lista imion wystepujacych w rejestrze PESEL" of the Ministry of Digital Affairs
+(https://dane.gov.pl/pl/dataset/1667), licensed under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/).
+
+Modifications made: extracted one-word names longer than two letters not present in
+`public_spend/privacy/first_names.py`, folded case and diacritics, filtered common trade
+words, removed bearer counts, and delta/zlib/base85-packed the sorted list. RejestrImion.pl
+does not endorse this project or its use of the data.

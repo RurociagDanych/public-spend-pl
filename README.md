@@ -143,6 +143,7 @@ are in [Operations](docs/OPERATIONS.md#containers).
 - [Data model](docs/DATA_MODEL.md): published tables, links and rules for totals.
 - [Data sources](docs/DATA_SOURCES.md): publishers, terms, limits and attribution.
 - [Contributing](CONTRIBUTING.md): running checks, gates and commit conventions.
+- [Security](SECURITY.md): reporting vulnerabilities and privacy filter bypasses.
 
 ## License
 

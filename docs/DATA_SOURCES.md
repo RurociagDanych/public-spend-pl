@@ -149,14 +149,21 @@ Used by the privacy filter to recognise a person's name; not published by the po
 - Publisher: Ministry of Digital Affairs (Ministerstwo Cyfryzacji).
 - Primary link: [Lista imion występujących w rejestrze PESEL](https://dane.gov.pl/pl/dataset/1667),
   the two files of first names ("imię pierwsze") as of 2026-01-20.
-- Terms: licence `CC0 1.0` in its [metadata](https://api.dane.gov.pl/1.4/datasets/1667).
-- Required wording: none found; attributed here and in `public_spend/privacy/first_names.py`.
+- Terms: licence [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) in its
+  [metadata](https://api.dane.gov.pl/1.4/datasets/1667).
+- Required wording: none found for the underlying PESEL dataset; attributed here, in `LICENSE`,
+  and in `public_spend/privacy/first_names.py` and `public_spend/privacy/rare_names.py`.
 - What is kept: nearly all names with at least 50 bearers, without diacritics and counts, minus words common in
   trade names. The list holds no surnames and nothing about single persons.
-- Rarer first names: `public_spend/privacy/rare_names.py` holds the other one-word names over two
-  letters of the same register state, packed, without counts. They count only beside a word with the
-  ending of a surname. dane.gov.pl did not answer, so they were taken on 2026-12-24 from the copy
-  with counts of [RejestrImion.pl](https://rejestrimion.pl/dane-do-pobrania) (`CC BY 4.0` for its
-  preparation, data `CC0 1.0`), which holds the names of two or more bearers.
+- Rarer first names: `public_spend/privacy/rare_names.py` is derived from data prepared by
+  [RejestrImion.pl](https://rejestrimion.pl/dane-do-pobrania), licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), based on the Ministry of Digital
+  Affairs PESEL dataset ([dane.gov.pl/pl/dataset/1667](https://dane.gov.pl/pl/dataset/1667),
+  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)) as of 2026-01-20 (taken on
+  2026-12-24 because dane.gov.pl did not answer; covers names with two or more bearers).
+  Modifications: extracted 56,065 one-word names longer than two letters not in `first_names.py`,
+  folded case and diacritics, filtered trade words, removed bearer counts, and packed the sorted
+  list with prefix-delta encoding, zlib and base85. They count only beside a word with the ending
+  of a surname. RejestrImion.pl does not endorse this project or its use of the data.
 - Update: yearly at the source; a new list is not fetched automatically.
 - Date checked: 2026-12-23.

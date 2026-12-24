@@ -205,7 +205,7 @@ uv run python -m public_spend.bzp report
 The first command lands the contract and result notices of the last 365 finished days, one file per
 publication day in UTC, at 24 requests a minute. A rerun resumes it. A day whose
 list differs from the statistics of the publisher, or holds a notice of another day, is not written;
-the run goes on and exits 1, and the next run asks for that day again. Run the second command nightly to fetch the last seven days again.
+the run goes on and exits 1, and the next run asks for that day again. The second command refetches the last seven days manually; the daily run already does this.
 A contract notice is kept as first published, so a deadline may have changed later.
 
 Result notices give one `award` row per lot and winner and one internal `lot_outcome` row per lot,
