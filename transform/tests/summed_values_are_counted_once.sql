@@ -1,5 +1,5 @@
 -- A summed amount is a counted one, never of a framework agreement, and a company total takes no
--- joint bid; one amount of a TED lot is summed once; one total row per group.
+-- joint bid; one amount of several winners of a TED lot is summed once; one total row per group.
 select award_id as key
 from {{ ref('award') }}
 where
@@ -10,9 +10,10 @@ where
 union all
 select min(award_id)
 from {{ ref('award') }}
-where source = 'ted' and summable_value > 0 and notice_number is not null
+where source = 'ted' and value_status in ('counted', 'same_amount')
 group by notice_number, lot_number, value, currency
-having count(*) > 1
+having count(*) filter (value_status = 'same_amount') > 0
+    and (count(summable_value) <> 1 or count(summable_company_value) > 0)
 union all
 select source || ':' || coalesce(currency, '')
 from {{ ref('monthly_summary') }}

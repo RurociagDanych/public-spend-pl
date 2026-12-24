@@ -122,19 +122,19 @@ repeated as (
     ) > 1
 ),
 
--- A lot that lists one amount on several contracts of a notice states a total or a ceiling on each
--- of them, such as a framework agreement not marked as one. It is counted on one row. When the
--- winners differ the shares are not known, so no company total takes it. Masked winners differ.
+-- Several named winners of a lot with one amount mostly state its total or ceiling each, such as a
+-- framework agreement not marked as one. It is counted on one row, and no company total takes it:
+-- the shares are not known. One winner with equal contracts, or persons hired at one rate, are
+-- separate contracts: there the sum of all of them is the total that the notices state.
 shared as (
     select
         award_id,
-        row_number() over (same_amount order by joint_bid, award_id) as place,
-        min(winner_key) over same_amount <> max(winner_key) over same_amount as several_winners
+        row_number() over (same_amount order by joint_bid, award_id) as place
     from (
         select
             *,
-            case when {{ is_masked('winner_name') }} then award_id
-                else coalesce(winner_nip, winner_canonical) end as winner_key
+            case when not {{ is_masked('winner_name') }}
+                then coalesce(winner_nip, winner_canonical) end as winner_key
         from linked
         anti join in_ted using (award_id)
         anti join repeated using (award_id)
@@ -142,12 +142,13 @@ shared as (
             and value > 0
     )
     window same_amount as (partition by source, notice_number, lot_number, value, currency)
+    qualify min(winner_key) over same_amount <> max(winner_key) over same_amount
 ),
 
 marked as (
     select
         linked.*,
-        coalesce(shared.several_winners, false) as several_winners,
+        shared.award_id is not null as several_winners,
         case
             when in_ted.award_id is not null then 'also_in_ted'
             when repeated.award_id is not null then 'repeated'

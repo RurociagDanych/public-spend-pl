@@ -219,11 +219,13 @@ def data_dir(tmp_path_factory):
         ),
         # Another procedure with the same price and day is another contract.
         *_contract_award(207, [beta], value="90", procedure_id=PROCEDURE.format(2)),
-        # One lot states one amount on several contracts: two winners, then one winner twice.
+        # A lot with one amount on several contracts: two companies, one company, two persons.
         *_contract_award(208, [alfa], value="11"),
         *_contract_award(208, [beta], value="11", tender_id="TEN-0002"),
         *_contract_award(209, [beta], value="12"),
         *_contract_award(209, [beta], value="12", tender_id="TEN-0002"),
+        *_contract_award(210, [("Anna Testowa", 1)], value="13"),
+        *_contract_award(210, [("Jan Testowy", 2)], value="13", tender_id="TEN-0002"),
     ]
     _land(path, Source.TED, Partition.of_day(DAY), [*awards, *contracts, awards[0]])
     _land(path, Source.TED, Partition.of_day(date(2026, 1, 6)), [])
@@ -410,7 +412,7 @@ def test_each_award_is_summed_once_or_says_why_not(data_dir):
     query = (
         "select notice_number, winner_name, value::int, value_status, joint_bid from award "
         "where notice_number like '20_-2026' and notice_number not in ('204-2026', '208-2026', "
-        "'209-2026') "
+        "'209-2026', '210-2026') "
         "or notice_number like '2026/BZP 0000001_' and winner_krs is not null order by all"
     )
     assert _published(data_dir, query) == [
@@ -437,24 +439,27 @@ def test_each_award_is_summed_once_or_says_why_not(data_dir):
     ]
 
 
-def test_one_amount_of_a_ted_lot_is_summed_once(data_dir):
+def test_one_amount_of_several_named_winners_of_a_ted_lot_is_summed_once(data_dir):
     query = (
         "select notice_number, value_status, summable_value::int, summable_company_value::int "
-        "from award where notice_number in ('208-2026', '209-2026') order by all"
+        "from award where notice_number in ('208-2026', '209-2026', '210-2026') order by all"
     )
     assert _published(data_dir, query) == [
         # Two winners: the buyer pays it once, no company is credited.
         ("208-2026", "counted", 11, None),
         ("208-2026", "same_amount", None, None),
+        # Equal contracts of one winner, or of two persons, are separate contracts.
         ("209-2026", "counted", 12, 12),
-        ("209-2026", "same_amount", None, None),
+        ("209-2026", "counted", 12, 12),
+        ("210-2026", "counted", 13, 13),
+        ("210-2026", "counted", 13, 13),
     ]
 
 
 def test_masked_parties_count_in_totals_and_are_linked_to_nothing(data_dir):
     query = (
         "select notice_number, buyer_id, winner_name, winner_krs, summable_value::int "
-        f"from award where winner_name = '{MASKED}' order by all"
+        f"from award where source = 'bzp' and winner_name = '{MASKED}' order by all"
     )
     assert _published(data_dir, query) == [
         ("2026/BZP 00000013", "masked", MASKED, None, 7),
@@ -475,7 +480,7 @@ def test_buyer_and_company_totals(data_dir):
         "select buyer.awards, sum(summable_value)::int from award join buyer using (buyer_id) "
         f"where buyer.nip = '{nip(70)}' group by all"
     )
-    assert _published(data_dir, query) == [(16, 1383)]
+    assert _published(data_dir, query) == [(18, 1421)]
     query = (
         "select awards_won, grants_received, sum(summable_company_value)::int from company "
         f"join award on winner_krs = krs where krs = '{krs(1)}' and buyer_id = 'nip:{nip(70)}' "
@@ -510,7 +515,7 @@ def test_grants_and_months_leave_out_amounts_out_of_range(data_dir):
     assert _published(data_dir, query) == [
         ("bzp", 587, 0),
         ("eu_funds", 2000000005, 1),
-        ("ted", 803, 1),
+        ("ted", 841, 1),
     ]
 
 
@@ -524,7 +529,7 @@ def test_source_status_reconciles_landed_published_and_dropped(data_dir):
         ("bzp", 0, True, 4, 3),
         ("eu_funds", 0, True, 0, 2),
         ("krs", 0, True, 0, 0),
-        ("ted", 0, True, 0, 0),
+        ("ted", 0, True, 0, 2),
     ]
 
 

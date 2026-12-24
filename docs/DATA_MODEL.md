@@ -158,11 +158,13 @@ would be a guess and is not made.
 - `framework`: a framework agreement gives a ceiling, not spending, so a TED row marked as one
   enters no total. BZP rows carry no such mark: a BZP framework cannot be told from a contract, so
   BZP totals can hold ceilings instead of spending, and each winner of one can carry the same ceiling.
-- `same_amount`: TED rows of one notice and lot (or without a lot number) with the same value and
-  currency are summed once. Such rows are mostly contracts under an agreement not marked as a
-  framework, each stating the total or ceiling. Equal contracts that are really separate are then
-  counted once too, so totals err low. When the winners differ, the row that keeps the amount enters
-  buyer and month totals but no company total, since the shares are not known.
+- `same_amount`: when two or more named winners of one TED notice and lot (or without a usable lot
+  number) have the same value and currency, it is summed once. Such rows are mostly contracts under
+  an agreement not marked as a framework, each stating the total or ceiling. The row that keeps the
+  amount enters buyer and month totals but no company total, since the shares are not known. Equal
+  contracts of one winner, or of masked persons only, are all summed. The rule is a guess from the
+  landed fields: against the total that 76 such notices state themselves, it errs low for some
+  small equal contracts of different winners and high for a few ceilings repeated by one winner.
 - Joint bids: one row carries the value, so a buyer or month counts it once; the other bidders are
   `joint_partner`. The notices do not give the shares, so no company total holds a joint bid: show
   those awards beside the total. `joint_bid` marks them.
