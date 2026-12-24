@@ -1,3 +1,11 @@
+.git
+.venv
+.tools
+.pytest_cache
+.ruff_cache
+data/
+*.duckdb
+.env
 **/__pycache__
 transform/target
 transform/logs
