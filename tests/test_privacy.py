@@ -137,7 +137,9 @@ PERSONS = [
     "Sklep Jerzego Testowego",
     "Oleksandr Testowy",
     "Usługi J. Testowy",
-    "Zdzich Testowski",
+    # A rarer registered first name, told by the ending of the surname beside it.
+    "Dobrogost Testowski",
+    "Testowska Dobrogost",
     "Szkoła im. Jana Testowego Anna Testowa",
     "Gmina Jan Testowy",
     "Uniwersytet Malucha Anna Testowa",
@@ -216,6 +218,11 @@ UNPROVEN = [
     "Salon Fryzjerski Anna",
     "Jan-Pol",
     "Auto-Naprawa Testowski",
+    # No first name and no initial: a surname ending alone names nobody.
+    "Testownia Przykładowska",
+    "Testowski Przykładowski",
+    "Zdzich Testowski",
+    "Dobrogost Testowy",
     "P.H.U. Testex",
     "Szkoła Językowa im. Jana Testowego",
     "Testowa s.c.",
@@ -659,7 +666,7 @@ def test_the_public_class_of_the_source_proves_a_buyer_that_names_no_person():
     for name in ("Testowe Liceum", "Biuro im. Jana Testowego", "Centrum Jana Testowego"):
         assert standing(name, **public) is Standing.ENTITY
         assert standing(name, buyer=True, public_body=False) is not Standing.ENTITY
-    for name in ("Anna Testowa", "Centrum Testowe Anna Testowa", "Zdzich Testowski"):
+    for name in ("Anna Testowa", "Centrum Testowe Anna Testowa", "Dobrogost Testowski"):
         assert standing(name, **public) is Standing.PERSON
     # The class is a statement about buyers.
     assert standing("Testowe Liceum", public_body=True) is Standing.UNPROVEN

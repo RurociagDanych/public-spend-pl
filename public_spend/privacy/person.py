@@ -2,7 +2,8 @@
 
 A first name counts when a word beside it can be a surname, in either order. Which words are
 surnames is not known here, so every word that is not a trade word counts: when unsure, a name is
-taken for a person's. A surname alone, a rare first name or a nickname is not found.
+taken for a person's. A surname alone or a nickname is not found, and a rarer first name only
+beside a word with the ending of a surname.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import unicodedata
 from enum import Enum
 
 from public_spend.privacy.first_names import ALSO_GENITIVE, FEMALE, MALE
+from public_spend.privacy.rare_names import RARE_NAMES
 from public_spend.privacy.trade_words import TRADE_WORDS
 
 
@@ -136,10 +138,17 @@ def find_person(folded: str) -> Person | None:
     initials = [match[1] for match in _INITIAL.finditer(folded)]
     if not patron and any(_is_free(word) or word in _NAMES for word in initials):
         return Person.INFLECTED
-    # Two or three words that say nothing of a trade, one with the ending of a surname.
-    if 2 <= len(words) <= 3 and all(map(_is_free, words)) and any(map(_SURNAME.search, words)):
+    if _rare_name_and_surname(words):
         return Person.INFLECTED
     return found
+
+
+def _rare_name_and_surname(words: list[str]) -> bool:
+    """Two or three words that say nothing of a trade: a rarer first name and a likely surname."""
+    if not 2 <= len(words) <= 3 or not all(map(_is_free, words)):
+        return False
+    surnames = [at for at, word in enumerate(words) if _SURNAME.search(word)]
+    return any(word in RARE_NAMES and surnames not in ([], [at]) for at, word in enumerate(words))
 
 
 def _split_joined(match: re.Match[str]) -> str:

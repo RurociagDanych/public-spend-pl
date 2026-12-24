@@ -153,5 +153,10 @@ Used by the privacy filter to recognise a person's name; not published by the po
 - Required wording: none found; attributed here and in `public_spend/privacy/first_names.py`.
 - What is kept: nearly all names with at least 50 bearers, without diacritics and counts, minus words common in
   trade names. The list holds no surnames and nothing about single persons.
+- Rarer first names: `public_spend/privacy/rare_names.py` holds the other one-word names over two
+  letters of the same register state, packed, without counts. They count only beside a word with the
+  ending of a surname. dane.gov.pl did not answer, so they were taken on 2026-12-24 from the copy
+  with counts of [RejestrImion.pl](https://rejestrimion.pl/dane-do-pobrania) (`CC BY 4.0` for its
+  preparation, data `CC0 1.0`), which holds the names of two or more bearers.
 - Update: yearly at the source; a new list is not fetched automatically.
 - Date checked: 2026-12-23.

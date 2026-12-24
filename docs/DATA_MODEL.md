@@ -50,6 +50,7 @@ is not personal data. This is the project's reading, not legal advice.
 - When it is unclear whether words are a person's name, the party is masked. For a party that nothing
   proves to be an entity this covers a first name with any possible surname elsewhere in the name,
   initials on either side of a surname, and names in another alphabet.
+  A word with the ending of a surname alone, with no first name or initial beside it, masks nothing.
 - A general or limited partnership that lists its partners before or after its legal form is one
   entity and is stored in full.
 - Contact data, addresses and long numbers inside a name are cut off with all that follows them.
@@ -66,15 +67,16 @@ is not personal data. This is the project's reading, not legal advice.
 - **The official notice.** An award with a masked party keeps the notice number and its link. Anyone
   who opens the notice can read the name there. Masking keeps names out of this data set, it does not
   make a contract anonymous.
-- **Missed persons.** First names with fewer than 50 bearers in the PESEL register, nicknames and
-  most cases other than the genitive are not recognised. In a test on 50,000 random pairs of
-  registered first names and surnames, drawn by frequency, about 1% passed.
+- **Missed persons.** Nicknames and most cases other than the genitive are not recognised, and a
+  first name with fewer than 50 bearers in the PESEL register only beside a word with the ending of
+  a surname. In a test on 200,000 random pairs of registered first names and the 2,000 commonest
+  surnames of each sex, drawn by frequency, about 0.5% passed.
 - **A surname alone** ("Auto-Naprawa Nowak") is shown on purpose, without numbers.
 - **Trust in the source.** A person joined to a company name before its legal form is kept, and so is
   a sole trader whose name opens like an institution or whom the publisher calls a public body, when
   no first name in the nominative gives it away.
-- **Over-masking.** A trade name that looks like a person's is masked: about 5% of company names
-  would be without their legal form.
+- **Over-masking.** A trade name that looks like a person's is masked: about 11% of the names of
+  registered companies would be without their legal form.
 - **Unproven companies.** A company written without its legal form is stored without numbers unless
   its NIP or REGON is among the landed KRS companies, so until then it has no link and a buyer is
   known by its name only. EU Funds lists give no number. Rows landed before the company was loaded

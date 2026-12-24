@@ -47,7 +47,8 @@ Setup enables the versioned hooks and downloads the pinned, checksum-verified gi
 - Change a rule together with a test, and measure on real rows what it masks. Print counts only.
 - Never log parsed values or response bodies. `lot_outcome` records are internal.
 - Known limits: [remaining risk](docs/DATA_MODEL.md#remaining-risk).
-- `first_names.py` comes from the PESEL register list, see [its source](docs/DATA_SOURCES.md#first-names).
+- `first_names.py` and `rare_names.py` come from the PESEL register list, see
+  [their source](docs/DATA_SOURCES.md#first-names).
 
 ## Fixtures
 
