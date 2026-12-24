@@ -2,12 +2,13 @@
 
 > Purpose: the published tables, the links between them and what enters a total.
 > Audience: reviewers and users of the published data.
-> Last reviewed: 2026-12-23
+> Last reviewed: 2026-12-24
 
 - [Flow](#flow)
 - [Privacy rules](#privacy-rules)
 - [Remaining risk](#remaining-risk)
 - [Published tables](#published-tables)
+- [Coverage since 2021](#coverage-since-2021)
 - [Rules for totals](#rules-for-totals)
 - [Links to companies](#links-to-companies)
 
@@ -100,6 +101,54 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 | `monthly_summary` | month, source and currency |
 | `source_status` | source: partition dates, missing days, published, masked and dropped rows |
 | `quality` | source and month of the landing files: counts, gaps, empty fields, links, month check ([report](OPERATIONS.md#quality-report)) |
+
+## Coverage since 2021
+
+Publication days 2021-01-01 to 2026-12-22, as of 2026-12-24; no day is missing
+(`python -m public_spend.pipeline gaps --from 2021-01-01 --to 2026-12-22`).
+
+| Year | Source | Days | Notices listed | Parsed | Unreadable | Awards | Winner masked | Winner linked to KRS |
+|---|---|---|---|---|---|---|---|---|
+| 2021 | TED | 365 | 30,580 | 30,460 | 120 | 146,450 | 15.0% | 7.3% |
+| 2022 | TED | 365 | 37,665 | 37,516 | 149 | 152,491 | 16.9% | 14.1% |
+| 2023 | TED | 365 | 41,379 | 41,245 | 134 | 168,686 | 16.4% | 18.3% |
+| 2024 | TED | 366 | 41,629 | 41,602 | 27 | 142,940 | 15.6% | 42.8% |
+| 2025 | TED | 365 | 47,548 | 47,548 | 0 | 163,646 | 15.6% | 45.3% |
+| 2026 | TED | 356 | 51,022 | 51,022 | 0 | 173,552 | 16.0% | 42.9% |
+| 2021 | BZP | 365 | 156,980 | 156,850 | 130 | 101,107 | 38.8% | 25.8% |
+| 2022 | BZP | 365 | 265,562 | 265,038 | 524 | 190,897 | 38.6% | 26.0% |
+| 2023 | BZP | 365 | 248,460 | 248,400 | 60 | 190,371 | 37.9% | 25.9% |
+| 2024 | BZP | 366 | 265,432 | 265,421 | 11 | 210,774 | 36.8% | 25.6% |
+| 2025 | BZP | 365 | 290,985 | 290,964 | 21 | 225,758 | 36.8% | 24.2% |
+| 2026 | BZP | 356 | 259,616 | 259,598 | 18 | 203,697 | 36.6% | 23.1% |
+
+Days, notices and unreadable are the yearly sums of `python -m public_spend.pipeline quality`;
+awards and shares are by year of publication of the `award` table of `portal.duckdb`:
+
+```sh
+uv run python -c "import duckdb; print(duckdb.connect('$PUBLIC_SPEND_DATA_DIR/portal.duckdb', read_only=True).sql('select source, year(published_on) y, count(*), avg((winner_name = chr(91) || \'masked\' || chr(93))::int), count(winner_krs) / count(*) from award group by all order by all'))"
+```
+
+Company links are by NIP or REGON only, against a register that is still being loaded (78,026
+companies), so they will rise. Older TED forms rarely state a number.
+
+BZP results link to their contract notice by its exact number (`python -m public_spend.bzp report`):
+
+| Year of result | Lot results without a number | Linked, of those with one | Awards |
+|---|---|---|---|
+| 2021 | 8.9% | 83.1% | 82.8% |
+| 2022 | 7.0% | 93.9% | 93.0% |
+| 2023 | 6.1% | 91.7% | 91.5% |
+| 2024 | 5.6% | 96.9% | 96.4% |
+| 2025 | 5.3% | 98.2% | 97.8% |
+| 2026 | 4.6% | 97.8% | 97.4% |
+| all | 6.0% | 94.6% | 94.3% |
+
+Every listed contract notice of these days is landed, and none was dropped by the filter or
+unreadable. The numbers that do not link are therefore of no contract notice that BZP listed for
+those days. Hardly any is a landed result notice either, so they are unlikely to be random typing
+errors; they probably name another kind of notice, which is not read. A match by buyer or subject
+would be a guess and is not made.
 
 ## Rules for totals
 

@@ -3,8 +3,9 @@
 A read-only portal on who gets Polish public money: companies from the court register (KRS), public
 tenders (TED and BZP) and EU funds, built on public sources for anyone checking a company or a buyer.
 
-**Status:** Active, work in progress. Last substantive change: 2026-12-23. The full register run
-and the history from 2021 are not loaded yet.
+**Status:** Active, work in progress. Last substantive change: 2026-12-24. TED and BZP history from
+2021-01-01 is loaded ([coverage](docs/DATA_MODEL.md#coverage-since-2021)); the full register run is
+not finished.
 
 ![Overview page: totals per source, with a warning that one source is behind](docs/images/overview.png)
 
@@ -64,8 +65,9 @@ flowchart LR
 - **Response bodies.** Never written to disk.
 - **Links by name.** A match on name alone is a guess while the register is incomplete, so it is
   computed but not published.
-- **Some amounts from totals.** TED framework ceilings, implausibly large values, repeats and exact
-  BZP copies of TED awards are not added up. BZP does not mark frameworks ([rules](docs/DATA_MODEL.md#rules-for-totals)).
+- **Some amounts from totals.** TED framework ceilings, implausibly large values, repeats, one amount
+  stated on several contracts of a TED lot and exact BZP copies of TED awards are not added up
+  ([rules](docs/DATA_MODEL.md#rules-for-totals)).
 
 ## Other places to look
 
@@ -146,7 +148,10 @@ are in [Operations](docs/OPERATIONS.md#containers).
 ## Known gaps
 
 - The full KRS run is not finished, so most awards have no company page to link to.
-- The backfill from 2021 has not been run.
+- BZP does not mark framework agreements, so BZP totals can hold ceilings instead of spending.
+- 94.6% of BZP lot results that name a contract notice from 2021 on link to one (83.1% for 2021);
+  the number the others name is not among the fetched contract notices
+  ([coverage](docs/DATA_MODEL.md#coverage-since-2021)).
 - The EU Funds lists give no NIP, so no grant has a confirmed link and company pages show none.
 - Buyers cannot be searched; they are reached from awards and the overview.
 - The reuse terms of BZP are unclear ([details](docs/DATA_SOURCES.md#bzp)).
