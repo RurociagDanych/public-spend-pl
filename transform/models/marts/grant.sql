@@ -2,33 +2,57 @@
 with rows as (
     select
         *,
+        split_part(row_id, '-', 1) as dataset_id,
         {{ out_of_range('grant', 'value', 'currency') }} as out_of_range
     from {{ ref('stg_eu_funds_project') }}
+),
+
+keyed as (
+    select
+        *,
+        'eu_funds:' || dataset_id || ':' || md5(
+            json_array(
+                contract_number,
+                row_number() over (
+                    partition by dataset_id, contract_number
+                    order by
+                        beneficiary_name nulls last,
+                        programme nulls last,
+                        fund nulls last,
+                        started_on nulls last,
+                        ended_on nulls last,
+                        value nulls last,
+                        eu_amount nulls last,
+                        row_id
+                )
+            )::varchar
+        ) as grant_id
+    from rows
 )
 
 select
-    'eu_funds:' || rows.row_id as grant_id,
-    rows.contract_number,
-    rows.programme,
-    rows.fund,
-    rows.beneficiary_name,
+    keyed.grant_id,
+    keyed.contract_number,
+    keyed.programme,
+    keyed.fund,
+    keyed.beneficiary_name,
     links.confirmed_krs as beneficiary_krs,
     case when {{ var('show_probable_links') }} then links.probable_krs end
         as beneficiary_probable_krs,
-    rows.started_on,
-    rows.ended_on,
-    rows.value,
-    rows.eu_amount,
-    rows.currency,
-    case when not rows.out_of_range and rows.currency is not null then rows.value end
+    keyed.started_on,
+    keyed.ended_on,
+    keyed.value,
+    keyed.eu_amount,
+    keyed.currency,
+    case when not keyed.out_of_range and keyed.currency is not null then keyed.value end
         as summable_value,
-    case when not rows.out_of_range and rows.currency is not null then rows.eu_amount end
+    case when not keyed.out_of_range and keyed.currency is not null then keyed.eu_amount end
         as summable_eu_amount,
     case
-        when rows.value is null or rows.currency is null then 'no_value'
-        when rows.out_of_range then 'out_of_range'
+        when keyed.value is null or keyed.currency is null then 'no_value'
+        when keyed.out_of_range then 'out_of_range'
         else 'counted'
     end as value_status
-from rows
+from keyed
 left join {{ ref('party_link') }} as links
-    on links.party_id = 'eu_funds:project:beneficiary:' || rows.row_id
+    on links.party_id = 'eu_funds:project:beneficiary:' || keyed.row_id

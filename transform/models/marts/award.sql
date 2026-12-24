@@ -4,7 +4,7 @@
 -- out joint bids, whose shares are not published.
 with rows as (
     select
-        'ted:' || row_id as award_id,
+        'ted:' || row_id as row_key,
         'ted' as source,
         row_id,
         publication_number as notice_number,
@@ -67,32 +67,67 @@ single as (
         partition by
             source, notice_number, tender_id, lot_number, winner_name, winner_nip,
             -- Two masked winners of a lot are two persons as far as anyone can tell.
-            case when notice_number is null or {{ is_masked('winner_name') }} then award_id end
+            case when notice_number is null or {{ is_masked('winner_name') }} then row_key end
     )
-    qualify row_number() over (same_winner order by value desc nulls last, award_id) = 1
+    qualify row_number() over (same_winner order by value desc nulls last, row_key) = 1
+),
+
+-- Natural-key id: stable across file rewrites and line shifts, with an intra-key ordinal for
+-- multiple masked winners in the same lot.
+keyed as (
+    select
+        *,
+        source || ':' || md5(
+            json_array(
+                coalesce(notice_number, row_id),
+                tender_id,
+                lot_number,
+                winner_nip,
+                winner_name,
+                row_number() over (
+                    partition by
+                        source,
+                        coalesce(notice_number, row_id),
+                        tender_id,
+                        lot_number,
+                        winner_nip,
+                        winner_name
+                    order by
+                        value nulls last,
+                        currency nulls last,
+                        cpv nulls last,
+                        concluded_on nulls last,
+                        awarded_on nulls last,
+                        joint_bid,
+                        framework,
+                        row_id
+                )
+            )::varchar
+        ) as award_id
+    from single
 ),
 
 linked as (
     select
-        single.*,
+        keyed.*,
         buyers.buyer_id,
-        {{ canonical_name('single.winner_name') }} as winner_canonical,
+        {{ canonical_name('keyed.winner_name') }} as winner_canonical,
         links.confirmed_krs as winner_krs,
         case when {{ var('show_probable_links') }} then links.probable_krs end
             as winner_probable_krs,
         case
-            when single.value is null and single.joint_bid and single.tender_has_value
+            when keyed.value is null and keyed.joint_bid and keyed.tender_has_value
                 then 'joint_partner'
-            when single.value is null or single.currency is null then 'no_value'
-            when {{ out_of_range('award', 'single.value', 'single.currency') }}
+            when keyed.value is null or keyed.currency is null then 'no_value'
+            when {{ out_of_range('award', 'keyed.value', 'keyed.currency') }}
                 then 'out_of_range'
-            when single.framework then 'framework'
+            when keyed.framework then 'framework'
             else 'counted'
         end as own_status
-    from single
-    inner join {{ ref('int_award_buyer') }} as buyers using (award_id)
+    from keyed
+    inner join {{ ref('int_award_buyer') }} as buyers using (source, row_id)
     left join {{ ref('party_link') }} as links
-        on links.party_id = single.source || ':award:winner:' || single.row_id
+        on links.party_id = keyed.source || ':award:winner:' || keyed.row_id
 ),
 
 -- The overlap rule: the same buyer, winner, amount and contract date in both sources is one

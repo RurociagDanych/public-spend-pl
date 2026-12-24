@@ -20,8 +20,7 @@ companies as (
     select buyers.buyer_id, min(links.confirmed_krs) as krs
     from {{ ref('int_award_buyer') }} as buyers
     inner join {{ ref('party_link') }} as links
-        on links.party_id = split_part(buyers.award_id, ':', 1) || ':award:buyer:'
-            || substr(buyers.award_id, 5)
+        on links.party_id = buyers.source || ':award:buyer:' || buyers.row_id
     group by buyers.buyer_id
     having count(distinct links.confirmed_krs) = 1
 ),

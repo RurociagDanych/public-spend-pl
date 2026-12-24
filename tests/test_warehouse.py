@@ -702,3 +702,86 @@ def test_snapshot_tree_falls_back_to_copy_and_ignores_vanished_files(tmp_path, m
     assert copied.read_bytes() == b"data"
     assert copied.stat().st_mtime_ns == kept.stat().st_mtime_ns
     assert sorted(p.name for p in (target / "ted").iterdir()) == ["2026-01-01.jsonl.gz"]
+
+
+def test_award_and_grant_ids_are_stable_across_reordered_and_newer_files(tmp_path):
+    ted_named = _contract_award(200, [("Alfa sp. z o.o.", 1)], value="100")
+    ted_masked = [
+        *_contract_award(201, [("Anna Testowa", 1)], value="50", tender_id="TEN-0001"),
+        *_contract_award(201, [("Jan Testowy", 2)], value="50", tender_id="TEN-0002"),
+    ]
+    person = {"name": "Anna Testowa", "nip": nip(1), "regon": COMPANIES[1][3]}
+    bzp_existing = privacy.bzp_award({**AWARD, "notice_number": "2026/BZP 00000010"})
+    bzp_masked = [
+        _bzp_copy(11, winner=person, value="40"),
+        _bzp_copy(11, winner=person, value="40"),
+    ]
+    eu_existing = _project(1, "Alfa Testowa sp. z o.o.", "500")
+
+    _land(tmp_path, Source.TED, Partition.of_day(DAY), [*ted_named, *ted_masked])
+    _land(tmp_path, Source.BZP, Partition.of_day(DAY), [bzp_existing, *bzp_masked])
+    _land(tmp_path, Source.EU_FUNDS, Partition.of_resource(3, 9, DAY), [eu_existing])
+    assert build(tmp_path, quiet=True)
+
+    before_awards = _published(
+        tmp_path,
+        "select source, notice_number, award_id from award "
+        "order by source, notice_number, award_id",
+    )
+    before_grants = _published(
+        tmp_path, 'select contract_number, grant_id from "grant" order by contract_number'
+    )
+    bzp_masked_ids = [
+        aid for src, num, aid in before_awards if src == "bzp" and num == "2026/BZP 00000011"
+    ]
+    assert len(bzp_masked_ids) == 2 and len(set(bzp_masked_ids)) == 2
+
+    # Prepend new rows in TED and BZP (shifting line numbers) and add a newer EU Funds list file.
+    ted_extra = _contract_award(100, [("Beta sp. z o.o.", 2)], value="200")
+    bzp_extra = privacy.bzp_award(
+        {
+            **AWARD,
+            "notice_number": "2026/BZP 00000001",
+            "contract_notice_number": "2026/BZP 00000009",
+        }
+    )
+    eu_extra = _project(99, "Beta Testowa sp. z o.o.", "700")
+    land(
+        tmp_path,
+        Source.TED,
+        [Partition.of_day(DAY)],
+        lambda _: [*ted_extra, *ted_named, *ted_masked],
+        replace=True,
+    )
+    land(
+        tmp_path,
+        Source.BZP,
+        [Partition.of_day(DAY)],
+        lambda _: [bzp_extra, bzp_existing, *bzp_masked],
+        replace=True,
+    )
+    _land(
+        tmp_path,
+        Source.EU_FUNDS,
+        Partition.of_resource(3, 10, date(2026, 4, 5)),
+        [eu_extra, eu_existing],
+    )
+    assert build(tmp_path, quiet=True)
+
+    after_awards = _published(
+        tmp_path,
+        "select source, notice_number, award_id from award "
+        "where notice_number in ('200-2026', '201-2026', '2026/BZP 00000010', '2026/BZP 00000011') "
+        "order by source, notice_number, award_id",
+    )
+    after_grants = _published(
+        tmp_path,
+        "select contract_number, grant_id from \"grant\" where contract_number = 'TEST/0001'",
+    )
+    assert after_awards == before_awards
+    assert after_grants == before_grants
+
+    quality_rows = _quality(tmp_path)
+    assert quality_rows["ted", "2026-01"]["records"] == 4
+    assert quality_rows["bzp", "2026-01"]["records"] == 4
+    assert quality_rows["eu_funds", "2026-04"]["records"] == 2

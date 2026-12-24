@@ -104,6 +104,16 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 | `source_status` | source: partition dates, missing days, published, masked and dropped rows |
 | `quality` | source and month of the landing files: counts, gaps, empty fields, links, month check ([report](OPERATIONS.md#quality-report)) |
 
+`award_id` and `grant_id` are derived from natural keys rather than file line numbers, so a
+reordered day file or a newer quarterly EU Funds list keeps existing identifiers stable:
+
+- `award_id` is `<source>:<md5>` over `(notice_number, tender_id, lot_number, winner_nip,
+  winner_name, ordinal)`, where `ordinal` separates multiple masked winners within the same lot.
+- `grant_id` is `eu_funds:<dataset_id>:<md5>` over `(contract_number, ordinal)`, where `ordinal`
+  separates repeated contract numbers within one dataset.
+
+Changing a winner's masking status or natural key fields changes that row's identifier.
+
 ## Coverage since 2021
 
 Publication days 2021-01-01 to 2026-12-22, as of 2026-12-24; no day is missing

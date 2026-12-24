@@ -4,7 +4,9 @@
 with rows as (
     {% for source in ('ted', 'bzp') %}
     select
-        '{{ source }}:' || row_id as award_id,
+        '{{ source }}:' || row_id as row_key,
+        '{{ source }}' as source,
+        row_id,
         buyer_name as name,
         buyer_nip as nip,
         buyer_regon as regon,
@@ -23,7 +25,9 @@ regon_nip as (
 )
 
 select
-    rows.award_id,
+    rows.row_key,
+    rows.source,
+    rows.row_id,
     case when {{ is_masked('rows.name') }} then 'masked' else coalesce(
         'nip:' || coalesce(rows.nip, regon_nip.nip),
         'regon:' || rows.regon,

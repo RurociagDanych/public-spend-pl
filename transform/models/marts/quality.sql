@@ -50,29 +50,56 @@ counts as (
     group by files.source, files.month
 ),
 
--- The id of a mart row is its source, its file and its line.
+-- Map published awards and grants back to their landing file stem via notice or dataset id.
+notice_files as (
+    select
+        'ted' as source,
+        publication_number as notice_number,
+        min(split_part(row_id, ':', 1)) as file_stem
+    from {{ ref('stg_ted_award') }}
+    where not superseded and publication_number is not null
+    group by publication_number
+    union all
+    select
+        'bzp',
+        notice_number,
+        max(split_part(row_id, ':', 1))
+    from {{ ref('stg_bzp_award') }}
+    where not superseded and notice_number is not null
+    group by notice_number
+),
+
+dataset_files as (
+    select distinct
+        split_part(row_id, '-', 1) as dataset_id,
+        split_part(row_id, ':', 1) as file_stem
+    from {{ ref('stg_eu_funds_project') }}
+),
+
 rows as (
     select
-        source,
-        split_part(award_id, ':', 2) as file_stem,
-        value,
-        winner_name as party,
-        cpv,
-        concluded_on as day_of_contract,
-        winner_krs as krs,
-        value_status
-    from {{ ref('award') }}
+        award.source,
+        coalesce(notice_files.file_stem, strftime(award.published_on, '%Y-%m-%d')) as file_stem,
+        award.value,
+        award.winner_name as party,
+        award.cpv,
+        award.concluded_on as day_of_contract,
+        award.winner_krs as krs,
+        award.value_status
+    from {{ ref('award') }} as award
+    left join notice_files using (source, notice_number)
     union all
     select
         'eu_funds',
-        split_part(grant_id, ':', 2),
-        value,
-        beneficiary_name,
+        dataset_files.file_stem,
+        "grant".value,
+        "grant".beneficiary_name,
         null,
-        started_on,
-        beneficiary_krs,
-        value_status
-    from {{ ref('grant') }}
+        "grant".started_on,
+        "grant".beneficiary_krs,
+        "grant".value_status
+    from {{ ref('grant') }} as "grant"
+    inner join dataset_files on split_part("grant".grant_id, ':', 2) = dataset_files.dataset_id
 ),
 
 shares as (

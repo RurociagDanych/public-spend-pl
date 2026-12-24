@@ -3,7 +3,7 @@ version: 2
 models:
   - name: int_award_buyer
     columns:
-      - name: award_id
+      - name: row_key
         data_tests: [not_null, unique]
       - name: buyer_id
         data_tests: [not_null]
