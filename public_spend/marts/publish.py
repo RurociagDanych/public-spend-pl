@@ -50,6 +50,10 @@ ALLOWED: dict[str, tuple[str, ...]] = {
 }
 
 
+# Rows of one buyer sit together, so its page reads a few row groups and not the whole table.
+_SORTED = {"award": "buyer_id, published_on desc, award_id"}
+
+
 class UnexpectedColumns(Exception):
     """A mart does not have exactly its allowed columns."""
 
@@ -59,7 +63,8 @@ def publish(database: Path, target: Path) -> None:
 
     Raises ``UnexpectedColumns`` before anything is copied when a mart differs from ``ALLOWED``.
     """
-    with duckdb.connect(target) as connection:
+    # The sort must stay within the memory of the host; it spills to disk past the limit.
+    with duckdb.connect(target, config={"memory_limit": "1500MB", "threads": 2}) as connection:
         source = str(database).replace("'", "''")
         connection.execute(f"attach '{source}' as built (read_only)")
         for table, columns in ALLOWED.items():
@@ -72,4 +77,7 @@ def publish(database: Path, target: Path) -> None:
                 raise UnexpectedColumns(table)
         for table, columns in ALLOWED.items():
             listed = ", ".join(f'"{column}"' for column in columns)
-            connection.execute(f'create table "{table}" as select {listed} from built."{table}"')
+            order = f" order by {_SORTED[table]}" if table in _SORTED else ""
+            connection.execute(
+                f'create table "{table}" as select {listed} from built."{table}"{order}'
+            )

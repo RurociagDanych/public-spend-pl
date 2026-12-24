@@ -9,11 +9,20 @@ from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
 
-_AWARD = (
-    "select a.*, b.name as buyer_name, c.name as company_name from award as a "
-    "join buyer as b using (buyer_id) left join company as c on c.krs = a.winner_krs "
-)
-_ORDER = " order by published_on desc, award_id limit ? offset ?"
+_ORDER = " order by published_on desc, award_id"
+
+
+def _awards(reader: Reader, column: str, value: str, limit: int, offset: int = 0) -> list[dict]:
+    """One page of the awards where ``column`` is ``value``, newest first, with their names."""
+    # The page is cut before the joins: joining every row of a large company takes too long.
+    return reader.rows(
+        "select a.*, b.name as buyer_name, c.name as company_name "
+        f"from (select * from award where {column} = ?{_ORDER} limit ? offset ?) as a "
+        f"join buyer as b using (buyer_id) left join company as c on c.krs = a.winner_krs{_ORDER}",
+        value,
+        limit,
+        offset,
+    )
 
 
 def _title(name: str) -> Html:
@@ -137,7 +146,7 @@ def _company_awards(reader: Reader, krs: str, parameters: dict) -> Html:
         if row["counted"]
     ]
     current, limit, offset = _slice(parameters["u"], count)
-    rows = reader.rows(_AWARD + "where a.winner_krs = ?" + _ORDER, krs, limit, offset)
+    rows = _awards(reader, "winner_krs", krs, limit, offset)
     return tag(
         "section",
         tag("h2", "Zamówienia publiczne", id="u"),
@@ -194,9 +203,7 @@ def _company_grants(reader: Reader, krs: str, parameters: dict) -> Html:
 
 def _probable(reader: Reader, krs: str) -> Html | None:
     """Links by name, present in the file only when the marts switch publishes them."""
-    awards = reader.rows(
-        _AWARD + "where a.winner_probable_krs = ?" + _ORDER, krs, layout.PAGE_SIZE, 0
-    )
+    awards = _awards(reader, "winner_probable_krs", krs, layout.PAGE_SIZE)
     grants = reader.rows(
         'select * from "grant" where beneficiary_probable_krs = ? '
         "order by started_on desc nulls last, grant_id limit ?",
@@ -243,7 +250,7 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
         if row["counted"]
     ]
     current, limit, offset = _slice(parameters["u"], count)
-    rows = reader.rows(_AWARD + "where a.buyer_id = ?" + _ORDER, buyer_id, limit, offset)
+    rows = _awards(reader, "buyer_id", buyer_id, limit, offset)
     return join(
         tag("p", "Zamawiający", class_="kicker"),
         _title(found["name"]),
