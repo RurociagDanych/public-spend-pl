@@ -10,7 +10,6 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from public_spend.fetch import USER_AGENT
 from public_spend.privacy import Source
 from public_spend.tally import tally
 
@@ -49,7 +48,7 @@ def partition_entry(data_dir: Path, source: Source, landed: Path) -> dict:
         ):
             return entry
     found = asdict(tally(landed, source))
-    parser_version = found.pop("parser_version") or USER_AGENT
+    parser_version = found.pop("parser_version")
     entry = {"source_name": source.value, "partition": name, **found}
     entry |= {"status": "complete", "parser_version": parser_version}
     entry |= {"recorded_at": now(), "file_modified_ns": modified}

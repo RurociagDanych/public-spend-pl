@@ -39,8 +39,7 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
         sums["kept"] += found.kept
         sums["masked"] += found.masked
         sums["dropped"] += sum(found.dropped.values())
-        if found.filter_version is not None:
-            versions.add(found.filter_version)
+        versions.add(found.filter_version or 0)
         sums["older_filter_files"] += (
             found.filter_version is None or found.filter_version < FILTER_VERSION
         )
@@ -94,8 +93,8 @@ def problems(found: dict, before: dict | None, source_total: int | None) -> list
     if before is None or before["awards"] < MIN_REFERENCE:
         return failed
     share, earlier = found["filtered_share"], before["filtered_share"]
-    found_versions = set(found.get("filter_versions") or ())
-    before_versions = set(before.get("filter_versions") or ())
+    found_versions = {v or 1 for v in found.get("filter_versions") or ()}
+    before_versions = {v or 1 for v in before.get("filter_versions") or ()}
     version_changed = bool(found_versions and before_versions and found_versions != before_versions)
     same_rule = (
         not found["premasking_files"]

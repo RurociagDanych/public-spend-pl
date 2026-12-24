@@ -324,6 +324,14 @@ def test_manifest_refresh_backfills_filter_version_and_quality_checks_version_ch
     assert entry["filter_version"] == 2
     assert entry["parser_version"] == "p/1"
 
+    legacy = tmp_path / "landing" / "ted" / "2026-01-02.jsonl.gz"
+    with gzip.open(legacy, "wt", encoding="utf-8") as handle:
+        handle.write(json.dumps({"kind": "drops", "reason": "malformed", "count": 1}) + "\n")
+    legacy_entry = manifest.partition_entry(tmp_path, Source.TED, legacy)
+    assert legacy_entry["filter_version"] is None
+    assert legacy_entry["parser_version"] is None
+    assert quality.month_stats(Source.TED, [legacy])["filter_versions"] == [0]
+
     base = {
         "uncounted_files": 0,
         "premasking_files": 0,
@@ -336,8 +344,13 @@ def test_manifest_refresh_backfills_filter_version_and_quality_checks_version_ch
         "filtered_share": 0.0,
         "null_share": {"value": 0.0},
     }
+    legacy_month = base | {"filter_versions": [0]}
     before = base | {"filter_versions": [1]}
     after = base | {"filtered_share": 0.5, "filter_versions": [2]}
+    mixed = base | {"filtered_share": 0.5, "filter_versions": [0, 2]}
     assert quality.problems(after, before, 100) == []
+    assert quality.problems(after, legacy_month, 100) == []
+    assert quality.problems(mixed, legacy_month, 100) == []
     same = base | {"filtered_share": 0.5, "filter_versions": [1]}
     assert any("masked or dropped share" in p for p in quality.problems(same, before, 100))
+    assert any("masked or dropped share" in p for p in quality.problems(same, legacy_month, 100))

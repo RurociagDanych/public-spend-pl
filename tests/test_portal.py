@@ -296,12 +296,16 @@ def test_the_server_logs_neither_addresses_nor_search_terms(portal, capfd):
 
 
 def test_the_printed_limits_and_the_switch_are_those_of_the_marts():
+    from public_spend.privacy import FILTER_VERSION
+
     project = (Path(__file__).parents[1] / "transform" / "dbt_project.yml").read_text()
     limits = dict(re.findall(r"(\w+_max_\w+): (\d+)", project))
     assert text.AWARD_LIMITS == (int(limits["award_max_pln"]), int(limits["award_max_other"]))
     assert text.GRANT_LIMITS == (int(limits["grant_max_pln"]), int(limits["grant_max_other"]))
     assert text.number(Decimal("1234.5"), 2) == f"1{text.NBSP}234,50"
     assert "show_probable_links: false" in project
+    match = re.search(r"^\s*filter_version:\s*(\d+)\s*$", project, re.MULTILINE)
+    assert match and int(match[1]) == FILTER_VERSION
 
 
 def test_server_returns_503_when_worker_limit_is_reached_and_releases_slots():
