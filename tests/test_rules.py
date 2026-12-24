@@ -227,3 +227,25 @@ def test_only_ci_may_run_without_a_denylist(repo, monkeypatch, capsys):
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     assert "denylist" not in load_patterns(repo)
     assert "generic forbidden patterns only" in capsys.readouterr().out
+
+
+def test_ci_skips_owner_identity_in_commits_but_keeps_other_rules(repo, monkeypatch):
+    github_email = "noreply" + "@" + "github.com"
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "Osoba Testowa")
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "osoba@example.com")
+    monkeypatch.setenv("GIT_COMMITTER_NAME", "GitHub")
+    monkeypatch.setenv("GIT_COMMITTER_EMAIL", github_email)
+    stage(repo, "notes.md", "fine\n")
+    assert run(repo, "commit", "-qm", "docs: add contributor note").returncode == 0
+
+    local_problems = checks.check_commits(repo, ["HEAD"])
+    assert any("commit author:1: identity" in p for p in local_problems)
+    assert any("commit committer:1: identity" in p for p in local_problems)
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert checks.check_commits(repo, ["HEAD"]) == []
+
+    stage(repo, "bad.md", f"see {HOME}\n{MAIL}\n")
+    assert run(repo, "commit", "-qm", "not conventional").returncode == 0
+    ci_problems = checks.check_commits(repo, ["HEAD"])
+    assert {"conventional-commit", "home-path", "email"} <= rules(ci_problems)

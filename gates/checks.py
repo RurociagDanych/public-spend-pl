@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -140,8 +141,11 @@ def check_commits(root: Path, tips: list[str]) -> list[str]:
             author, author_email, committer, committer_email, message = git(
                 root, "show", "-s", "--format=%an%x00%ae%x00%cn%x00%ce%x00%B", commit
             ).split("\0", 4)
-            found = identity_problems("author", author, author_email)
-            found += identity_problems("committer", committer, committer_email)
+            found = []
+            # External PR authors and GitHub merge commits use their own git identities.
+            if os.environ.get("GITHUB_ACTIONS") != "true":
+                found += identity_problems("author", author, author_email)
+                found += identity_problems("committer", committer, committer_email)
             found += _message_rules(message, patterns)
             # A file is checked in the first commit that holds it with this content and path.
             new = [entry for entry in commit_entries(root, commit) if entry not in seen]

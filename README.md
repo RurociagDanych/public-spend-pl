@@ -121,8 +121,9 @@ uv run ruff check .
 ```
 
 Tests use small artificial data and fake transports. `uv run python -m gates check` adds secret,
-personal data and file checks over every commit; it needs the contributor
-[setup](AGENTS.md#setup).
+personal data and file checks over every commit; CI runs it on pull requests, and local maintainer
+setup is in [AGENTS.md](AGENTS.md#setup). See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor
+workflow.
 
 ## Deployment
 
@@ -141,6 +142,7 @@ are in [Operations](docs/OPERATIONS.md#containers).
 - [Operations](docs/OPERATIONS.md): daily run, backfill, containers, per-source commands, exit codes.
 - [Data model](docs/DATA_MODEL.md): published tables, links and rules for totals.
 - [Data sources](docs/DATA_SOURCES.md): publishers, terms, limits and attribution.
+- [Contributing](CONTRIBUTING.md): running checks, gates and commit conventions.
 
 ## License
 

@@ -7,7 +7,8 @@
 
 ## Setup
 
-Requires uv and Linux x64.
+Requires uv and Linux x64. This is the maintainer setup (local hooks enforce the repository owner
+identity and a private denylist). External contributors see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```sh
 git config user.name RurociagDanych
