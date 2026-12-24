@@ -1,6 +1,7 @@
 """Privacy filter: the only way parsed source data may reach a writer."""
 
 from public_spend.privacy.filter import (
+    FILTER_VERSION,
     bzp_award,
     bzp_counter,
     bzp_lot_outcome,
@@ -16,6 +17,7 @@ from public_spend.privacy.filter import (
 from public_spend.privacy.records import MASKED, Drop, DropCounter, Reason, Record, Source
 
 __all__ = [
+    "FILTER_VERSION",
     "MASKED",
     "Drop",
     "DropCounter",

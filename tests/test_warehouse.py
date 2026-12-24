@@ -309,13 +309,13 @@ def data_dir(tmp_path_factory):
             Partition.of_resource(3, resource, DAY),
             [_project(2, f"{name} sp. z o.o.", "2000000000"), _project(3, "Jan Testowy", "5")],
         )
-    # A drop of the rules before masking, which files of that time still hold.
+    # A drop of the rules before masking, which files of that time still hold (no meta trailer).
     landed = path / "landing" / "bzp" / f"{DAY}.jsonl.gz"
     old = {"kind": "drops", "day": str(DAY), "reason": "sole_trader", "count": 3}
     with gzip.open(landed, "rt", encoding="utf-8") as text:
-        content = text.read() + json.dumps(old) + "\n"
+        kept_lines = [line for line in text if json.loads(line)["kind"] != "meta"]
     with gzip.open(landed, "wt", encoding="utf-8") as text:
-        text.write(content)
+        text.write("".join(kept_lines) + json.dumps(old) + "\n")
     # A file that another run lands during the build, after the manifest entries are written.
     late = path / "landing" / "ted" / "2026-03-02.jsonl.gz"
     refresh = manifest.refresh
@@ -596,9 +596,11 @@ def test_quality_counts_reconcile_with_the_manifests(data_dir):
     assert january["dropped_other"] == totals["dropped"]["sole_trader"] == 3
     # A file without a source count is named, not summed; a month of only such files has none.
     assert (january["files"], january["uncounted_files"]) == (2, 1)
+    assert january["older_filter_files"] == 1
     assert totals["unverified"] == ["2026-01-04"]
     ted = rows["ted", "2026-01"]
     assert ted["uncounted_files"] == 2 and ted["listed"] is ted["kept"] is None
+    assert ted["older_filter_files"] == 0
     published = _published(data_dir, "select count(*) from award where source = 'ted'")
     assert [(ted["records"],)] == published
     assert ted["out_of_range"] == 1 and 0 < ted["linked_share"] < 1
@@ -624,8 +626,10 @@ def test_quality_page_and_command_show_the_same_months(data_dir, monkeypatch, ca
 
     assert status == 200 and body.count("<details") == len(_quality(data_dir))
     assert "Wstrzymane miesiące" in body and "brak danych" in body
+    assert "Pliki ze starszym filtrem" in body
     assert main(["quality", "--source", "bzp"]) == 0
     printed = capsys.readouterr().out
+    assert "older_filter" in printed
     assert "BZP month 2025-11 held" in printed and "only 1 awards" in printed
     assert "ted  2026" not in printed
 

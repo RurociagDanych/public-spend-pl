@@ -39,6 +39,8 @@ class Tally:
     dropped: dict[str, int]
     errors: int
     reconciles: bool
+    filter_version: int | None = None
+    parser_version: str | None = None
 
 
 def tally(path: Path, source: Source) -> Tally:
@@ -47,11 +49,16 @@ def tally(path: Path, source: Source) -> Tally:
     dropped: Counter[str] = Counter()
     kept = masked = errors = 0
     listed: int | None = None
+    filter_version: int | None = None
+    parser_version: str | None = None
     with gzip.open(path, "rt", encoding="utf-8") as text:
         for row in map(json.loads, text):
             kind, fields = row["kind"], row.get("fields", {})
             if kind == "drops":
                 dropped[row["reason"]] += row["count"]
+            elif kind == "meta":
+                filter_version = row.get("filter_version")
+                parser_version = row.get("parser_version")
             elif kind == "counter":
                 counters[fields["counter"]] += fields["count"]
             elif kind == "batch":
@@ -84,7 +91,17 @@ def tally(path: Path, source: Source) -> Tally:
     else:
         parsed = rows
         reconciles = listed is None or listed == rows + errors
-    return Tally(listed, parsed, kept, masked, dict(sorted(dropped.items())), errors, reconciles)
+    return Tally(
+        listed,
+        parsed,
+        kept,
+        masked,
+        dict(sorted(dropped.items())),
+        errors,
+        reconciles,
+        filter_version,
+        parser_version,
+    )
 
 
 def check(source: Source, new: Path, old: Path) -> None:

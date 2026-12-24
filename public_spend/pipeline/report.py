@@ -27,6 +27,7 @@ _COLUMNS = (
     ("errors", "errors"),
     ("uncounted_files", "uncounted"),
     ("unreconciled_files", "unreconciled"),
+    ("older_filter_files", "older_filter"),
     ("records", "published"),
     ("value_empty_share", "no_value"),
     ("party_empty_share", "no_party"),

@@ -17,6 +17,8 @@ vars:
   # Directories of the partition manifests and of the month checks of the backfill.
   manifests: ""
   month_checks: ""
+  # Current privacy filter version; files with a null or older version count as older_filter_files.
+  filter_version: 1
   # The largest single amounts that enter a total, see macros/amount_range.sql.
   award_max_pln: 1000000000
   award_max_other: 250000000

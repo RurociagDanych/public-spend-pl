@@ -94,6 +94,7 @@ land(Path(sys.argv[1]), Source.BZP, PARTITIONS, collect)
         row["fields"]["notice_number"]
         for partition in PARTITIONS
         for row in rows(partition_path(tmp_path, Source.BZP, partition))
+        if row["kind"] != "meta"
     ]
     assert numbers == [f"2026/BZP {day * 10 + n:08d}" for day in (1, 2, 3) for n in range(3)]
 
@@ -101,7 +102,10 @@ land(Path(sys.argv[1]), Source.BZP, PARTITIONS, collect)
 def test_replace_rewrites_only_listed_partitions(tmp_path):
     land(tmp_path, Source.BZP, PARTITIONS[:2], numbered)
     land(tmp_path, Source.BZP, PARTITIONS[:1], lambda partition: [], replace=True)
-    sizes = [len(rows(partition_path(tmp_path, Source.BZP, p))) for p in PARTITIONS[:2]]
+    sizes = [
+        len([row for row in rows(partition_path(tmp_path, Source.BZP, p)) if row["kind"] != "meta"])
+        for p in PARTITIONS[:2]
+    ]
     assert sizes == [0, 3]
 
 
@@ -177,8 +181,15 @@ def test_no_planted_value_reaches_disk_or_output(tmp_path, monkeypatch, capsys, 
         assert value.encode() not in contents
         assert value not in output
     written = rows(partition_path(data, Source.BZP, PARTITIONS[0]))
-    assert [row["kind"] for row in written] == ["counter", "counter", "award", "award", "award"]
-    names = [row["fields"]["winner_name"] for row in written[2:]]
+    assert [row["kind"] for row in written] == [
+        "counter",
+        "counter",
+        "award",
+        "award",
+        "award",
+        "meta",
+    ]
+    names = [row["fields"]["winner_name"] for row in written[2:5]]
     assert names == ["Testowa sp. z o.o.", privacy.MASKED, privacy.MASKED]
     assert partition_path(data, Source.BZP, PARTITIONS[1]).exists() is not broken
 
@@ -205,3 +216,40 @@ def test_tally_check_rejects_filter_error_drops(tmp_path):
             handle.write(json.dumps(line) + "\n")
     with pytest.raises(tally.QualityError, match="filter error"):
         tally.check(Source.BZP, new, tmp_path / "old.jsonl.gz")
+
+
+def test_partition_writes_meta_trailer_and_old_file_without_meta_reconciles(tmp_path):
+    from public_spend import fetch, tally
+
+    land(tmp_path, Source.BZP, PARTITIONS[:1], lambda partition: [])
+    path = partition_path(tmp_path, Source.BZP, PARTITIONS[0])
+    assert rows(path) == [
+        {
+            "kind": "meta",
+            "filter_version": privacy.FILTER_VERSION,
+            "parser_version": fetch.USER_AGENT,
+        }
+    ]
+    fresh = tally.tally(path, Source.BZP)
+    assert (fresh.kept, fresh.filter_version, fresh.parser_version) == (
+        0,
+        privacy.FILTER_VERSION,
+        fetch.USER_AGENT,
+    )
+
+    legacy = tmp_path / "legacy.jsonl.gz"
+    lines = [
+        {"kind": "counter", "fields": {"counter": "listed_notices", "count": 1}},
+        {"kind": "counter", "fields": {"counter": "result_notices", "count": 1}},
+        {"kind": "award", "fields": {"winner_name": "Testowa sp. z o.o."}},
+    ]
+    with gzip.open(legacy, "wt", encoding="utf-8") as handle:
+        for line in lines:
+            handle.write(json.dumps(line) + "\n")
+    old = tally.tally(legacy, Source.BZP)
+    assert (old.kept, old.reconciles, old.filter_version, old.parser_version) == (
+        1,
+        True,
+        None,
+        None,
+    )

@@ -300,3 +300,44 @@ def test_a_run_over_part_of_a_month_judges_and_records_the_whole_month(tmp_path,
     assert month(date(2021, 2, 14), date(2021, 2, 14), replace=True)
     again = json.loads(record.read_text())
     assert again | {"recorded_at": ""} == whole | {"recorded_at": ""}
+
+
+def test_manifest_refresh_backfills_filter_version_and_quality_checks_version_change(tmp_path):
+    from public_spend.pipeline import manifest
+
+    landed = tmp_path / "landing" / "ted" / "2026-01-01.jsonl.gz"
+    landed.parent.mkdir(parents=True)
+    meta = {"kind": "meta", "filter_version": 2, "parser_version": "p/1"}
+    with gzip.open(landed, "wt", encoding="utf-8") as handle:
+        handle.write(json.dumps(meta) + "\n")
+    cached = tmp_path / "pipeline" / "manifest" / "ted" / "2026-01-01.json"
+    manifest.save(
+        cached,
+        {
+            "source_name": "ted",
+            "partition": "2026-01-01",
+            "masked": 0,
+            "file_modified_ns": landed.stat().st_mtime_ns,
+        },
+    )
+    entry = manifest.partition_entry(tmp_path, Source.TED, landed)
+    assert entry["filter_version"] == 2
+    assert entry["parser_version"] == "p/1"
+
+    base = {
+        "uncounted_files": 0,
+        "premasking_files": 0,
+        "listed": 100,
+        "errors": 0,
+        "kept": 100,
+        "masked": 0,
+        "dropped": 0,
+        "awards": 100,
+        "filtered_share": 0.0,
+        "null_share": {"value": 0.0},
+    }
+    before = base | {"filter_versions": [1]}
+    after = base | {"filtered_share": 0.5, "filter_versions": [2]}
+    assert quality.problems(after, before, 100) == []
+    same = base | {"filtered_share": 0.5, "filter_versions": [1]}
+    assert any("masked or dropped share" in p for p in quality.problems(same, before, 100))

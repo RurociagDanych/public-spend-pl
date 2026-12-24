@@ -197,3 +197,16 @@ def test_cut_off_body_is_not_taken_as_complete(monkeypatch):
     answering(monkeypatch, b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhalf")
     with pytest.raises(http.client.IncompleteRead):
         urllib_transport(URL, {}, 1.0)
+
+
+def test_user_agent_uses_package_version_matching_pyproject():
+    import tomllib
+    from pathlib import Path
+
+    import public_spend
+
+    pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    expected = pyproject["project"]["version"]
+    assert public_spend.__version__ == expected
+    assert USER_AGENT == f"public-spend-pl/{expected}"
+    assert not USER_AGENT.endswith("/0")

@@ -11,7 +11,7 @@ manifests as (
     {{ records('manifests', {
         'source_name': 'varchar', 'partition': 'varchar', 'source': 'bigint', 'parsed': 'bigint',
         'kept': 'bigint', 'masked': 'bigint', 'errors': 'bigint', 'reconciles': 'boolean',
-        'dropped': 'json'
+        'filter_version': 'integer', 'dropped': 'json'
     }) }}
 ),
 
@@ -23,6 +23,10 @@ counts as (
         count(distinct files.day) as days,
         count(*) filter (manifests.source is null) as uncounted_files,
         count(*) filter (manifests.source is not null and not reconciles) as unreconciled_files,
+        count(*) filter (
+            manifests.filter_version is null
+            or manifests.filter_version < {{ var('filter_version') }}
+        ) as older_filter_files,
         {% for name, column in [('listed', 'manifests.source'), ('parsed', 'parsed'),
             ('kept', 'kept'), ('masked', 'masked'), ('errors', 'errors')] %}
         sum({{ column }}) filter (manifests.source is not null) as {{ name }},
@@ -175,6 +179,7 @@ select
     counts.errors,
     counts.uncounted_files,
     counts.unreconciled_files,
+    counts.older_filter_files,
     shares.records,
     shares.value_empty_share,
     shares.party_empty_share,

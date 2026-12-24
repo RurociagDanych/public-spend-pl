@@ -17,6 +17,9 @@ from public_spend.privacy.party import Standing, judge, local_government, regist
 from public_spend.privacy.records import MASKED, Drop, Reason, Record, Source, seal
 from public_spend.privacy.text import clean
 
+# Bump whenever a privacy rule changes what is masked or dropped.
+FILTER_VERSION = 1
+
 _PARTY: dict[str, values.Validator] = {
     "name": clean,
     "nip": normalise_nip,

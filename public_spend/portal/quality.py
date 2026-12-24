@@ -42,6 +42,7 @@ def _facts(row: dict) -> list[tuple[str, str | None]]:
         ("Nieczytelne", _count(row["errors"])),
         ("Pliki bez licznika źródła", _count(row["uncounted_files"] or None)),
         ("Pliki z niezgodnymi licznikami", _count(row["unreconciled_files"] or None)),
+        ("Pliki ze starszym filtrem", _count(row["older_filter_files"] or None)),
         ("Opublikowane", _count(row["records"])),
         ("Bez kwoty", _percent(row["value_empty_share"])),
         (

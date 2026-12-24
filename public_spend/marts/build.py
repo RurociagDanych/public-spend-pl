@@ -16,6 +16,7 @@ from dbt.cli.main import dbtRunner
 
 from public_spend.marts.publish import PUBLISHED, publish
 from public_spend.pipeline import manifest
+from public_spend.privacy import FILTER_VERSION
 
 PROJECT = Path(__file__).resolve().parents[2] / "transform"
 DATABASE = "public_spend.duckdb"
@@ -37,6 +38,7 @@ def _dbt(data_dir: Path, database: Path, *, quiet: bool) -> bool:
         "landing": str(data_dir / "landing"),
         "manifests": str(data_dir / "pipeline" / "manifest"),
         "month_checks": str(data_dir / "pipeline" / "backfill"),
+        "filter_version": FILTER_VERSION,
     }
     arguments = [
         *(["--quiet"] if quiet else []),

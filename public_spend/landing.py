@@ -19,8 +19,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from public_spend.fetch import FetchError, SourceStopped
-from public_spend.privacy import Drop, DropCounter, Record, Source
+from public_spend.fetch import USER_AGENT, FetchError, SourceStopped
+from public_spend.privacy import FILTER_VERSION, Drop, DropCounter, Record, Source
 
 # This many partitions in a row refused one by one mean the source, not the partition.
 MAX_FAILED_REQUESTS = 5
@@ -120,6 +120,12 @@ def write_partition(
                     for (_, day, reason), count in sorted(drops.counts.items()):
                         row = {"kind": "drops", "day": day, "reason": reason, "count": count}
                         print(json.dumps(row, default=str), file=text)
+                    meta = {
+                        "kind": "meta",
+                        "filter_version": FILTER_VERSION,
+                        "parser_version": USER_AGENT,
+                    }
+                    print(json.dumps(meta), file=text)
             raw.flush()
             os.fsync(raw.fileno())
         if check:

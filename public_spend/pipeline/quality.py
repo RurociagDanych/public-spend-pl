@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 
-from public_spend.privacy import Reason, Source
+from public_spend.privacy import FILTER_VERSION, Reason, Source
 from public_spend.tally import tally
 
 # Fields that a kept award practically always has, so more gaps mean a parser fault.
@@ -29,6 +29,7 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
     """Counts over the landing files of one month."""
     sums: Counter[str] = Counter()
     nulls: Counter[str] = Counter()
+    versions: set[int] = set()
     for path in files:
         found = tally(path, source)
         # A file from before the source count was kept cannot be reconciled.
@@ -38,6 +39,11 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
         sums["kept"] += found.kept
         sums["masked"] += found.masked
         sums["dropped"] += sum(found.dropped.values())
+        if found.filter_version is not None:
+            versions.add(found.filter_version)
+        sums["older_filter_files"] += (
+            found.filter_version is None or found.filter_version < FILTER_VERSION
+        )
         # The filter drops an award or notice for a missing name only; before masking it dropped
         # persons for other reasons, and such a file has no comparable share.
         sums["premasking_files"] += bool(
@@ -50,12 +56,13 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
                 sums["awards"] += 1
                 for name in (_NUMBER[source], *_KEY_FIELDS, "value"):
                     nulls[name] += row["fields"].get(name) is None
-    keys = ("uncounted_files", "premasking_files", "listed", "errors")
+    keys = ("uncounted_files", "premasking_files", "older_filter_files", "listed", "errors")
     keys += ("kept", "masked", "dropped", "awards")
     awards = sums["awards"]
     filtered = sums["masked"] + sums["dropped"]
     rows = sums["kept"] + filtered
     return {key: sums[key] for key in keys} | {
+        "filter_versions": sorted(versions),
         "filtered_share": filtered / rows if rows else 0.0,
         "null_share": {name: count / awards for name, count in sorted(nulls.items())},
     }
@@ -87,7 +94,14 @@ def problems(found: dict, before: dict | None, source_total: int | None) -> list
     if before is None or before["awards"] < MIN_REFERENCE:
         return failed
     share, earlier = found["filtered_share"], before["filtered_share"]
-    same_rule = not found["premasking_files"] and not before["premasking_files"]
+    found_versions = set(found.get("filter_versions") or ())
+    before_versions = set(before.get("filter_versions") or ())
+    version_changed = bool(found_versions and before_versions and found_versions != before_versions)
+    same_rule = (
+        not found["premasking_files"]
+        and not before["premasking_files"]
+        and not version_changed
+    )
     if same_rule and abs(share - earlier) > MAX_FILTER_DRIFT:
         failed.append(f"masked or dropped share {share:.0%}, {earlier:.0%} before")
     empty, earlier = nulls["value"], before["null_share"]["value"]

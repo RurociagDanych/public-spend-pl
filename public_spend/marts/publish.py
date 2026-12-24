@@ -44,6 +44,7 @@ ALLOWED: dict[str, tuple[str, ...]] = {
         *("parsed", "kept", "masked", "dropped_malformed", "dropped_pesel", "dropped_mixed"),
         *("dropped_no_legal_form", "dropped_other", "errors", "uncounted_files"),
         "unreconciled_files",
+        "older_filter_files",
         *("records", "value_empty_share", "party_empty_share", "cpv_empty_share"),
         *("date_empty_share", "linked_share", "out_of_range"),
     ),

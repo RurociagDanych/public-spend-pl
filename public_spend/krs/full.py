@@ -94,7 +94,7 @@ def _count(path: Path, name: str, kind: str, numbers: list[str] | None) -> dict:
             counts[row["fields"]["outcome"]] += 1
             if row["fields"]["outcome"] == "error":
                 errors.append(row["fields"]["krs"])
-        else:
+        elif row["kind"] == "batch":
             counts["requests"] += row["fields"]["requests"]
             counts["seconds"] += row["fields"]["seconds"]
     total = sum(counts[outcome] for outcome in OUTCOMES)

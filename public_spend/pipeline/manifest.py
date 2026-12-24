@@ -41,12 +41,17 @@ def partition_entry(data_dir: Path, source: Source, landed: Path) -> dict:
     modified = landed.stat().st_mtime_ns
     if path.exists():
         entry = json.loads(path.read_text(encoding="utf-8"))
-        # An entry from before the masking counts is counted again.
-        if entry["file_modified_ns"] == modified and "masked" in entry:
+        # Entries from before masking or filter-version lineage are counted again.
+        if (
+            entry["file_modified_ns"] == modified
+            and "masked" in entry
+            and "filter_version" in entry
+        ):
             return entry
-    entry = {"source_name": source.value, "partition": name, **asdict(tally(landed, source))}
-    # The counting code, not necessarily the one that wrote an older file.
-    entry |= {"status": "complete", "parser_version": USER_AGENT}
+    found = asdict(tally(landed, source))
+    parser_version = found.pop("parser_version") or USER_AGENT
+    entry = {"source_name": source.value, "partition": name, **found}
+    entry |= {"status": "complete", "parser_version": parser_version}
     entry |= {"recorded_at": now(), "file_modified_ns": modified}
     save(path, entry)
     return entry

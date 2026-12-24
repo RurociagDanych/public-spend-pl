@@ -22,7 +22,7 @@ TODAY = date(2026, 1, 8)
 _TYPED = {
     "int": "awards_won grants_received awards lot_number files records counted_records "
     "out_of_range_records missing_days landed_records published_records superseded_or_repeated "
-    "masked_records dropped_by_filter unreadable out_of_range_values",
+    "masked_records dropped_by_filter unreadable out_of_range_values older_filter_files",
     "decimal(20, 2)": "value eu_amount summable_value total_value total_eu_amount "
     "summable_eu_amount summable_company_value",
     "date": "registered_on published_on awarded_on concluded_on started_on ended_on month "

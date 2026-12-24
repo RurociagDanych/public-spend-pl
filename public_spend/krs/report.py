@@ -46,6 +46,8 @@ def sample_report(data_dir: Path) -> tuple[str, bool]:
                 if row["kind"] == "drops":
                     drops[row["reason"]] += row["count"]
                     continue
+                if row["kind"] == "meta":
+                    continue
                 kind, fields = row["kind"], row["fields"]
                 total["rows"] += 1
                 if set(fields) != ALLOWED.get((Source.KRS, kind)):

@@ -301,7 +301,11 @@ def test_refresh_refetches_listed_numbers_of_finished_days(tmp_path):
     written = sorted(path.name for path in (tmp_path / "landing" / "krs").glob("*.gz"))
     assert written == ["2026-12-16.jsonl.gz", "2026-12-17.jsonl.gz"]
     day = partition_path(tmp_path, Source.KRS, Partition.of_day(date(2026, 12, 17)))
-    assert [row["fields"].get("krs") for row in rows(day)] == ["0009000000", "0009000001", None]
+    assert [row["fields"].get("krs") for row in rows(day) if row["kind"] != "meta"] == [
+        "0009000000",
+        "0009000001",
+        None,
+    ]
     assert "krs 2026-12-19: no bulletin yet" in lines
     assert not any("2026-12-20" in url for url in service.urls)
     assert sum("OdpisAktualny" in url for url in service.urls) == 2
@@ -336,6 +340,35 @@ def test_commands_need_a_data_directory_and_hide_messages(monkeypatch, tmp_path,
         monkeypatch.setattr(cli, "run", stop)
         monkeypatch.setattr(cli.signal, "signal", lambda *args: None)
         assert cli.main(["run"]) == code
+
+
+def test_krs_count_and_sample_report_accept_legacy_and_meta_files(tmp_path):
+    partition, numbers = collect.sample_batches(TODAY)[0]
+    path = partition_path(tmp_path, Source.KRS, partition)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    base_rows = [
+        {"kind": "lookup", "fields": {"krs": n, "outcome": "not_found"}} for n in numbers
+    ] + [
+        {
+            "kind": "batch",
+            "fields": {
+                "retrieved_on": TODAY.isoformat(),
+                "requests": len(numbers),
+                "seconds": 1,
+                "numbers": len(numbers),
+            },
+        }
+    ]
+    meta_row = {"kind": "meta", "filter_version": 1, "parser_version": "public-spend-pl/0.1.0"}
+    for file_rows in (base_rows, [*base_rows, meta_row]):
+        with gzip.open(path, "wt", encoding="utf-8") as handle:
+            for row in file_rows:
+                handle.write(json.dumps(row) + "\n")
+        entry = full._count(path, partition.name, "sample", numbers)
+        assert entry["numbers"] == len(numbers)
+        assert entry["requests"] == len(numbers)
+        report_text, ok = sample_report(tmp_path)
+        assert ok and f"404 (not found): {len(numbers)}" in report_text
 
 
 def test_full_run_reuses_the_sample_retries_errors_and_resumes(small_sample, monkeypatch, tmp_path):

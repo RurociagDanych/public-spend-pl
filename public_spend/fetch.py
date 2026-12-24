@@ -10,16 +10,12 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from importlib.metadata import PackageNotFoundError, version
 from types import MappingProxyType
 
+from public_spend import __version__
 from public_spend.privacy import Source
 
-try:
-    _VERSION = version("public-spend-pl")
-except PackageNotFoundError:
-    _VERSION = "0"
-USER_AGENT = f"public-spend-pl/{_VERSION}"
+USER_AGENT = f"public-spend-pl/{__version__}"
 # Bodies are held in memory. The largest expected one, an EU Funds list, is about 60 MB.
 MAX_BODY_BYTES = 200_000_000
 
