@@ -57,10 +57,11 @@ def partition_entry(data_dir: Path, source: Source, landed: Path) -> dict:
     return entry
 
 
-def refresh(data_dir: Path) -> None:
+def refresh(data_dir: Path, landing: Path | None = None) -> None:
     """Write the entry of every landing file that has none or has changed."""
+    root = landing or (data_dir / "landing")
     for source in Source:
-        for landed in sorted((data_dir / "landing" / source.value).glob("*.jsonl.gz")):
+        for landed in sorted((root / source.value).glob("*.jsonl.gz")):
             partition_entry(data_dir, source, landed)
 
 

@@ -16,7 +16,7 @@ from dbt.cli.main import dbtRunner
 
 from public_spend.marts.publish import PUBLISHED, publish
 from public_spend.pipeline import manifest
-from public_spend.privacy import FILTER_VERSION
+from public_spend.privacy import FILTER_VERSION, Source
 
 PROJECT = Path(__file__).resolve().parents[2] / "transform"
 DATABASE = "public_spend.duckdb"
@@ -32,11 +32,39 @@ def _lock(data_dir: Path) -> Iterator[None]:
         yield
 
 
-def _dbt(data_dir: Path, database: Path, *, quiet: bool) -> bool:
+def _snapshot_tree(source: Path, target: Path, suffix: str) -> None:
+    """Hardlink finished files per source into ``target``, falling back to copy on OSError."""
+    for item in Source:
+        src = source / item.value
+        dest = target / item.value
+        dest.mkdir(parents=True, exist_ok=True)
+        for path in sorted(src.glob(f"*{suffix}")):
+            if path.name.startswith("."):
+                continue
+            link = dest / path.name
+            try:
+                os.link(path, link)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                try:
+                    shutil.copy2(path, link)
+                except FileNotFoundError:
+                    continue
+
+
+def _dbt(
+    data_dir: Path,
+    database: Path,
+    *,
+    quiet: bool,
+    landing: Path | None = None,
+    manifests: Path | None = None,
+) -> bool:
     os.environ["PUBLIC_SPEND_DUCKDB"] = str(database)
     variables = {
-        "landing": str(data_dir / "landing"),
-        "manifests": str(data_dir / "pipeline" / "manifest"),
+        "landing": str(landing or (data_dir / "landing")),
+        "manifests": str(manifests or (data_dir / "pipeline" / "manifest")),
         "month_checks": str(data_dir / "pipeline" / "backfill"),
         "filter_version": FILTER_VERSION,
     }
@@ -87,9 +115,18 @@ def build(data_dir: Path, *, quiet: bool = False) -> bool:
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir()
         try:
+            # Snapshot landing files first so concurrent writes or replacements cannot race dbt.
+            _snapshot_tree(data_dir / "landing", work / "landing", ".jsonl.gz")
             # The quality mart counts from the manifests, also after a build without a run.
-            manifest.refresh(data_dir)
-            if not _dbt(data_dir, work / DATABASE, quiet=quiet):
+            manifest.refresh(data_dir, work / "landing")
+            _snapshot_tree(data_dir / "pipeline" / "manifest", work / "manifests", ".json")
+            if not _dbt(
+                data_dir,
+                work / DATABASE,
+                quiet=quiet,
+                landing=work / "landing",
+                manifests=work / "manifests",
+            ):
                 return False
             publish(work / DATABASE, work / PUBLISHED)
             shrunk = _shrunk(data_dir / PUBLISHED, work / PUBLISHED)

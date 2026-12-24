@@ -316,18 +316,30 @@ def data_dir(tmp_path_factory):
         kept_lines = [line for line in text if json.loads(line)["kind"] != "meta"]
     with gzip.open(landed, "wt", encoding="utf-8") as text:
         text.write("".join(kept_lines) + json.dumps(old) + "\n")
-    # A file that another run lands during the build, after the manifest entries are written.
+    # Files another run adds or replaces during the build must not enter the snapshot.
     late = path / "landing" / "ted" / "2026-03-02.jsonl.gz"
+    empty_ted = path / "landing" / "ted" / "2026-01-06.jsonl.gz"
+    original_empty = empty_ted.read_bytes()
     refresh = manifest.refresh
 
-    def refresh_then_land(data_dir):
-        refresh(data_dir)
+    def refresh_then_land(data_dir, landing=None):
+        refresh(data_dir, landing)
         _land(data_dir, Source.TED, Partition.of_day(date(2026, 3, 2)), [])
+        extra = _award("Alfa Testowa sp. z o.o.", None, None, 999)
+        land(
+            data_dir,
+            Source.TED,
+            [Partition.of_day(date(2026, 1, 6))],
+            lambda _: [extra],
+            replace=True,
+        )
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(manifest, "refresh", refresh_then_land)
         assert build(path, quiet=True), "a model or a dbt test failed"
     late.unlink()
+    empty_ted.write_bytes(original_empty)
+    assert not (path / ".build").exists()
     return path
 
 
@@ -642,7 +654,7 @@ def test_quality_command_says_when_nothing_is_published(tmp_path, monkeypatch, c
 
 @pytest.mark.parametrize("failure", ["dbt", "column"])
 def test_a_failed_build_keeps_the_old_files(tmp_path, monkeypatch, failure):
-    def run(data_dir, database, *, quiet):
+    def run(data_dir, database, *, quiet, **_):
         with duckdb.connect(database) as connection:
             for table, columns in ALLOWED.items():
                 listed = ", ".join(f'"{c}" int' for c in (*columns, "extra"))
@@ -661,3 +673,32 @@ def test_a_failed_build_keeps_the_old_files(tmp_path, monkeypatch, failure):
 
     assert [(tmp_path / name).read_text() for name in (DATABASE, PUBLISHED)] == ["old", "old"]
     assert not (tmp_path / ".build").exists()
+
+
+def test_snapshot_tree_falls_back_to_copy_and_ignores_vanished_files(tmp_path, monkeypatch):
+    import errno
+    import os
+
+    src = tmp_path / "landing"
+    ted = src / "ted"
+    ted.mkdir(parents=True)
+    kept = ted / "2026-01-01.jsonl.gz"
+    kept.write_bytes(b"data")
+    vanished = ted / "2026-01-02.jsonl.gz"
+    vanished.write_bytes(b"gone")
+    (ted / ".2026-01-03.jsonl.gz.tmp").write_bytes(b"tmp")
+    (ted / ".lock").write_bytes(b"")
+
+    def fake_link(source, dest):
+        if source == vanished:
+            raise FileNotFoundError(source)
+        raise OSError(errno.EXDEV, "cross-device link")
+
+    monkeypatch.setattr(os, "link", fake_link)
+    target = tmp_path / "snap"
+    marts_build._snapshot_tree(src, target, ".jsonl.gz")
+
+    copied = target / "ted" / "2026-01-01.jsonl.gz"
+    assert copied.read_bytes() == b"data"
+    assert copied.stat().st_mtime_ns == kept.stat().st_mtime_ns
+    assert sorted(p.name for p in (target / "ted").iterdir()) == ["2026-01-01.jsonl.gz"]
