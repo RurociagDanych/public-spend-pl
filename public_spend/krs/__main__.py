@@ -18,6 +18,7 @@ from public_spend.krs.collect import refresh, run_sample
 from public_spend.krs.full import MIN_FREE_GB, DiskFull, Paused, run, status
 from public_spend.krs.report import sample_report
 from public_spend.landing import AlreadyRunning
+from public_spend.tally import QualityError
 
 
 def _today() -> date:
@@ -75,6 +76,9 @@ def main(argv: list[str] | None = None) -> int:
     except (AlreadyRunning, DiskFull, FetchError, Paused, Throttled) as error:
         print(error, file=sys.stderr)
         return _exit_code(error) if args.command == "run" else 1
+    except QualityError as error:
+        print(error, file=sys.stderr)
+        return 1
     except Exception as error:
         # A message or traceback can quote a response.
         print(f"krs: failed with {type(error).__name__}", file=sys.stderr)

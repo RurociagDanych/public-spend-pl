@@ -6,6 +6,7 @@ import json
 import random
 from collections.abc import Callable, Iterator, Sequence
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 
 from public_spend import privacy
@@ -20,12 +21,13 @@ from public_spend.landing import (
     write_partition,
 )
 from public_spend.privacy import Drop, Record, Source
-from public_spend.tally import QualityError
+from public_spend.tally import QualityError, check_filter
 
 FULL_RANGE = 1_300_000
 SAMPLE_SIZE = 10_000
 SEED = 20261222
 BATCH = 100
+CHECK = partial(check_filter, Source.KRS)
 _ERRORS_IN_A_ROW = 5
 # After this many broken bulletin days in a row an extract shows whether the service works.
 BROKEN_IN_A_ROW = 5
@@ -132,6 +134,7 @@ def run_sample(
         [partition for partition, _ in batches],
         lambda partition: collector.collect(numbers[partition.name]),
         report=report,
+        check=CHECK,
     )
 
 
@@ -167,7 +170,7 @@ def refresh_days(
     today: date,
     report: Callable[[str], None],
     seen: Callable[[int], None] = lambda highest: None,
-    check: Callable[[Path, Path], None] | None = None,
+    check: Callable[[Path, Path], None] = CHECK,
 ) -> None:
     """``refresh`` for a caller that holds the lock.
 

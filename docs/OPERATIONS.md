@@ -129,7 +129,8 @@ A month is the publication day (TED, BZP), the data date of a list (EU Funds) or
 retrieval day (KRS). Months without a file have a row too. TED and BZP share one range of days, and
 `missing_days` counts the days of it without a file. The counts are the sums of
 `pipeline/manifest/`; as in a run manifest, a file without a source count is only counted as
-`uncounted`. A file that another run lands during a build is counted by the next one. Shares of empty fields and of links are over the published awards and grants of the
+`uncounted`. `older_filter` counts the files written under an earlier `FILTER_VERSION` or before the version was
+kept; the `filter_version` in `pipeline/manifest/<source>/` tells which. A file that another run lands during a build is counted by the next one. Shares of empty fields and of links are over the published awards and grants of the
 files of the month.
 
 ## Containers
@@ -237,6 +238,8 @@ reported and passed over; after five in a row one extract is asked for, and the 
 that fails too. Outcome counts per file are in `krs_run/manifest.jsonl` of the
 data directory. `status` prints progress, the time left and the numbers in error. After a throttle
 or an outage, `run` sends nothing for 6 hours or 15 minutes, however often it is restarted.
+When the privacy filter itself fails on a record, `sample` and `run` stop with exit 1 and name the count; the
+file is not written, so a restart after the fix asks for its numbers again.
 
 | Exit | Meaning of `run` | Restart |
 |---|---|---|

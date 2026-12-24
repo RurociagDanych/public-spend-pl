@@ -23,6 +23,7 @@ from public_spend.fetch import FetchError, SourceStopped
 from public_spend.krs.api import EARLIEST_BULLETIN, Register, Throttled
 from public_spend.krs.collect import (
     BROKEN_IN_A_ROW,
+    CHECK,
     FULL_RANGE,
     Collector,
     refresh_days,
@@ -146,7 +147,8 @@ class _Run:
             self.check_disk()
             retrieved = self.today()
             self.collector.today = retrieved
-            write_partition(path, Source.KRS, partition, self.collector.collect(numbers))
+            items = self.collector.collect(numbers)
+            write_partition(path, Source.KRS, partition, items, CHECK)
             self.report(f"krs {partition.name}: written")
         self.record(path, partition.name, kind, numbers)
 

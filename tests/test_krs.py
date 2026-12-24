@@ -12,8 +12,9 @@ from public_spend.krs.api import Register, Throttled
 from public_spend.krs.extract import parse_extract
 from public_spend.krs.report import sample_report
 from public_spend.landing import Partition, partition_path
-from public_spend.privacy import Source
+from public_spend.privacy import Drop, Reason, Source
 from public_spend.privacy.records import ALLOWED
+from public_spend.tally import QualityError
 
 TODAY = date(2026, 12, 20)
 KRS = "0009000000"
@@ -332,7 +333,12 @@ def test_commands_need_a_data_directory_and_hide_messages(monkeypatch, tmp_path,
     assert "KeyError" in output
     assert PERSON not in output
 
-    for error, code in ((Throttled(429), 3), (full.DiskFull("x"), 5), (cli.AlreadyRunning(), 6)):
+    for error, code in (
+        (Throttled(429), 3),
+        (full.DiskFull("x"), 5),
+        (cli.AlreadyRunning(), 6),
+        (QualityError("krs: filter error on 1 records"), 1),
+    ):
 
         def stop(*args, error=error):
             raise error
@@ -340,6 +346,7 @@ def test_commands_need_a_data_directory_and_hide_messages(monkeypatch, tmp_path,
         monkeypatch.setattr(cli, "run", stop)
         monkeypatch.setattr(cli.signal, "signal", lambda *args: None)
         assert cli.main(["run"]) == code
+    assert "filter error on 1 records" in capsys.readouterr().err
 
 
 def test_krs_count_and_sample_report_accept_legacy_and_meta_files(tmp_path):
@@ -409,6 +416,37 @@ def test_full_run_reuses_the_sample_retries_errors_and_resumes(small_sample, mon
     assert f"numbers in error: 1\n  {bad}" in text
     with pytest.raises(full.DiskFull):
         go(1e12)
+
+
+def test_a_failing_filter_leaves_no_krs_file_and_a_rerun_asks_again(
+    small_sample, monkeypatch, tmp_path
+):
+    for module in (collect, full):
+        monkeypatch.setattr(module, "FULL_RANGE", 20)
+    monkeypatch.setattr(full, "BLOCK", 10)
+    monkeypatch.setattr(full, "EARLIEST_BULLETIN", TODAY)
+    day = date(2026, 12, 17)
+    service = Service(
+        lambda url: Response(200, b'["9000000"]') if "Biuletyn" in url else found(url)
+    )
+    commands = {
+        "sample": lambda: collect.run_sample(tmp_path, service.register(), TODAY, print),
+        "run": lambda: full.run(tmp_path, service.register(), lambda: TODAY, print, 0),
+        "refresh": lambda: collect.refresh(tmp_path, service.register(), day, day, TODAY, print),
+    }
+    company = privacy.krs_company
+    for name, command in commands.items():
+        before = set(tmp_path.rglob("*.jsonl.gz"))
+        monkeypatch.setattr(
+            privacy, "krs_company", lambda parsed: Drop(Source.KRS, Reason.FILTER_ERROR)
+        )
+        with pytest.raises(FetchError if name == "refresh" else QualityError):
+            command()
+        assert set(tmp_path.rglob("*.jsonl.gz")) == before
+
+        monkeypatch.setattr(privacy, "krs_company", company)
+        command()
+        assert set(tmp_path.rglob("*.jsonl.gz")) > before
 
 
 def test_broken_bulletins_neither_stop_the_run_nor_hide_later_days(
