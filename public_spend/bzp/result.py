@@ -43,6 +43,26 @@ class Result:
     contract_notice_number: str | None
     published_on: str | None
     lots: list[Lot]
+    """Empty only for a notice that states no outcome at all."""
+
+
+def _states_nothing(items: list[Item], notice: Mapping, contractors: list) -> bool:
+    """Whether BZP published the result form with its result left out.
+
+    Such a notice has a bare section V, no sections on offers, winner or contract, no named
+    contractor and an empty ``procedureResult`` for every lot. Anything short of all of that is
+    a form not understood.
+    """
+    stated = notice.get("procedureResult")
+    return (
+        isinstance(stated, str)
+        and not stated.strip(";")
+        and any(item.section == "V" for item in items)
+        and not any(item.section in ("VI", "VII", "VIII") for item in items)
+        and not any(item.section == "V" and not item.label.startswith("SEKCJA") for item in items)
+        and not any(item.number == "5.1" for item in items)
+        and not any(_text(entry.get("contractorName")) for entry in contractors)
+    )
 
 
 def _outcome(text: str) -> str | None:
@@ -176,10 +196,12 @@ def parse_result(notice: Mapping) -> Result:
         items = read_items(notice["htmlBody"])
         blocks = len(_winners(items))
         number = [item.value for item in items if item.number == "2.14"]
+        contractors = notice.get("contractors") or []
+        empty = _states_nothing(items, notice, contractors)
         return Result(
             contract_notice_number=number[0] if number else None,
             published_on=warsaw_date(notice.get("publicationDate")),
-            lots=_lots(items, notice.get("contractors") or []),
+            lots=[] if empty else _lots(items, contractors),
         )
     except Unreadable as error:
         raise Unreadable(error.reason, blocks) from None

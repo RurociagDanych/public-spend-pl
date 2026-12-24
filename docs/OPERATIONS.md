@@ -76,7 +76,8 @@ month passes: the days list as many notices as the source counts for them, at mo
 lack a date, buyer, winner, number or CPV, the awards per notice do not collapse, and the share of masked or dropped rows and the share without a value stay
 near those of the last month published before. A held month is reported and leaves the published files as they
 are. Look at `pipeline/backfill/<source>/<month>.json`; then run again with `--replace` for a wrong
-count, or with `--accept <YYYY-MM>` when the change is in the source.
+count, or with `--accept <YYYY-MM>` when the change is in the source. A run over part of a month
+checks and records the whole month, so the count is compared only when all its days are there.
 
 It may run beside the daily run, which it waits for, but not beside another command or data
 directory that asks TED or BZP: they would not share the request rate. The next daily run, or

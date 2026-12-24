@@ -699,3 +699,69 @@ def test_a_known_number_makes_a_company_without_legal_form_an_entity():
         items = list(collect.collect(client, Partition.of_day(DAY), known_ids=known))
         (award,) = records(items, "award")
         assert (award["winner_name"], award["winner_nip"]) == ("Testex", stored)
+
+
+def without_outcome(**extra):
+    """A result notice as BZP publishes some: section V is a bare heading."""
+    body = result_body(section("V", "ZAKOŃCZENIE POSTĘPOWANIA"))
+    fields = {"contractors": [contractor()], "procedureResult": ";;"} | extra
+    return notice(RESULT, "TenderResultNotice", body, **fields) | {"objectId": "empty"}
+
+
+def test_a_result_that_states_no_outcome_is_counted_and_gives_no_lot():
+    items = run(Api(without_outcome(), single()))
+
+    assert len(records(items, "lot_outcome")) == len(records(items, "award")) == 1
+    found = counters(items)
+    assert (found["result_no_outcome"], found["result_notices"]) == (1, 2)
+    assert not any(name.startswith("fail_") for name in found)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        without_outcome(procedureResult="zawarcieUmowy"),
+        without_outcome(procedureResult=None),
+        without_outcome(contractors=[contractor(COMPANY, NIP)]),
+        without_outcome(htmlBody=result_body()),
+        without_outcome(htmlBody=result_body(section("V", "Z"), section("VI", "OFERTY"))),
+        without_outcome(htmlBody=result_body(section("V", "Z"), h3("5.3.) Inne:", "x"))),
+    ],
+)
+def test_any_other_result_without_an_outcome_stays_unreadable(broken):
+    found = counters(run(Api(broken)))
+
+    assert found["fail_result_outcome"] == 1
+    assert "result_no_outcome" not in found
+
+
+def known_error(monkeypatch, listed, counted):
+    kinds = {"TenderResultNotice": (listed, counted), "ContractNotice": (1, 1)}
+    monkeypatch.setattr(collect, "KNOWN_COUNT_ERRORS", {DAY: kinds})
+
+
+def test_a_recorded_count_error_of_the_source_is_accepted_and_counted(monkeypatch):
+    known_error(monkeypatch, 1, 3)
+    stats = {"TenderResultNotice": 3, "ContractNotice": 1}
+    api = Api(single(), contract(), stats=stats)
+
+    assert counters(run(api))["source_count_excess"] == 2
+    client = Client(Source.BZP, transport=api, sleep=lambda seconds: None)
+    assert collect.count_notices(client, DAY, DAY) == 2
+    other = DAY + timedelta(days=1)
+    assert collect.count_notices(client, other, other) == 4
+
+
+@pytest.mark.parametrize(("listed", "counted"), [(1, 4), (2, 3)])
+def test_a_recorded_count_error_allows_no_other_numbers(monkeypatch, listed, counted):
+    known_error(monkeypatch, listed, counted)
+    stats = {"TenderResultNotice": 3, "ContractNotice": 1}
+
+    with pytest.raises(collect.Incomplete):
+        run(Api(single(), contract(), stats=stats))
+
+
+def test_a_day_the_source_has_repaired_records_no_excess(monkeypatch):
+    known_error(monkeypatch, 1, 3)
+
+    assert "source_count_excess" not in counters(run(Api(single(), contract())))

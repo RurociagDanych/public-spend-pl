@@ -106,6 +106,20 @@ Biuletyn Zamowien Publicznych, read through the e-Zamowienia API.
 - Personal data: the platform terms say that contact data in notices can include personal data.
 - Date checked: 2026-12-22.
 
+### Known source faults
+
+- Result notices without a result: some published notices have an empty section V, no sections on
+  offers, winner or contract, no named contractor and an empty `procedureResult` (seen on
+  2021-11-28, 2021-11-29 and 2022-07-19). They give no lot and no award and are counted per day as
+  `result_no_outcome`. Every other result without a readable outcome counts as unreadable.
+- Wrong statistics for 2024-02-14: `notice/stats` counts 702 result and 887 contract notices, the
+  list holds 370 and 460. Seen on 2026-12-24: every notice type is counted about twice there, 3135
+  notices in all, while the day's notice numbers span 1702 and the list holds 1631 of them. The day
+  is accepted only with exactly these four numbers; the 759 counted too many are stored with the
+  day as `source_count_excess` and taken off the statistics in the month check. The exception is
+  `KNOWN_COUNT_ERRORS` in `public_spend/bzp/collect.py`; add a day only with such evidence.
+
+
 ## TED
 
 Tenders Electronic Daily, the supplement to the Official Journal of the European Union.

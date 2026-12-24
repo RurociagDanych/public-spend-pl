@@ -161,6 +161,7 @@ counter = _matching(
     r"listed_notices|fail_notice|result_notices|contract_notices(?:_dropped)?|lots|lots_(?:awarded|cancelled|unresolved)|awards"
     r"|section7_(?:blocks|parsed)|block_no_value|fail_contract_notice"
     r"|fail_result_(?:contractors|outcome|block|lot|notice)"
+    r"|result_no_outcome|source_count_excess"
     r"|unknown_(?:basis|period|criterion)"
 )
 country = _matching(r"[A-Z]{2,3}")

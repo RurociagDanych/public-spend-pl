@@ -68,6 +68,14 @@ def _month_name(days: list[Partition]) -> str:
     return days[0].name[:7]
 
 
+def _whole_month(month: str) -> list[Partition]:
+    """Every finished day of ``month`` that a backfill may ask for."""
+    first = date.fromisoformat(f"{month}-01")
+    end = (first + timedelta(days=31)).replace(day=1) - timedelta(days=1)
+    (days,) = _months(max(first, FIRST_DAY), min(end, last_finished_day()))
+    return days
+
+
 def _record(data_dir: Path, *parts: str) -> Path:
     return data_dir.joinpath("pipeline", *parts[:-1], f"{parts[-1]}.json")
 
@@ -190,7 +198,12 @@ class _Run:
                 return found
         return None
 
-    def _judge(self, days: list[Partition], accept: bool) -> None:
+    def _judge(self, month_days: str, accept: bool) -> None:
+        """Check and publish the month ``month_days`` (``YYYY-MM``) over all its finished days.
+
+        Also after a run over part of it: the record describes the month, not the request.
+        """
+        days = _whole_month(month_days)
         staged = [d for d in days if partition_path(self.staging, self.source, d).exists()]
         if not staged:
             return
@@ -238,7 +251,7 @@ class _Run:
             if self._due(day):
                 self._locked_source(partial(self._fetch_day, day))
         try:
-            self._locked_source(partial(self._judge, days, accept))
+            self._locked_source(partial(self._judge, _month_name(days), accept))
         except SourceStopped:
             raise
         except Exception as error:

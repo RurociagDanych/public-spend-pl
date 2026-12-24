@@ -28,6 +28,9 @@ RESULT = "TenderResultNotice"
 HISTORY_DAYS = 365
 PAGE_SIZE = 100
 _MAX_PAGES = 200
+# Days whose statistics are wrong at BZP: per type, what the list holds and what ``stats`` says.
+# Only these very numbers are let through; see docs/DATA_SOURCES.md before adding a day.
+KNOWN_COUNT_ERRORS = {date(2024, 2, 14): {RESULT: (370, 702), CONTRACT: (460, 887)}}
 
 
 class Incomplete(Exception):
@@ -70,17 +73,25 @@ def list_notices(client: Client, day: date, notice_type: str) -> list[dict]:
 
 
 def count_notices(client: Client, first: date, last: date) -> int:
-    """How many notices of the read types BZP counts from ``first`` to ``last``, both included."""
+    """How many notices of the read types BZP counts from ``first`` to ``last``, both included.
+
+    The recorded excess of the days in ``KNOWN_COUNT_ERRORS`` is taken off.
+    """
     window = _window(first) | {"PublicationDateTo": _window(last)["PublicationDateTo"]}
     rows = json.loads(client.get(f"{URL}/stats", window, isolated=True))
-    return sum(r["numberOfNotices"] for r in rows if r["noticeType"] in (CONTRACT, RESULT))
+    total = sum(r["numberOfNotices"] for r in rows if r["noticeType"] in (CONTRACT, RESULT))
+    return total - sum(_excess(day) for day in KNOWN_COUNT_ERRORS if first <= day <= last)
 
 
-def day_notices(client: Client, day: date) -> dict[str, list[dict]]:
-    """The notices of both types published on ``day``.
+def _excess(day: date) -> int:
+    return sum(counted - listed for listed, counted in KNOWN_COUNT_ERRORS[day].values())
 
-    Raises ``Incomplete`` when two listings differ from the statistics, or on a notice of another
-    day.
+
+def day_notices(client: Client, day: date) -> tuple[dict[str, list[dict]], int]:
+    """The notices of both types published on ``day``, and the known excess of the statistics.
+
+    Raises ``Incomplete`` when two listings differ from the statistics other than as recorded in
+    ``KNOWN_COUNT_ERRORS``, or on a notice of another day.
     """
     for _ in range(2):
         listed = {kind: list_notices(client, day, kind) for kind in (RESULT, CONTRACT)}
@@ -89,7 +100,10 @@ def day_notices(client: Client, day: date) -> dict[str, list[dict]]:
         if any(_published(n) != day for notices in listed.values() for n in notices):
             raise Incomplete("a notice of another day")
         if all(len(notices) == counted.get(kind, 0) for kind, notices in listed.items()):
-            return listed
+            return listed, 0
+        found = {kind: (len(n), counted.get(kind, 0)) for kind, n in listed.items()}
+        if found == KNOWN_COUNT_ERRORS.get(day):
+            return listed, _excess(day)
     raise Incomplete("the list and the statistics count differently")
 
 
@@ -127,6 +141,7 @@ def _result(notice: dict, counts: Counter, known_ids: Container[str]) -> Iterato
         counts["section7_blocks"] += error.blocks
         return
     counts["result_notices"] += 1
+    counts["result_no_outcome"] += not result.lots
     yield from _lots(notice, result, counts, known_ids)
 
 
@@ -172,8 +187,8 @@ def collect(
     client: Client, partition: Partition, known_ids: Container[str] = frozenset()
 ) -> Iterator[Record | Drop]:
     """The filtered notices of one publication day, then the counters of that day."""
-    listed = day_notices(client, partition.day)
-    counts: Counter[str] = Counter()
+    listed, excess = day_notices(client, partition.day)
+    counts: Counter[str] = Counter(source_count_excess=excess)
     found = sum(map(len, listed.values()))
     yield privacy.bzp_counter({"counter": "listed_notices", "count": found})
     for notice in listed[CONTRACT]:

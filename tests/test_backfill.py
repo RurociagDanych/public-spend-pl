@@ -123,13 +123,17 @@ def test_days_known_as_broken_do_not_block_the_days_after_them(tmp_path, fake, m
 
 def test_a_month_count_that_fails_leaves_the_later_months_alone(tmp_path, fake, monkeypatch):
     def count(client, first, last):
-        if first == FIRST:
+        if first.month == 1:
             raise Incomplete("search timed out")
         return fake.count(client, first, last)
 
     monkeypatch.setitem(backfill._COUNT, Source.TED, count)
-    done, lines = run(tmp_path)
-    assert not done and sorted(landed(tmp_path)) == NAMES[2:]
+    lines: list[str] = []
+    assert not backfill.backfill(
+        tmp_path, date(2021, 1, 1), date(2021, 2, 28), lines.append,
+        sources=(Source.TED,), sleep=_no_sleep,
+    )
+    assert sorted(landed(tmp_path))[0] == "2021-02-01" and len(landed(tmp_path)) == 28
     assert "ted 2021-01: not checked: Incomplete" in lines
 
 
@@ -150,15 +154,21 @@ def test_a_month_after_a_held_one_is_compared_with_the_last_published(tmp_path, 
 
 def test_a_month_that_does_not_match_the_source_is_not_published(tmp_path, fake):
     fake.total = 9
-    done, lines = run(tmp_path)
+    lines: list[str] = []
 
-    assert not done and landed(tmp_path) == {}
+    def month(**options):
+        return backfill.backfill(
+            tmp_path, date(2021, 1, 1), date(2021, 1, 31), lines.append,
+            sources=(Source.TED,), sleep=_no_sleep, **options
+        )
+
+    assert not month() and landed(tmp_path) == {}
     assert any("2021-01: held" in line and "counts 9" in line for line in lines)
     record = json.loads((tmp_path / "pipeline/backfill/ted/2021-01.json").read_text())
-    assert (record["status"], record["source_total"], record["listed"]) == ("held", 9, 4)
+    assert (record["status"], record["source_total"], record["listed"]) == ("held", 9, 62)
     fake.fetched = []
-    assert run(tmp_path, accept=["2021-01", "2021-02"])[0]
-    assert fake.fetched == [] and sorted(landed(tmp_path)) == NAMES
+    assert month(accept=["2021-01"])
+    assert fake.fetched == [] and len(landed(tmp_path)) == 31
 
 
 def test_the_backfill_waits_for_a_daily_run_and_holds_the_source_per_day(tmp_path, fake):
@@ -265,3 +275,22 @@ def test_the_commands_refuse_days_outside_the_range(tmp_path, monkeypatch, capsy
     assert "bzp 2021-01-01..2021-01-02 (2 days): not fetched" in capsys.readouterr().out
     with pipeline.process_lock(tmp_path, pipeline.BACKFILL_LOCK, "taken"):
         assert command.main(["backfill"]) == 6
+
+
+def test_a_run_over_part_of_a_month_judges_and_records_the_whole_month(tmp_path, fake):
+    first, last = date(2021, 2, 1), date(2021, 2, 28)
+
+    def month(start, end, **options):
+        return backfill.backfill(
+            tmp_path, start, end, lambda line: None, sources=(Source.TED,),
+            sleep=_no_sleep, **options
+        )
+
+    assert month(first, last)
+    record = tmp_path / "pipeline/backfill/ted/2021-02.json"
+    whole = json.loads(record.read_text())
+    assert (whole["listed"], whole["source_total"], whole["missing_days"]) == (56, 56, 0)
+
+    assert month(date(2021, 2, 14), date(2021, 2, 14), replace=True)
+    again = json.loads(record.read_text())
+    assert again | {"recorded_at": ""} == whole | {"recorded_at": ""}
