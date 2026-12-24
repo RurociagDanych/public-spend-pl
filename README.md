@@ -7,13 +7,12 @@ tenders (TED and BZP) and EU funds, built on public sources for anyone checking 
 2021-01-01 is loaded ([coverage](docs/DATA_MODEL.md#coverage-since-2021)); the full register run is
 not finished.
 
-![Overview page: totals per source, with a warning that one source is behind](docs/images/overview.png)
+![Overview page: totals per source and company search on demo data](docs/images/overview.png)
 
-![Data page: rows loaded, published, dropped and unreadable per source](docs/images/data-page.png)
+![Data page: sources, freshness and row counts on demo data](docs/images/data-page.png)
 
-Screenshots taken on 2026-12-23 from a partial load served by `python -m public_spend.portal`: BZP
-was still loading (hence the warning) and the register was a sample, so no figure is final. They predate the
-masking of names.
+Screenshots taken from the local demo dataset (`python -m public_spend.demo`, invented companies
+and notices) served by `python -m public_spend.portal`.
 
 ## Architecture
 
@@ -161,8 +160,8 @@ are in [Operations](docs/OPERATIONS.md#containers).
 - The reuse terms of BZP are unclear ([details](docs/DATA_SOURCES.md#bzp)).
 - A person can still pass the filter, and the official notice that an award links to can show the
   name that is masked here ([remaining risk](docs/DATA_MODEL.md#remaining-risk)).
-- The filter does not look parties up in the loaded register, so a company written without its legal
-  form is shown without numbers and has no link.
+- A company written without its legal form is stored without numbers unless its NIP or REGON was
+  already in the landed KRS files when fetched; earlier rows change only on refetch.
 - The web app has no TLS or rate limit of its own.
 - The containers were checked with artificial data only, not against live KRS or BZP.
 - Hosted CI has not run yet; no check enforces source file length.
