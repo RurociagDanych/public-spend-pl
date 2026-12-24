@@ -210,7 +210,7 @@ def test_a_new_file_that_fails_a_check_keeps_the_old_one(tmp_path, items):
 
 
 def test_a_source_losing_most_rows_is_not_published(tmp_path, monkeypatch):
-    def empty_marts(data_dir, database, *, quiet):
+    def empty_marts(data_dir, database, *, quiet, **_):
         with duckdb.connect(database) as connection:
             for table, columns in ALLOWED.items():
                 listed = ", ".join(f'"{column}" int' for column in columns)
@@ -268,3 +268,44 @@ def test_the_manifest_counts_masked_rows_apart_and_recounts_older_entries(tmp_pa
     manifest.save(old, {key: value for key, value in entry.items() if key != "masked"})
     totals = manifest.totals([manifest.partition_entry(tmp_path, Source.EU_FUNDS, path)])
     assert (totals["masked"], totals["dropped"]) == (1, {"malformed": 1})
+
+
+def test_concurrent_pause_updates_are_serialized_without_losing_entries(tmp_path, monkeypatch):
+    import threading
+
+    real_read = pipeline._read
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    second_entered = threading.Event()
+    overlap = threading.Event()
+    calls = 0
+    calls_lock = threading.Lock()
+
+    def slow_read(path):
+        nonlocal calls
+        with calls_lock:
+            calls += 1
+            number = calls
+        if number == 1:
+            first_entered.set()
+            release_first.wait(timeout=2)
+        else:
+            if not release_first.is_set():
+                overlap.set()
+            second_entered.set()
+        return real_read(path)
+
+    monkeypatch.setattr(pipeline, "_read", slow_read)
+    first = threading.Thread(target=pipeline.pause, args=(tmp_path, Source.TED))
+    second = threading.Thread(target=pipeline.pause, args=(tmp_path, Source.BZP))
+    first.start()
+    assert first_entered.wait(timeout=2)
+    second.start()
+    second_entered.wait(timeout=0.15)
+    release_first.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
+
+    assert not overlap.is_set()
+    saved = json.loads((tmp_path / "pipeline" / "pauses.json").read_text(encoding="utf-8"))
+    assert set(saved) == {Source.TED.value, Source.BZP.value}

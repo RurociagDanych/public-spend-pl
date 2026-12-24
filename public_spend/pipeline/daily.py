@@ -90,8 +90,12 @@ def paused(data_dir: Path, source: Source) -> bool:
 
 def pause(data_dir: Path, source: Source) -> None:
     """Keep every run from asking ``source`` for ``REFUSED_PAUSE``."""
-    path = data_dir / "pipeline" / "pauses.json"
-    manifest.save(path, _read(path) | {source.value: time.time() + REFUSED_PAUSE})
+    directory = data_dir / "pipeline"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "pauses.json"
+    with open(directory / ".pauses.lock", "wb") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        manifest.save(path, _read(path) | {source.value: time.time() + REFUSED_PAUSE})
 
 
 def fetch_partitions(
