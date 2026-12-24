@@ -40,7 +40,9 @@ def month_stats(source: Source, files: Iterable[Path]) -> dict:
         sums["dropped"] += sum(found.dropped.values())
         # The filter drops an award or notice for a missing name only; before masking it dropped
         # persons for other reasons, and such a file has no comparable share.
-        sums["premasking_files"] += bool(found.dropped.keys() - {Reason.MALFORMED.value})
+        sums["premasking_files"] += bool(
+            found.dropped.keys() - {Reason.MALFORMED.value, Reason.FILTER_ERROR.value}
+        )
         with gzip.open(path, "rt", encoding="utf-8") as text:
             for row in map(json.loads, text):
                 if row["kind"] != "award":

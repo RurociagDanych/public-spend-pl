@@ -23,6 +23,7 @@ class Reason(StrEnum):
     """Why a record was dropped. A closed set, so a reason can never carry a value."""
 
     MALFORMED = "malformed"
+    FILTER_ERROR = "filter_error"
     PESEL = "pesel"
     MIXED = "mixed_or_consortium"
     NO_LEGAL_FORM = "no_legal_form"

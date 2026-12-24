@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from public_spend.privacy import MASKED, Source
+from public_spend.privacy import MASKED, Reason, Source
 
 # A few unreadable records are normal for a source; more than these mean a changed format.
 MAX_ERRORS = 3
@@ -90,6 +90,8 @@ def tally(path: Path, source: Source) -> Tally:
 def check(source: Source, new: Path, old: Path) -> None:
     """Raise ``QualityError`` unless ``new`` may take the place of ``old``, which may not exist."""
     found = tally(new, source)
+    if filter_errors := found.dropped.get(Reason.FILTER_ERROR):
+        raise QualityError(f"{source}: filter error on {filter_errors} records")
     if found.source is None or not found.reconciles:
         raise QualityError(f"{source}: counts do not reconcile")
     if source == Source.EU_FUNDS and not found.source:

@@ -51,7 +51,7 @@ def _guarded(source: Source) -> Callable[..., Callable[..., Record | Drop]]:
             except _Dropped as dropped:
                 return Drop(source, dropped.reason)
             except Exception:
-                return Drop(source, Reason.MALFORMED)
+                return Drop(source, Reason.FILTER_ERROR)
 
         return guarded
 
@@ -62,6 +62,8 @@ def _read(
     parsed: Mapping, rules: Mapping[str, values.Validator], required: tuple[str, ...]
 ) -> dict[str, object]:
     """Read the listed fields; every key is present, so records of one kind share their keys."""
+    if not isinstance(parsed, Mapping):
+        raise _Dropped(Reason.MALFORMED)
     fields = {name: rule(parsed.get(name)) for name, rule in rules.items()}
     if any(fields[name] is None for name in required):
         raise _Dropped(Reason.MALFORMED)

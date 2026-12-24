@@ -189,3 +189,19 @@ def test_cli_needs_a_data_directory_and_a_collector(monkeypatch, capsys):
     monkeypatch.setenv(cli.DATA_DIR_ENV, "unused")
     assert cli.main(["krs"]) == 2
     assert "no collector yet" in capsys.readouterr().err
+
+
+def test_tally_check_rejects_filter_error_drops(tmp_path):
+    from public_spend import tally
+
+    new = tmp_path / "new.jsonl.gz"
+    lines = [
+        {"kind": "counter", "fields": {"counter": "listed_notices", "count": 1}},
+        {"kind": "counter", "fields": {"counter": "result_notices", "count": 1}},
+        {"kind": "drops", "reason": privacy.Reason.FILTER_ERROR.value, "count": 1},
+    ]
+    with gzip.open(new, "wt", encoding="utf-8") as handle:
+        for line in lines:
+            handle.write(json.dumps(line) + "\n")
+    with pytest.raises(tally.QualityError, match="filter error"):
+        tally.check(Source.BZP, new, tmp_path / "old.jsonl.gz")

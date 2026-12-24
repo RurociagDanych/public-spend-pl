@@ -517,6 +517,7 @@ def test_no_output_holds_a_key_outside_the_allowlist():
             noise = {key: _hostile(rng) for key in rng.sample(sorted(ALLOWED[Source.BZP, "award"]
                      | {"title", "email", "buyer", "winner", "beneficiary"}), 2)}  # fmt: skip
             result = build(parsed | noise if rng.random() < 0.9 else _hostile(rng))
+            assert result != Drop(result.source, Reason.FILTER_ERROR)
             if isinstance(result, Record):
                 records += 1
                 assert set(result.fields) == ALLOWED[result.source, result.kind]
@@ -737,3 +738,12 @@ def test_every_given_number_must_be_known():
         ({"0000000017", "990000000"}, Standing.ENTITY),
     ):
         assert judge(party, known) == (standing, "Testex")
+
+
+def test_unexpected_filter_exception_becomes_filter_error_without_leaking(monkeypatch):
+    def boom(_value):
+        raise RuntimeError("Osoba Testowa")
+
+    monkeypatch.setattr("public_spend.privacy.values.bzp_notice_number", boom)
+    result = privacy.bzp_award(lot(party()))
+    assert result == Drop(Source.BZP, Reason.FILTER_ERROR)
