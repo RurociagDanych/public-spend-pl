@@ -48,7 +48,7 @@ class _Server(ThreadingMixIn, WSGIServer):
                     request.recv(8192)
                 except OSError:
                     pass
-                request.settimeout(0.5)
+                request.settimeout(0.05)
                 request.sendall(_BUSY)
             except OSError:
                 pass
@@ -57,7 +57,7 @@ class _Server(ThreadingMixIn, WSGIServer):
             return
         try:
             super().process_request(request, client_address)
-        except Exception:
+        except BaseException:
             self._slots.release()
             raise
 
