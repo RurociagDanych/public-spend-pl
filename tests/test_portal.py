@@ -302,3 +302,47 @@ def test_the_printed_limits_and_the_switch_are_those_of_the_marts():
     assert text.GRANT_LIMITS == (int(limits["grant_max_pln"]), int(limits["grant_max_other"]))
     assert text.number(Decimal("1234.5"), 2) == f"1{text.NBSP}234,50"
     assert "show_probable_links: false" in project
+
+
+def test_server_returns_503_when_worker_limit_is_reached_and_releases_slots():
+    import http.client
+    import urllib.error
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def app(environ, start_response):
+        path = environ["PATH_INFO"]
+        if path == "/slow":
+            entered.set()
+            release.wait(timeout=5)
+        elif path == "/boom":
+            raise RuntimeError("boom")
+        start_response("200 OK", [("Content-Type", "text/plain; charset=utf-8")])
+        return [b"ok"]
+
+    with serve(app, "127.0.0.1", 0, max_workers=1) as server:
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        holder = threading.Thread(
+            target=lambda: urllib.request.urlopen(f"{base}/slow", timeout=5).read()
+        )
+        holder.start()
+        assert entered.wait(timeout=2)
+        with pytest.raises(urllib.error.HTTPError) as busy:
+            urllib.request.urlopen(f"{base}/ok", timeout=2)
+        assert busy.value.code == 503
+        assert busy.value.headers["Retry-After"]
+        assert busy.value.headers["Content-Security-Policy"]
+        release.set()
+        holder.join(timeout=5)
+
+        with urllib.request.urlopen(f"{base}/ok", timeout=2) as response:
+            assert response.status == 200
+
+        with pytest.raises((urllib.error.URLError, http.client.HTTPException)):
+            urllib.request.urlopen(f"{base}/boom", timeout=2)
+
+        with urllib.request.urlopen(f"{base}/ok", timeout=2) as response:
+            assert response.status == 200
+        server.shutdown()

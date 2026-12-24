@@ -6,6 +6,7 @@ import argparse
 import io
 import os
 import sys
+import threading
 from pathlib import Path
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer, make_server
@@ -13,12 +14,59 @@ from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer,
 from public_spend.marts.publish import PUBLISHED
 from public_spend.portal.app import SECURITY_HEADERS, Portal
 
+MAX_WORKERS = 32
+_BUSY_BODY = b"Server busy, please retry.\n"
+_BUSY = (
+    "HTTP/1.1 503 Service Unavailable\r\n"
+    "Server: portal\r\n"
+    "Content-Type: text/plain; charset=utf-8\r\n"
+    f"Content-Length: {len(_BUSY_BODY)}\r\n"
+    "Retry-After: 5\r\n"
+    "Connection: close\r\n"
+    + "".join(f"{name}: {value}\r\n" for name, value in SECURITY_HEADERS)
+    + "\r\n"
+).encode("ascii") + _BUSY_BODY
+
 
 class _Server(ThreadingMixIn, WSGIServer):
     daemon_threads = True
 
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)
+        self._slots = threading.BoundedSemaphore(MAX_WORKERS)
+
     def handle_error(self, request: object, client_address: object) -> None:
         """Stay silent: the default prints the address of the client."""
+
+    def process_request(self, request: object, client_address: object) -> None:
+        """Reject excess connections with 503 without spawning a worker thread."""
+        if not self._slots.acquire(blocking=False):
+            try:
+                # Drain any buffered request bytes so closing does not send a TCP RST on loopback.
+                request.settimeout(0.05)
+                try:
+                    request.recv(8192)
+                except OSError:
+                    pass
+                request.settimeout(0.5)
+                request.sendall(_BUSY)
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: object, client_address: object) -> None:
+        """Release the worker slot once the request thread finishes."""
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 class _Handler(ServerHandler):
@@ -55,9 +103,13 @@ class _Request(WSGIRequestHandler):
         handler.run(self.server.get_app())
 
 
-def serve(app: Portal, host: str, port: int) -> WSGIServer:
+def serve(app: Portal, host: str, port: int, *, max_workers: int = MAX_WORKERS) -> WSGIServer:
     """A bound server that has not started yet."""
-    return make_server(host, port, app, server_class=_Server, handler_class=_Request)
+    if max_workers < 1:
+        raise ValueError("max_workers must be at least 1")
+    server = make_server(host, port, app, server_class=_Server, handler_class=_Request)
+    server._slots = threading.BoundedSemaphore(max_workers)
+    return server
 
 
 def main(argv: list[str] | None = None) -> int:

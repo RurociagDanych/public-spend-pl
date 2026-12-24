@@ -162,6 +162,6 @@ are in [Operations](docs/OPERATIONS.md#containers).
   name that is masked here ([remaining risk](docs/DATA_MODEL.md#remaining-risk)).
 - The filter does not look parties up in the loaded register, so a company written without its legal
   form is shown without numbers and has no link.
-- The web app has no TLS, rate limit or thread limit of its own.
+- The web app has no TLS or rate limit of its own.
 - The containers were checked with artificial data only, not against live KRS or BZP.
 - Hosted CI has not run yet; no check enforces source file length.
