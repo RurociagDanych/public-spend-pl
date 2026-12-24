@@ -295,6 +295,26 @@ def gaps(data_dir: Path, first: date, last: date, sources: Sequence[Source] = SO
     return lines
 
 
+def _incomplete(
+    data_dir: Path, source: Source, first: date, last: date, before: object
+) -> list[str] | bool:
+    """The range that still has days left out, or False.
+
+    A run over part of an earlier incomplete range looks at both, so it cannot clear the alert
+    for days it did not ask for. ``before`` is the saved flag; True is one without its range.
+    """
+    if isinstance(before, list):
+        first = min(first, date.fromisoformat(before[0]))
+        last = max(last, date.fromisoformat(before[1]))
+    elif before:
+        first, last = FIRST_DAY, max(last, last_finished_day())
+    left = gaps(data_dir, first, last, (source,))
+    # A held month is told by its own record.
+    if all("): month held: " in line for line in left):
+        return False
+    return [first.isoformat(), last.isoformat()]
+
+
 def backfill(
     data_dir: Path,
     first: date,
@@ -334,11 +354,9 @@ def backfill(
             report(line)
         # For the alerts. A held month is told apart there, by its own record.
         record = _record(data_dir, "backfill_run")
-        incomplete = {
-            source.value: any(
-                line.startswith(f"{source} ") and "): month held: " not in line for line in left
-            )
-            for source in sources
-        }
-        manifest.save(record, _saved(record) | incomplete)
+        flags = _saved(record)
+        for source in sources:
+            before = flags.get(source.value)
+            flags[source.value] = _incomplete(data_dir, source, first, last, before)
+        manifest.save(record, flags)
         return not left

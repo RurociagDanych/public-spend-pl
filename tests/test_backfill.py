@@ -94,7 +94,13 @@ def test_a_failed_day_is_listed_with_its_reason_and_retried(tmp_path, fake):
     assert gap == "ted 2021-01-31 (1 days): ted: request failed (HTTP 404)"
     assert gap in lines
     record = tmp_path / "pipeline" / "backfill_run.json"
-    assert json.loads(record.read_text()) == {"ted": True}
+    assert json.loads(record.read_text()) == {"ted": [NAMES[0], NAMES[-1]]}
+    # A run over other days does not clear the flag of a day it did not ask for.
+    day = date(2021, 1, 30)
+    assert backfill.backfill(
+        tmp_path, day, day, lambda line: None, sources=(Source.TED,), sleep=_no_sleep
+    )
+    assert json.loads(record.read_text())["ted"] == [NAMES[0], NAMES[-1]]
 
     fake.broken, fake.fetched = {}, []
     assert run(tmp_path)[0]

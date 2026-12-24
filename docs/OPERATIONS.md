@@ -95,7 +95,8 @@ export PUBLIC_SPEND_ALERT_COMMAND="<command>"
 After `daily` and `backfill` one short notice names the problems that are open:
 
 - a source failed or was paused in the newest daily run, the build failed, or a run crashed;
-- the last backfill of a source left days out, or a month is held;
+- a backfill of a source left days out, or a month is held. A later run over part of that range
+  keeps the notice until no day of it is left out;
 - a source has been `deferred` in every daily run for 3 days. During a long `krs run` this is
   expected for KRS;
 - the published data of a source is older than the portal accepts, or absent.
