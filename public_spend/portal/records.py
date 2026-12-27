@@ -18,7 +18,7 @@ def notice_link(source: str, notice_number: str | None) -> object:
 
 def award(row: dict, heading: object, *, company: bool, probable: bool = False) -> Html:
     """One award row; ``company`` words the status for a company total."""
-    status = text.VALUE_STATUS[row["value_status"]]
+    status = text.VALUE_STATUS[text.value_status(row)]
     if probable:
         status = PROBABLE_STATUS
     elif company and row["joint_bid"] and row["value_status"] in ("counted", "joint_partner"):
@@ -40,7 +40,7 @@ def award(row: dict, heading: object, *, company: bool, probable: bool = False) 
 
 def grant(row: dict, *, probable: bool = False) -> Html:
     """One EU Funds project, identified by its contract number."""
-    status = PROBABLE_STATUS if probable else text.VALUE_STATUS[row["value_status"]]
+    status = PROBABLE_STATUS if probable else text.VALUE_STATUS[text.value_status(row)]
     return layout.record(
         "eu_funds",
         row["programme"] or "Program nieznany",

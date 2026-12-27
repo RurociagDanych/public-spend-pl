@@ -8,26 +8,15 @@ from urllib.parse import quote
 from public_spend.portal import layout, records, text
 from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
-from public_spend.portal.html import Html, tag
+from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
 
+ANCHOR = "powroty"
 _MEASURED = "nowe ogłoszenie tego samego zamawiającego z tym samym kodem CPV"
 _RATES = (
-    (
-        "over_budget",
-        "Po przekroczeniu budżetu",
-        f"wraca w {text.RETURN_DAYS} dni w całej Polsce: {_MEASURED}",
-    ),
-    (
-        "no_offers",
-        "Po braku ofert",
-        f"wraca w {text.RETURN_DAYS} dni w całej Polsce: {_MEASURED}",
-    ),
-    (
-        "awarded",
-        "Dla porównania",
-        f"tak często po zwykłym rozstrzygnięciu pojawia się w {text.RETURN_DAYS} dni {_MEASURED}",
-    ),
+    ("over_budget", "Po przekroczeniu budżetu"),
+    ("no_offers", "Po braku ofert"),
+    ("awarded", "Dla porównania: po zwykłym rozstrzygnięciu"),
 )
 REASONS = {
     "no_offers": "nikt nie złożył oferty",
@@ -71,34 +60,37 @@ def awarded_since(row: dict) -> str | None:
     )
 
 
-def _own_count(failed: int, returned: int) -> str:
-    """The count of one buyer in words that agree with the numbers."""
-    if failed == 1:
-        # Not "there was one": newer ones, not counted yet, may stand in the list below.
-        return f"Tutaj można ocenić jedno takie postępowanie: {'' if returned else 'nie '}wróciło"
-    whole = f"z {text.number(failed)} takich postępowań"
-    if not returned:
-        return f"Tutaj nie wróciło żadne {whole}"
+def _own_count(failed: int, returned: int) -> Html:
+    """The count of one buyer; never a percentage, as most buyers have only a few procedures."""
     came = text.plural(returned, "wróciło", "wróciły", "wróciło")
-    return f"Tutaj {came} {text.number(returned)} {whole}"
+    count = f"{text.number(returned)} z {text.number(failed)}"
+    return tag(
+        "div",
+        tag("h3", "U tego zamawiającego"),
+        tag("p", f"{count} {came} w {text.RETURN_DAYS} dni", class_="figure"),
+        tag(
+            "p",
+            # Not "there were": newer ones, not counted yet, may stand in the list below.
+            "Postępowania unieważnione z braku ofert lub po przekroczeniu budżetu, które można już "
+            f"ocenić. Wróciło znaczy: jest {_MEASURED}.",
+            class_="detail",
+        ),
+        class_="total bzp",
+    )
 
 
 def _said(row: dict | None) -> Html:
-    if row and row["failed_procedures"]:
-        own = [
-            tag("strong", _own_count(row["failed_procedures"], row["returned_90"])),
-            f" w ciągu {text.RETURN_DAYS} dni.",
-        ]
-    else:
-        own = [
-            "W danych nie ma takiego postępowania tego zamawiającego, po którym widać pełne "
-            f"{text.RETURN_DAYS} dni, więc nie da się ocenić, czy tu wracają."
-        ]
-    return tag(
-        "p",
-        "Gdy przetarg upada z braku ofert lub pieniędzy, urząd często ogłasza go jeszcze raz. ",
-        own,
-        class_="said",
+    known = row is not None and row["failed_procedures"] > 0
+    return join(
+        tag(
+            "p",
+            "Gdy przetarg upada z braku ofert lub pieniędzy, urząd często ogłasza go jeszcze raz.",
+            not known
+            and " W danych nie ma takiego postępowania tego zamawiającego, po którym widać pełne "
+            f"{text.RETURN_DAYS} dni, więc nie da się ocenić, czy tu wracają.",
+            class_="said",
+        ),
+        known and _own_count(row["failed_procedures"], row["returned_90"]),
     )
 
 
@@ -111,19 +103,14 @@ def _rates(reader: Reader) -> Html:
             return "brak danych"
         return f"{text.number(100 * row['returned_90'] / row['procedures'])}%"
 
-    return tag(
-        "div",
-        [
-            tag(
-                "div",
-                tag("h3", heading),
-                tag("p", share(reason), class_="figure"),
-                tag("p", detail, class_="detail"),
-                class_="total bzp",
-            )
-            for reason, heading, detail in _RATES
-        ],
-        class_="totals",
+    return join(
+        tag("h3", "W całej Polsce", class_="list"),
+        tag("p", f"Jak często w {text.RETURN_DAYS} dni pojawia się {_MEASURED}.", class_="detail"),
+        tag(
+            "dl",
+            [tag("div", tag("dt", label), tag("dd", share(reason))) for reason, label in _RATES],
+            class_="register",
+        ),
     )
 
 
@@ -190,4 +177,5 @@ def section(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Htm
                 ],
             )
         ),
+        id=ANCHOR,
     )

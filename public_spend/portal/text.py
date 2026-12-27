@@ -69,6 +69,7 @@ VALUE_STATUS = {
     "also_in_ted": "ta sama umowa w TED, poza sumą",
     "same_amount": "ta sama kwota części przy innej umowie, poza sumą",
     "no_value": "brak kwoty",
+    "no_currency": "brak waluty, poza sumą",
 }
 COMPANY_STATUS = {
     "active": "aktywna",
@@ -87,6 +88,12 @@ _WEEKDAYS = "poniedziałek wtorek środa czwartek piątek sobota niedziela".spli
 def party(name: str | None, missing: str) -> str:
     """A party name as shown; a masked person has the same words everywhere."""
     return MASKED_NAME if name == MASKED else name or missing
+
+
+def value_status(row: dict) -> str:
+    """The key of ``VALUE_STATUS``: the marts call an amount without a currency ``no_value`` too."""
+    status = row["value_status"]
+    return "no_currency" if status == "no_value" and row["value"] is not None else status
 
 
 def seat(locality: str | None, voivodeship: str | None) -> str | None:

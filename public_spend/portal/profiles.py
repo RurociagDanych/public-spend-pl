@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date
 from urllib.parse import quote
 
@@ -235,8 +236,9 @@ def _probable(reader: Reader, krs: str) -> Html | None:
     )
 
 
-def _outlook(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Html:
-    """What may come back and what is bought every year; both are known by NIP only."""
+def _no_outlook(reader: Reader, buyer_id: str) -> Html | None:
+    """Why the page has no sections on returns and yearly purchases, None when it has them."""
+    # Both are known by NIP only.
     if not buyer_id.startswith("nip:"):
         return tag(
             "p",
@@ -253,9 +255,60 @@ def _outlook(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Ht
             "lub zakupów nie było.",
             class_="empty",
         )
-    return join(
-        returns.section(reader, buyer_id, parameters, today),
-        purchases.section(reader, buyer_id, today),
+    return None
+
+
+def _contents(outlook: bool) -> Html:
+    """Links to the sections of the buyer page, those on returns and purchases with ``outlook``."""
+    # Shorter than the headings: all four have to fit two lines of a phone.
+    links = [
+        (outcomes.ANCHOR, "Wyniki przetargów"),
+        outlook and (returns.ANCHOR, "Co może wrócić"),
+        outlook and (purchases.ANCHOR, "Stałe zakupy"),
+        ("u", "Zamówienia"),
+    ]
+    items = [tag("li", tag("a", link[1], href=f"#{link[0]}")) for link in links if link]
+    return tag("nav", tag("ul", items), aria_label="Na tej stronie")
+
+
+def _same_name(reader: Reader, found: dict) -> Html | None:
+    """Links from an entry without a number to buyers with a NIP under the very same name."""
+    if found["nip"] or found["regon"]:
+        return None
+    rows = reader.rows(
+        "select b.* from buyer_name as own join buyer_name as same using (folded) "
+        "join buyer as b on b.buyer_id = same.buyer_id "
+        "where own.buyer_id = ? and b.nip is not null and b.name <> ? "
+        "order by b.awards desc, b.buyer_id limit 3",
+        found["buyer_id"],
+        MASKED,
+    )
+    if not rows:
+        return None
+    links = []
+    for row in rows:
+        place = text.seat(row["locality"], row["voivodeship"]) or f"NIP {row['nip']}"
+        href = f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}"
+        links += ["; " if links else "", tag("a", f"{row['name']}, {place}", href=href)]
+    return tag("p", "Ten sam zapis nazwy ma też: ", links, ". To nie musi być ten sam urząd.")
+
+
+def _left_out(reader: Reader, buyer_id: str, count: int) -> Html | None:
+    """How many of the ``count`` rows of a buyer are in no sum, by reason; None without any."""
+    rows = reader.rows(
+        "select value_status, value from award where buyer_id = ? and summable_value is null",
+        buyer_id,
+    )
+    if not rows:
+        return None
+    reasons = "; ".join(
+        f"{text.VALUE_STATUS[status].removesuffix(', poza sumą')}: {text.number(number)}"
+        for status, number in Counter(map(text.value_status, rows)).most_common()
+    )
+    return tag(
+        "p",
+        f"Pozycje na liście: {text.number(count)}. W sumach: {text.number(count - len(rows))}. "
+        f"Poza sumami: {text.number(len(rows))} ({reasons}).",
     )
 
 
@@ -269,7 +322,10 @@ def buyer(
     outcome = reader.one("select * from buyer_outcome where buyer_id = ?", buyer_id)
     totals = reader.rows(
         "select source, currency, count(*) as records, sum(summable_value) as value, "
-        "count(summable_value) as counted from award where buyer_id = ? "
+        "count(summable_value) as counted, "
+        "min(published_on) filter (summable_value is not null) as first, "
+        "max(published_on) filter (summable_value is not null) as last "
+        "from award where buyer_id = ? "
         "group by all order by source desc, currency",
         buyer_id,
     )
@@ -279,6 +335,7 @@ def buyer(
             row["source"],
             text.short_money(row["value"], row["currency"]),
             f"W sumie: {text.number(row['counted'])} z {text.number(row['records'])} pozycji",
+            f"Ogłoszenia: {text.day(row['first'])} - {text.day(row['last'])}",
         )
         for row in totals
         if row["counted"]
@@ -301,6 +358,7 @@ def buyer(
         ]
         masked = []
         note = f"{text.CONTRACTORS_LEFT_OUT} Jedna część zamówienia może mieć kilka pozycji."
+    no_outlook = _no_outlook(reader, buyer_id)
     return join(
         tag("p", "Zamawiający", class_="kicker"),
         _title(found["name"]),
@@ -318,13 +376,20 @@ def buyer(
                 *outcomes.facts(outcome),
             ]
         ),
+        _contents(outlook=no_outlook is None),
+        _same_name(reader, found),
         outcomes.section(reader, outcome),
-        _outlook(reader, buyer_id, parameters, today),
+        no_outlook
+        or [
+            returns.section(reader, buyer_id, parameters, today),
+            purchases.section(reader, buyer_id, today),
+        ],
         tag(
             "section",
             tag("h2", "Udzielone zamówienia", id="u"),
             figures and tag("div", figures, class_="totals"),
             _uncounted(totals),
+            _left_out(reader, buyer_id, count),
             layout.masked_group(masked),
             layout.notes(
                 *text.AWARD_NOTES,

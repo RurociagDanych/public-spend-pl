@@ -9,13 +9,15 @@ from public_spend.portal import layout, text
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 
-# Percentage points below which two shares count as alike.
+# Rounded figures up to this many percentage points or days apart count as alike.
 _ALIKE = 2
+ANCHOR = "wyniki"
 _HEADING = "Jak kończą się tu przetargi"
 _OWN, _SIMILAR, _DIFFERENCE = "Tutaj", "Podobne przetargi", "Różnica"
 _AVERAGE_NOTE = (
     "Procent to średnia z postępowań: każde liczy się raz, bez względu na liczbę części. "
-    f"„Podobnie” oznacza różnicę poniżej {_ALIKE} punktów procentowych przed zaokrągleniem."
+    f"„Podobnie” oznacza, że pokazane liczby różnią się najwyżej o {_ALIKE} punkty procentowe "
+    f"albo o {_ALIKE} dni."
 )
 SIMILAR_NOTE = (
     "Podobne przetargi to postępowania innych zamawiających z tego samego rodzaju (dostawy, "
@@ -54,30 +56,27 @@ class _Pair(NamedTuple):
 
     own: Decimal | None
     similar: Decimal | None
-    alike_below: int = 0
 
     @property
     def change(self) -> int | None:
         """Difference of the rounded figures, 0 when they count as alike, None without both.
 
-        Taken from the rounded figures, so it always agrees with the two printed beside it. From
-        2 points apart they never round to less than 2, so no difference is lost.
+        Judged on the rounded figures only, so it always agrees with the two printed beside it.
         """
         if self.own is None or self.similar is None:
             return None
-        if abs(self.own - self.similar) < self.alike_below:
-            return 0
-        return text.whole(self.own) - text.whole(self.similar)
+        change = text.whole(self.own) - text.whole(self.similar)
+        return 0 if abs(change) <= _ALIKE else change
 
 
 def _pairs(row: dict) -> dict[str, _Pair]:
     def exact(column: str, scale: int) -> Decimal | None:
-        # Through the text: 0.12 - 0.10 is below 0.02 in binary floats.
+        # Through the text: a binary float just below a half would round down.
         return None if row[column] is None else Decimal(str(row[column])) * scale
 
     pairs = {
         share.name: _Pair(
-            exact(f"{share.name}_share", 100), exact(f"similar_{share.name}_share", 100), _ALIKE
+            exact(f"{share.name}_share", 100), exact(f"similar_{share.name}_share", 100)
         )
         for share in _SHARES
     }
@@ -104,7 +103,7 @@ def _summary(pairs: dict[str, _Pair]) -> str | None:
         "days": (
             "na wynik czeka się dłużej",
             "na wynik czeka się krócej",
-            "na wynik czeka się tak samo długo",
+            "na wynik czeka się podobnie długo",
         ),
     }
     parts = [
@@ -168,7 +167,7 @@ def _days_row(pair: _Pair) -> Html:
         change = _missing(pair)
     else:
         gap = f"o {_days(Decimal(abs(pair.change)))}"
-        change = _choose(pair.change, f"dłużej {gap}", f"krócej {gap}", "tak samo")
+        change = _choose(pair.change, f"dłużej {gap}", f"krócej {gap}", "podobnie")
     return _row(
         "Czas od ogłoszenia do wyniku",
         "do pierwszego wyniku; połowa postępowań trwa najwyżej tyle",
@@ -221,6 +220,12 @@ def _cards(row: dict) -> Html:
         ],
         class_="totals",
     )
+
+
+def _unknown(row: dict) -> Html | None:
+    """The lots that were neither awarded nor cancelled, None without any."""
+    unknown = row["lots"] - row["awarded_lots"] - row["cancelled_lots"]
+    return tag("p", f"Nieznany wynik: {_count(unknown, row['lots'])} części.") if unknown else None
 
 
 def _too_few(row: dict) -> Html:
@@ -276,13 +281,15 @@ def facts(row: dict | None) -> list[tuple[str, str]]:
     if row is None:
         return []
     lots = "część" if row["lots"] == 1 else "części"
+    # Newer awards stand further down the page, so the period has to say what it is of.
+    use = "użytych w porównaniu" if _summary(_pairs(row)) else "policzonych niżej"
     return [
         (
             "Postępowania z wynikiem",
             f"{text.number(row['procedures'])} ({text.number(row['lots'])} {lots})",
         ),
         (
-            "Wyniki z okresu",
+            f"Okres wyników {use}",
             f"{text.day(row['first_result_on'])} - {text.day(row['last_result_on'])}",
         ),
     ]
@@ -302,6 +309,7 @@ def section(reader: Reader, row: dict | None) -> Html:
                 "było.",
                 class_="said",
             ),
+            id=ANCHOR,
         )
     pairs = _pairs(row)
     summary = _summary(pairs)
@@ -317,4 +325,5 @@ def section(reader: Reader, row: dict | None) -> Html:
         shown = join(_too_few(row), _cards(row))
         explained = ["To opis przeszłości, nie prognoza wyniku konkretnego przetargu."]
     lines = [*explained, _scope_note(reader), left_out(reader)]
-    return tag("section", heading, shown, layout.notes(*filter(None, lines)))
+    notes = layout.notes(*filter(None, lines))
+    return tag("section", heading, shown, _unknown(row), notes, id=ANCHOR)

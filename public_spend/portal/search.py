@@ -15,7 +15,16 @@ MAX_QUERY = 100
 MAX_PAGE = 20
 _WORDS = 6
 _NUMBER = re.compile(r"(?:PL)?[\d -]{9,20}", re.IGNORECASE)
+# People type the office, the notices name the commune or the county.
+_OFFICE_WORD = r"(?:urz[aą]d|urz[eę]du|gminy|miasta|miejski|gminny|starostwo|powiatowe)\s"
+_OFFICE = re.compile(rf"(?:{_OFFICE_WORD}(?:i\s(?={_OFFICE_WORD}))?)+(?:we?\s)?", re.IGNORECASE)
 _FOLDED = "replace(strip_accents(lower({})), 'ł', 'l')"
+# Folded case endings of a town. A shared beginning is not enough: Ryn is not Rybno.
+_ADDED = "|a|u|i|ie|ia|iu|em|ze|zie"
+# The last letter of the town, then what stands in its place.
+_CHANGED = "[aeioy](|a|e|i|u|y|ie|ze|zie|ej|em|ego|ach)|tcie"
+# The one large city that is inflected inside the word: Białegostoku, Białymstoku.
+_BIALYSTOK = re.compile(r"^bia[łl](?:ego|ym)stok", re.IGNORECASE)
 
 
 def _clean(query: str) -> str:
@@ -40,8 +49,21 @@ def _condition(
     return f"{key} in (select {key} from {names} where {matches})", words
 
 
+def _without_office(query: str) -> str:
+    """A clean query without the words of an office at its start; empty when it has no others."""
+    # The added space lets the last word match as well.
+    words = f"{query} "
+    office = _OFFICE.match(words)
+    return words[office.end() :].strip() if office else query
+
+
 def _results(
-    path: str, query: str, count: int, current: int, items: Callable[[int, int], list[Html]]
+    path: str,
+    query: str,
+    count: int,
+    current: int,
+    items: Callable[[int, int], list[Html]],
+    note: str | None = None,
 ) -> Html:
     """One page of ``count`` results; ``items`` gets its limit and offset."""
     shown = min(count, MAX_PAGE * layout.PAGE_SIZE)
@@ -49,6 +71,7 @@ def _results(
     return join(
         tag("h2", f"Wyniki: {text.number(count)}", id="s"),
         count > shown and tag("p", f"Pokazujemy pierwsze {shown}. Doprecyzuj zapytanie."),
+        note and tag("p", note, class_="detail"),
         tag("ul", items(layout.PAGE_SIZE, (current - 1) * layout.PAGE_SIZE), class_="records"),
         layout.pages(path, {"q": query}, "s", current, shown),
     )
@@ -117,6 +140,31 @@ def search(reader: Reader, query: str, current: int) -> Html:
     return join(head, _results("/firmy", query, count, current, items))
 
 
+def _matching_buyers(
+    reader: Reader, query: str, by_town: bool = False
+) -> tuple[str, list[str], int] | None:
+    """A where clause, its values and the number of buyers; None when ``query`` is too short.
+
+    ``by_town`` adds the buyers whose town is ``query``, also inflected: Olsztyn for Olsztyna.
+    """
+    condition = _condition(query, "buyer_id", "buyer_name", ("nip", "regon"))
+    if condition is None:
+        return None
+    where, values = condition
+    if by_town:
+        town, typed = _FOLDED.format("locality"), _FOLDED.format("?")
+        where += (
+            f" or (starts_with({typed}, {town}) and "
+            f"regexp_full_match(substr({typed}, length({town}) + 1), '{_ADDED}'))"
+            f" or (starts_with({typed}, left({town}, -1)) and "
+            f"regexp_full_match(right({town}, 1) || substr({typed}, length({town})), '{_CHANGED}'))"
+        )
+        values = [*values, *[_BIALYSTOK.sub("Białystok", query)] * 4]
+    where, values = f"({where}) and name <> ?", [*values, MASKED]
+    count = reader.one(f"select count(*) as n from buyer where {where}", *values)["n"]
+    return where, values, count
+
+
 def search_buyers(reader: Reader, query: str, current: int) -> Html:
     """The body of ``/zamawiajacy``; the group of masked buyers is never part of it."""
     query = _clean(query)
@@ -124,8 +172,8 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
         tag("h1", "Zamawiający"),
         layout.buyer_search_form(query),
     )
-    condition = _condition(query, "buyer_id", "buyer_name", ("nip", "regon"))
-    if condition is None:
+    found, searched = _matching_buyers(reader, query), query
+    if found is None:
         count = reader.one("select count(*) as n from buyer where name <> ?", MASKED)["n"]
         if not count:
             return join(head, layout.empty("Lista zamawiających jest jeszcze pusta."))
@@ -136,16 +184,19 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
                 f"Zamawiający w tym wydaniu danych: {text.number(count)}.",
             ),
         )
-    where, values = f"({condition[0]}) and name <> ?", [*condition[1], MASKED]
-    count = reader.one(f"select count(*) as n from buyer where {where}", *values)["n"]
+    if not found[2] and (shorter := _without_office(query)) != query:
+        found, searched = _matching_buyers(reader, shorter, by_town=True) or found, shorter
+    where, values, count = found
     if not count:
         return join(
             head,
             tag("h2", "Brak wyników"),
             layout.empty(
                 "Nie znaleźliśmy takiego zamawiającego.",
-                "Sprawdź pisownię lub numer. Szukamy tylko w ogłoszeniach TED i BZP z tego "
-                "wydania danych, a część z nich nie podaje numerów.",
+                "Wpisz samą miejscowość albo część nazwy. Szukamy tu zamawiających, a nie "
+                "przedmiotów zamówień: branże i województwa wybierzesz na stronie ",
+                tag("a", "Najnowsze", href="/najnowsze"),
+                ".",
             ),
         )
 
@@ -154,14 +205,20 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
         f"{_FOLDED.format('?')} in "
         f"({_FOLDED.format('name')}, {_FOLDED.format("coalesce(locality, '')")})"
     )
+    order = f"{exact} desc, awards desc, name, buyer_id"
+    if searched != query:
+        # A town has many schools and hospitals: the office that was typed comes before them.
+        county = query.lower().startswith(("starostwo", "powiatowe"))
+        office = "powiatu?|starostwo" if county else "gmin[ay]|miast[ao]"
+        order = f"regexp_matches({_FOLDED.format('name')}, '\\b({office})\\b') desc, {order}"
 
     def items(limit: int, offset: int) -> list[Html]:
         rows = reader.rows(
             "select buyer_id, name, nip, regon, locality, voivodeship, awards, procedures "
             "from buyer left join buyer_outcome using (buyer_id) "
-            f"where {where} order by {exact} desc, awards desc, name, buyer_id limit ? offset ?",
+            f"where {where} order by {order} limit ? offset ?",
             *values,
-            query,
+            searched,
             limit,
             offset,
         )
@@ -180,12 +237,22 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
 
     return join(
         head,
-        _results("/zamawiajacy", query, count, current, items),
-        tag(
+        searched != query
+        and tag(
             "p",
-            "Ten sam urząd może być na liście kilka razy, gdy w ogłoszeniu nie podał NIP. "
-            "Nie łączymy ich po samej nazwie.",
-            class_="detail",
+            f"Nie ma „{query}”. Pokazujemy wyniki dla „{searched}”.",
+            not _NUMBER.fullmatch(searched)
+            and " Szukaliśmy w nazwach zamawiających i w ich miejscowościach, także odmienionych.",
+            class_="said",
+        ),
+        # The links to further pages keep the whole query, so each page says the same.
+        _results(
+            "/zamawiajacy",
+            query,
+            count,
+            current,
+            items,
+            "Ten sam urząd może być na liście kilka razy. Nie łączymy ich po samej nazwie.",
         ),
     )
 

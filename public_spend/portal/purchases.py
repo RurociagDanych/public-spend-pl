@@ -9,6 +9,7 @@ from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, tag
 
+ANCHOR = "zakupy"
 _MARGIN = timedelta(days=text.FORECAST_DAYS)
 
 
@@ -60,6 +61,7 @@ def section(reader: Reader, buyer_id: str, today: date) -> Html:
                 "nami.",
                 class_="said",
             ),
+            id=ANCHOR,
         )
     accuracy, caveat = _accuracy(reader)
     return tag(
@@ -88,4 +90,5 @@ def section(reader: Reader, buyer_id: str, today: date) -> Html:
                 ],
             )
         ),
+        id=ANCHOR,
     )

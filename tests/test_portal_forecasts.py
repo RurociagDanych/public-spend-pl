@@ -89,34 +89,36 @@ def test_the_sections_follow_the_outcomes(page):
 
 def test_the_rates_are_those_of_the_table(page):
     section = _returns(page(return_rate=RATES, buyer_return=SETTLED))
-    assert re.findall(r'class="figure">(.*?)<', section) == ["77%", "64%", "25%"]
-    assert section.count("tego samego zamawiającego z tym samym kodem CPV") == 3
+    own, national = section.split('<h3 class="list">W całej Polsce</h3>')
+    # The buyer has the only large figure, and it is a count.
+    assert re.findall(r'class="figure">(.*?)<', section) == ["5 z 6 wróciło w 90 dni"]
+    assert "%" not in own and re.findall("<dd>(.*?)</dd>", national) == ["77%", "64%", "25%"]
+    for part in (own, national):
+        assert part.count("tego samego zamawiającego z tym samym kodem CPV") == 1
     assert "nie dowodzą, że to ten sam zakup" in section
 
 
 @pytest.mark.parametrize("rates", [[], [row | {"procedures": 0} for row in RATES]])
 def test_a_rate_without_procedures_is_missing_not_zero(page, rates):
     section = _returns(page(return_rate=rates, buyer_return=SETTLED))
-    assert re.findall(r'class="figure">(.*?)<', section) == ["brak danych"] * 3
+    assert re.findall("<dd>(.*?)</dd>", section) == ["brak danych"] * 3
 
 
 @pytest.mark.parametrize(
     ("failed", "returned", "words"),
     [
-        (1, 1, "Tutaj można ocenić jedno takie postępowanie: wróciło"),
-        (1, 0, "Tutaj można ocenić jedno takie postępowanie: nie wróciło"),
-        (6, 0, "Tutaj nie wróciło żadne z 6 takich postępowań"),
-        (2, 1, "Tutaj wróciło 1 z 2 takich postępowań"),
-        (6, 3, "Tutaj wróciły 3 z 6 takich postępowań"),
-        (6, 5, "Tutaj wróciło 5 z 6 takich postępowań"),
-        (21, 12, "Tutaj wróciło 12 z 21 takich postępowań"),
-        (30, 22, "Tutaj wróciły 22 z 30 takich postępowań"),
+        (1, 1, "1 z 1 wróciło"),
+        (1, 0, "0 z 1 wróciło"),
+        (6, 3, "3 z 6 wróciły"),
+        (6, 5, "5 z 6 wróciło"),
+        (21, 12, "12 z 21 wróciło"),
+        (30, 22, "22 z 30 wróciły"),
     ],
 )
 def test_the_count_of_the_buyer_agrees_in_number(page, failed, returned, words):
     row = {"buyer_id": BUYER, "failed_procedures": failed, "returned_90": returned}
     section = _returns(page(buyer_return=[row]))
-    assert f"<strong>{words}</strong> w ciągu 90 dni." in section
+    assert f'<p class="figure">{words} w 90 dni</p>' in section and NONE_SETTLED not in section
 
 
 @pytest.mark.parametrize(
@@ -124,8 +126,9 @@ def test_the_count_of_the_buyer_agrees_in_number(page, failed, returned, words):
 )
 def test_a_buyer_without_settled_failures_is_told_so(page, tables):
     other = SETTLED[0] | {"buyer_id": "nip:0000000001"}
-    section = _returns(page(buyer_return=[other], **tables))
-    assert "Tutaj" not in section and section.count(NONE_SETTLED) == 1
+    section = _returns(page(buyer_return=[other], return_rate=RATES, **tables))
+    assert 'class="figure"' not in section and section.count(NONE_SETTLED) == 1
+    assert "W całej Polsce" in section and "<dd>77%</dd>" in section
     assert (NOTHING_WAITS in section) == ("open_return" not in tables)
 
 
