@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from public_spend.portal import layout, text
+from public_spend.portal import layout, outcomes, text
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 
@@ -121,6 +121,16 @@ def method(reader: Reader, contact_url: str | None) -> Html:
             "Ta sama umowa w TED i BZP liczy się w TED, o ile zgadzają się zamawiający, "
             "wykonawca, kwota i data. Różnie opisane kopie zostają w obu źródłach.",
             "Nie przeliczamy walut.",
+        ),
+        tag("h2", "Jak porównujemy zamawiających"),
+        tag(
+            "p",
+            "Na stronie zamawiającego pokazujemy, jak kończyły się jego przetargi krajowe (BZP) "
+            f"z {text.OUTCOME_MONTHS} miesięcy do najnowszego wyniku w danych. Każde postępowanie "
+            f"liczy się raz, bez względu na liczbę części. {outcomes.SIMILAR_NOTE} "
+            f"Porównanie pokazujemy od {text.OUTCOME_MIN_PROCEDURES} postępowań zamawiającego, "
+            "osobno dla każdej miary. ",
+            outcomes.left_out(reader),
         ),
         tag("h2", "Znane braki i skrzywienia"),
         layout.notes(

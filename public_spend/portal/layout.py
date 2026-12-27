@@ -10,7 +10,13 @@ from public_spend.portal import text
 from public_spend.portal.html import Html, join, tag
 
 PAGE_SIZE = 25
-_NAV = (("/", "Przegląd"), ("/firmy", "Spółki"), ("/dane", "Dane i metoda"), ("/jakosc", "Jakość"))
+_NAV = (
+    ("/", "Przegląd"),
+    ("/firmy", "Spółki"),
+    ("/zamawiajacy", "Zamawiający"),
+    ("/dane", "Dane i metoda"),
+    ("/jakosc", "Jakość"),
+)
 
 
 def stale_sources(status: list[dict], today: date, shown: set[str]) -> list[str]:
@@ -96,18 +102,20 @@ def page(title: str, path: str, *body: object, stale: list[str] = ()) -> str:
     return "<!doctype html>" + document
 
 
-def search_form(query: str = "") -> Html:
-    """The company search, a plain GET form."""
+def search_form(
+    query: str = "", path: str = "/firmy", label: str = "Nazwa spółki, NIP, KRS lub REGON"
+) -> Html:
+    """A search as a plain GET form, of companies unless told otherwise."""
     return tag(
         "form",
-        tag("label", "Nazwa spółki, NIP, KRS lub REGON", for_="q"),
+        tag("label", label, for_="q"),
         tag(
             "div",
             tag("input", type="search", id="q", name="q", value=query, maxlength=100),
             tag("button", "Szukaj", type="submit"),
             class_="row",
         ),
-        action="/firmy",
+        action=path,
         method="get",
         role="search",
         class_="search",

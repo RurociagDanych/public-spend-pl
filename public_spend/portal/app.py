@@ -17,7 +17,7 @@ from public_spend.portal.method import method
 from public_spend.portal.overview import overview
 from public_spend.portal.profiles import buyer, company
 from public_spend.portal.quality import quality
-from public_spend.portal.search import MAX_PAGE, search
+from public_spend.portal.search import MAX_PAGE, search, search_buyers
 from public_spend.portal.style import CSS
 
 MAX_QUERY_STRING = 1000
@@ -124,7 +124,8 @@ class Portal:
             return _error(400, "Zbyt długie zapytanie", "Skróć wyszukiwane hasło.")
         parameters = parse_qs(query)
         company_id, buyer_id = _COMPANY.fullmatch(path), _BUYER.fullmatch(path)
-        if not (path in ("/", "/firmy", "/dane", "/jakosc") or company_id or buyer_id):
+        fixed = ("/", "/firmy", "/zamawiajacy", "/dane", "/jakosc")
+        if not (path in fixed or company_id or buyer_id):
             return self._not_found()
         lists = {name: _page_number(parameters, name, _LIST_PAGES) for name in ("u", "d")}
         with self.database.read() as reader:
@@ -135,9 +136,13 @@ class Portal:
             if path == "/":
                 shown = {"ted", "bzp", "eu_funds"}
                 title, section, body = "Przegląd", "/", overview(reader, self.today())
-            elif path == "/firmy":
-                title, section, shown = "Spółki", "/firmy", {"krs"}
-                body = search(
+            elif path in ("/firmy", "/zamawiajacy"):
+                if path == "/firmy":
+                    title, shown, find = "Spółki", {"krs"}, search
+                else:
+                    title, shown, find = "Zamawiający", {"ted", "bzp"}, search_buyers
+                section = path
+                body = find(
                     reader,
                     parameters.get("q", [""])[0],
                     _page_number(parameters, "s", MAX_PAGE),
@@ -151,9 +156,10 @@ class Portal:
                 body = company(reader, company_id[1], lists)
                 shown = {"krs"} | _sources(reader, "winner_krs", company_id[1])
             else:
-                title, section = "Zamawiający", ""
+                title, section = "Zamawiający", "/zamawiajacy"
                 body = buyer(reader, buyer_id[1], lists)
-                shown = _sources(reader, "buyer_id", buyer_id[1])
+                # How procedures end is always about BZP, also when there is nothing to show.
+                shown = {"bzp"} | _sources(reader, "buyer_id", buyer_id[1])
         if body is None:
             return self._not_found()
         stale = layout.stale_sources(status, self.today(), shown)

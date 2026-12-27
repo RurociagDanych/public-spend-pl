@@ -13,6 +13,8 @@ NBSP = "\N{NO-BREAK SPACE}"
 # The limits of transform/dbt_project.yml; a test keeps the two equal.
 AWARD_LIMITS = (1_000_000_000, 250_000_000)
 GRANT_LIMITS = (10_000_000_000, 2_500_000_000)
+OUTCOME_MONTHS = 36
+OUTCOME_MIN_PROCEDURES = 20
 
 AWARD_LIMIT_NOTE = (
     "Bez zamówień powyżej 1 mld zł (250 mln w innej walucie). W TED także bez umów ramowych, "
@@ -57,6 +59,11 @@ _MONTHS = "sty lut mar kwi maj cze lip sie wrz paź lis gru".split()
 def party(name: str | None, missing: str) -> str:
     """A party name as shown; a masked person has the same words everywhere."""
     return MASKED_NAME if name == MASKED else name or missing
+
+
+def whole(value: Decimal) -> int:
+    """The whole number that ``number`` prints."""
+    return int(value.quantize(Decimal(1), ROUND_HALF_UP))
 
 
 def number(value: int | Decimal, places: int = 0) -> str:

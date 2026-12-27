@@ -22,7 +22,7 @@ header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-cont
   gap: .25rem 1.5rem; padding-top: .6rem; padding-bottom: .6rem; }
 .brand { font: 700 1.25rem var(--serif); color: var(--ink); text-decoration: none; }
 .brand span { background: var(--accent); color: #fff; padding: .05rem .35rem; border-radius: 3px; }
-nav ul { display: flex; gap: 1.1rem; list-style: none; margin: 0; padding: 0; }
+nav ul { display: flex; flex-wrap: wrap; gap: 0 1.1rem; list-style: none; margin: 0; padding: 0; }
 nav a { display: inline-block; padding: .4rem 0; }
 header nav a { color: var(--ink); text-decoration: none; }
 header nav a[aria-current] { border-bottom: 3px solid var(--accent); }
@@ -70,6 +70,18 @@ details li, .ranking li { display: flex; justify-content: space-between; gap: 1r
   padding: .3rem 0; border-bottom: 1px solid var(--line); }
 .ranking { padding: 0; list-style: none; }
 .ranking span { white-space: nowrap; color: var(--soft); }
+.said { max-width: 46rem; }
+.cmp { width: 100%; border-collapse: collapse; background: var(--card);
+  border: 1px solid var(--line); }
+.cmp th, .cmp td { padding: .6rem .8rem; border-bottom: 1px solid var(--line); text-align: left;
+  vertical-align: top; }
+.cmp thead th { font-size: .8rem; color: var(--soft); font-weight: 600; }
+.cmp .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cmp td.own { font-weight: 700; font-size: 1.15rem; }
+.cmp tbody th { font-weight: 600; }
+.cmp tbody th small { display: block; font-weight: 400; color: var(--soft); }
+.cmp .sub th { padding-left: 1.8rem; font-weight: 400; }
+.cmp .sub td.own { font-size: 1rem; }
 .records { list-style: none; padding: 0; margin: 1rem 0; }
 .record { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .35rem 1.5rem;
   background: var(--card); border: 1px solid var(--line);
@@ -127,5 +139,17 @@ footer { border-top: 1px solid var(--line); padding: 1.25rem 0 2rem; font-size: 
   .register { grid-template-columns: 1fr 1fr; gap: .4rem .8rem; padding: .7rem .8rem; }
   .register .wide { grid-column: 1 / -1; }
   h2 { margin-top: 1.75rem; }
+  /* Four columns do not fit a phone: the label takes its own line above the three figures, and
+     each figure names its column, as the head would scroll away. */
+  .cmp, .cmp tbody { display: block; }
+  .cmp thead { display: none; }
+  .cmp tr { display: grid; grid-template-columns: minmax(0, 3fr) repeat(2, minmax(0, 4fr));
+    border-bottom: 1px solid var(--line); }
+  .cmp th, .cmp td { border: 0; padding: .3rem .6rem; }
+  .cmp tr > th:first-child { grid-column: 1 / -1; }
+  .cmp .n { text-align: left; white-space: normal; }
+  .cmp td::before { content: attr(data-label); display: block; font-size: .75rem;
+    font-weight: 400; color: var(--soft); }
+  .cmp .sub th { padding-left: 1.4rem; }
 }
 """

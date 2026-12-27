@@ -69,10 +69,11 @@ class Database:
                 self._close()
                 raise
             # Folding 700 000 names on every search takes seconds: do it once per file.
-            self._connection.execute(
-                "create temp table company_name as select krs, "
-                "replace(strip_accents(lower(name)), 'ł', 'l') as folded from company"
-            )
+            for table, key in (("company", "krs"), ("buyer", "buyer_id")):
+                self._connection.execute(
+                    f"create temp table {table}_name as select {key}, "
+                    f"replace(strip_accents(lower(name)), 'ł', 'l') as folded from {table}"
+                )
             self._version = version
         return self._connection
 

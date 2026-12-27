@@ -131,7 +131,8 @@ def get(app: Portal, path: str, query: str = "", method: str = "GET") -> tuple[i
 
 
 @pytest.mark.parametrize(
-    "path", ["/", "/firmy", "/dane", "/jakosc", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"]
+    "path",
+    ["/", "/firmy", "/zamawiajacy", "/dane", "/jakosc", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"],
 )
 def test_every_page_is_polish_secured_and_needs_no_script(portal, path):
     status, body, headers = get(portal, path)
@@ -323,6 +324,9 @@ def test_the_printed_limits_and_the_switch_are_those_of_the_marts():
     limits = dict(re.findall(r"(\w+_max_\w+): (\d+)", project))
     assert text.AWARD_LIMITS == (int(limits["award_max_pln"]), int(limits["award_max_other"]))
     assert text.GRANT_LIMITS == (int(limits["grant_max_pln"]), int(limits["grant_max_other"]))
+    outcomes = dict(re.findall(r"(outcome_\w+): (\d+)", project))
+    assert text.OUTCOME_MONTHS == int(outcomes["outcome_months"])
+    assert text.OUTCOME_MIN_PROCEDURES == int(outcomes["outcome_min_procedures"])
     assert text.number(Decimal("1234.5"), 2) == f"1{text.NBSP}234,50"
     assert "show_probable_links: false" in project
     match = re.search(r"^\s*filter_version:\s*(\d+)\s*$", project, re.MULTILINE)

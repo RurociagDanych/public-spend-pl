@@ -258,10 +258,11 @@ file is not written, so a restart after the fix asks for its numbers again.
 PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.portal [--port 8000]
 ```
 
-A read-only web app in Polish over `portal.duckdb`: overview, company search, company, buyer,
-data and method, and [data quality](#quality-report). No JavaScript, cookies or outside assets, and no access log. Set
-`PUBLIC_SPEND_CONTACT_URL` to the address for error reports shown on the data page. A rebuild of
-the marts is picked up without a restart; a file of an older version answers 503.
+A read-only web app in Polish over `portal.duckdb`: overview, company search, company, buyer search,
+buyer, data and method, and [data quality](#quality-report). No JavaScript, cookies or outside
+assets, and no access log. Set `PUBLIC_SPEND_CONTACT_URL` to the address for error reports shown on
+the data page. A rebuild of the marts is picked up without a restart; a file of an older version
+answers 503.
 
 It listens on `127.0.0.1`. To publish it, put a reverse proxy in front for TLS, HSTS and rate
 limits, and keep addresses and query strings out of the proxy log too.

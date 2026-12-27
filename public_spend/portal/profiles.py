@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from public_spend.portal import layout, records, text
+from public_spend.portal import layout, outcomes, records, text
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
@@ -233,6 +233,7 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
     found = reader.one("select * from buyer where buyer_id = ?", buyer_id)
     if found is None:
         return None
+    outcome = reader.one("select * from buyer_outcome where buyer_id = ?", buyer_id)
     totals = reader.rows(
         "select source, currency, count(*) as records, sum(summable_value) as value, "
         "count(summable_value) as counted from award where buyer_id = ? "
@@ -262,8 +263,10 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
                     "Spółka w KRS",
                     found["krs"] and tag("a", found["krs"], href=f"/firmy/{found['krs']}"),
                 ),
+                *outcomes.facts(outcome),
             ]
         ),
+        outcomes.section(reader, outcome),
         tag(
             "section",
             tag("h2", "Udzielone zamówienia", id="u"),
