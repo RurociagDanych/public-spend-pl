@@ -264,10 +264,10 @@ unit_tests:
           # A lot that nothing decided stays unresolved, by its newest row.
           - {row_id: 'f:6', contract_notice_number: 2025/BZP 00000002, lot_number: 1, outcome: unresolved, published_on: 2025-06-11}
           - {row_id: 'f:7', contract_notice_number: 2025/BZP 00000002, lot_number: 1, outcome: unresolved, published_on: 2025-06-16}
-      - input: ref('stg_bzp_contract_notice')
+      - input: ref('int_bzp_notice')
         rows:
-          - {row_id: 'f:1', notice_number: 2025/BZP 00000001/01, published_on: 2025-06-01}
-          - {row_id: 'f:2', notice_number: 2025/BZP 00000002/01, published_on: 2025-06-01}
+          - {notice_key: 2025/BZP 00000001, announced_on: 2025-06-01}
+          - {notice_key: 2025/BZP 00000002, announced_on: 2025-06-01}
     expect:
       rows:
         - {notice_key: 2025/BZP 00000001, lots: 2, awarded_lots: 1, cancelled_lots: 1, unresolved_lots: 0, first_result_on: 2025-07-01, last_result_on: 2025-07-11, days_to_result: 30}

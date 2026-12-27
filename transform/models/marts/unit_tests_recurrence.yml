@@ -1,0 +1,278 @@
+version: 2
+
+# The rules for returns and yearly purchases of docs/DATA_MODEL.md, one model at a time. A row
+# states only the columns its case needs; the others are null.
+unit_tests:
+  - name: bzp_notice_versions
+    description: The newest version gives buyer, code and number, the earliest one the day.
+    model: int_bzp_notice
+    given:
+      - input: ref('stg_bzp_contract_notice')
+        rows:
+          - {row_id: 'f:1', notice_number: 2025/BZP 00000001/01, buyer_nip: '1', cpv: 45000000-7, published_on: 2025-06-01}
+          - {row_id: 'f:2', notice_number: 2025/BZP 00000001/02, buyer_nip: '2', cpv: 90910000-9, published_on: 2025-06-10}
+    expect:
+      rows:
+        - {notice_key: 2025/BZP 00000001, notice_number: 2025/BZP 00000001/02, buyer_id: 'nip:2', cpv: 90910000-9, announced_on: 2025-06-01}
+
+  - name: bzp_return_window
+    description: >
+      A return is the earliest other notice of the same buyer and 8-digit code from 7 days before to
+      90 days after the first result, both included. Each buyer is one case.
+    model: int_bzp_return
+    given:
+      - input: ref('int_bzp_procedure')
+        rows:
+          - {notice_key: too_early, lots: 1, awarded_lots: 0, no_offer_lots: 1, over_budget_lots: 0, first_result_on: 2025-06-30}
+          - {notice_key: first_day, lots: 1, awarded_lots: 0, no_offer_lots: 1, over_budget_lots: 0, first_result_on: 2025-06-30}
+          - {notice_key: last_day, lots: 1, awarded_lots: 0, no_offer_lots: 1, over_budget_lots: 0, first_result_on: 2025-06-30}
+          - {notice_key: too_late, lots: 1, awarded_lots: 0, no_offer_lots: 1, over_budget_lots: 0, first_result_on: 2025-06-30}
+          - {notice_key: itself, lots: 1, awarded_lots: 0, no_offer_lots: 1, over_budget_lots: 0, first_result_on: 2025-06-30}
+          - {notice_key: other_code, lots: 1, awarded_lots: 0, no_offer_lots: 1, over_budget_lots: 0, first_result_on: 2025-06-30}
+          - {notice_key: earliest, lots: 1, awarded_lots: 0, no_offer_lots: 1, over_budget_lots: 0, first_result_on: 2025-06-30}
+          - {notice_key: no_code, lots: 1, awarded_lots: 0, no_offer_lots: 1, over_budget_lots: 0, first_result_on: 2025-06-30}
+      - input: ref('int_bzp_notice')
+        rows:
+          - {notice_key: too_early, buyer_id: 'nip:1', cpv: 45000000-7, announced_on: 2025-06-01}
+          - {notice_key: n1, buyer_id: 'nip:1', cpv: 45000000-7, announced_on: 2025-06-22}
+          - {notice_key: first_day, buyer_id: 'nip:2', cpv: 45000000-7, announced_on: 2025-06-01}
+          - {notice_key: n2, buyer_id: 'nip:2', cpv: 45000000-7, announced_on: 2025-06-23}
+          - {notice_key: last_day, buyer_id: 'nip:3', cpv: 45000000-7, announced_on: 2025-06-01}
+          - {notice_key: n3, buyer_id: 'nip:3', cpv: 45000000-7, announced_on: 2025-09-28}
+          - {notice_key: too_late, buyer_id: 'nip:4', cpv: 45000000-7, announced_on: 2025-06-01}
+          - {notice_key: n4, buyer_id: 'nip:4', cpv: 45000000-7, announced_on: 2025-09-29}
+          # Announced within the seven days before its own result.
+          - {notice_key: itself, buyer_id: 'nip:5', cpv: 45000000-7, announced_on: 2025-06-25}
+          - {notice_key: other_code, buyer_id: 'nip:6', cpv: 45000000-7, announced_on: 2025-06-01}
+          - {notice_key: n6, buyer_id: 'nip:6', cpv: 45000001-7, announced_on: 2025-07-10}
+          - {notice_key: earliest, buyer_id: 'nip:7', cpv: 45000000-7, announced_on: 2025-06-01}
+          - {notice_key: n7, buyer_id: 'nip:7', cpv: 45000000-7, announced_on: 2025-08-01}
+          - {notice_key: n8, buyer_id: 'nip:7', cpv: '45000000', announced_on: 2025-07-10}
+          - {notice_key: no_code, buyer_id: 'nip:8', announced_on: 2025-06-01}
+          - {notice_key: n9, buyer_id: 'nip:8', announced_on: 2025-07-10}
+      - input: ref('stg_bzp_lot_outcome')
+        rows:
+          - {row_id: 'f:1', published_on: 2025-12-31}
+    expect:
+      rows:
+        - {notice_key: too_early, returned_on: null}
+        - {notice_key: first_day, returned_on: 2025-06-23}
+        - {notice_key: last_day, returned_on: 2025-09-28}
+        - {notice_key: too_late, returned_on: null}
+        - {notice_key: itself, returned_on: null}
+        - {notice_key: other_code, returned_on: null}
+        - {notice_key: earliest, returned_on: 2025-07-10}
+        - {notice_key: no_code, returned_on: null}
+
+  - name: bzp_return_reasons_and_settled_by_notices
+    description: >
+      Only procedures whose lots all ended one way take part. Settled is a first result 90 days
+      before the last day, here that of the notices, which end before the results.
+    model: int_bzp_return
+    given:
+      - input: ref('int_bzp_procedure')
+        rows: &ended
+          - {notice_key: awarded, lots: 2, awarded_lots: 2, no_offer_lots: 0, over_budget_lots: 0, first_result_on: 2025-10-01}
+          - {notice_key: no_offers, lots: 2, awarded_lots: 0, no_offer_lots: 2, over_budget_lots: 0, first_result_on: 2025-10-02}
+          - {notice_key: over_budget, lots: 1, awarded_lots: 0, no_offer_lots: 0, over_budget_lots: 1, first_result_on: 2025-10-03}
+          - {notice_key: part_awarded, lots: 2, awarded_lots: 1, no_offer_lots: 1, over_budget_lots: 0, first_result_on: 2025-10-01}
+          - {notice_key: two_reasons, lots: 2, awarded_lots: 0, no_offer_lots: 1, over_budget_lots: 1, first_result_on: 2025-10-01}
+          - {notice_key: other_reason, lots: 1, awarded_lots: 0, no_offer_lots: 0, over_budget_lots: 0, first_result_on: 2025-10-01}
+          - {notice_key: no_nip, lots: 1, awarded_lots: 1, no_offer_lots: 0, over_budget_lots: 0, first_result_on: 2025-10-01}
+          - {notice_key: not_landed, lots: 1, awarded_lots: 1, no_offer_lots: 0, over_budget_lots: 0, first_result_on: 2025-10-01}
+      - input: ref('int_bzp_notice')
+        rows:
+          - {notice_key: awarded, buyer_id: 'nip:1', announced_on: 2025-09-01}
+          - {notice_key: no_offers, buyer_id: 'nip:1', announced_on: 2025-09-01}
+          - {notice_key: over_budget, buyer_id: 'nip:1', announced_on: 2025-09-01}
+          - {notice_key: part_awarded, buyer_id: 'nip:1', announced_on: 2025-09-01}
+          - {notice_key: two_reasons, buyer_id: 'nip:1', announced_on: 2025-09-01}
+          - {notice_key: other_reason, buyer_id: 'nip:1', announced_on: 2025-09-01}
+          - {notice_key: no_nip, announced_on: 2025-09-01}
+          - {notice_key: newest, buyer_id: 'nip:2', announced_on: 2025-12-31}
+      - input: ref('stg_bzp_lot_outcome')
+        rows:
+          - {row_id: 'f:1', published_on: 2026-02-01}
+    expect:
+      rows: &settled
+        - {notice_key: awarded, reason: awarded, settled: true}
+        - {notice_key: no_offers, reason: no_offers, settled: true}
+        - {notice_key: over_budget, reason: over_budget, settled: false}
+
+  - name: bzp_return_settled_by_results
+    description: The same border when the results end before the notices.
+    model: int_bzp_return
+    given:
+      - input: ref('int_bzp_procedure')
+        rows: *ended
+      - input: ref('int_bzp_notice')
+        rows:
+          - {notice_key: awarded, buyer_id: 'nip:1', announced_on: 2025-09-01}
+          - {notice_key: no_offers, buyer_id: 'nip:1', announced_on: 2025-09-01}
+          - {notice_key: over_budget, buyer_id: 'nip:1', announced_on: 2025-09-01}
+          - {notice_key: newest, buyer_id: 'nip:2', announced_on: 2026-02-01}
+      - input: ref('stg_bzp_lot_outcome')
+        rows:
+          - {row_id: 'f:1', published_on: 2025-12-31}
+    expect:
+      rows: *settled
+
+  - name: return_rate_counts_settled_procedures
+    description: Three rows whatever the data; a return after 30 days counts for the 90 only.
+    model: return_rate
+    given:
+      - input: ref('int_bzp_return')
+        rows:
+          - {notice_key: a, reason: no_offers, settled: true, first_result_on: 2025-06-01, returned_on: 2025-05-25}
+          - {notice_key: b, reason: no_offers, settled: true, first_result_on: 2025-06-01, returned_on: 2025-07-01}
+          - {notice_key: c, reason: no_offers, settled: true, first_result_on: 2025-06-01, returned_on: 2025-07-02}
+          - {notice_key: d, reason: no_offers, settled: true, first_result_on: 2025-06-01}
+          - {notice_key: e, reason: over_budget, settled: false, first_result_on: 2025-06-01, returned_on: 2025-06-02}
+    expect:
+      rows:
+        - {reason: awarded, procedures: 0, returned_30: 0, returned_90: 0}
+        - {reason: no_offers, procedures: 4, returned_30: 2, returned_90: 3}
+        - {reason: over_budget, procedures: 0, returned_30: 0, returned_90: 0}
+
+  - name: buyer_return_counts_settled_failures
+    description: Awarded and unsettled procedures and a buyer without a page are left out.
+    model: buyer_return
+    given:
+      - input: ref('buyer')
+        rows: &known
+          - {buyer_id: 'nip:1'}
+      - input: ref('int_bzp_return')
+        rows: &returns
+          - {notice_key: a, notice_number: a/01, buyer_id: 'nip:1', reason: no_offers, settled: true, first_result_on: 2025-06-01, returned_on: 2025-06-02}
+          - {notice_key: b, notice_number: b/01, buyer_id: 'nip:1', reason: over_budget, settled: true, first_result_on: 2025-06-01}
+          - {notice_key: c, notice_number: c/01, buyer_id: 'nip:1', reason: awarded, settled: true, first_result_on: 2025-06-01}
+          - {notice_key: d, notice_number: d/01, buyer_id: 'nip:1', reason: over_budget, settled: false, first_result_on: 2025-12-01}
+          - {notice_key: e, notice_number: e/01, buyer_id: 'nip:1', reason: no_offers, settled: false, first_result_on: 2025-12-01, returned_on: 2025-12-05}
+          - {notice_key: f, notice_number: f/01, buyer_id: 'nip:1', reason: awarded, settled: false, first_result_on: 2025-12-01}
+          - {notice_key: g, notice_number: g/01, buyer_id: 'nip:2', reason: no_offers, settled: true, first_result_on: 2025-06-01}
+          - {notice_key: h, notice_number: h/01, buyer_id: 'nip:2', reason: no_offers, settled: false, first_result_on: 2025-12-01}
+    expect:
+      rows:
+        - {buyer_id: 'nip:1', failed_procedures: 2, returned_90: 1}
+
+  - name: open_return_lists_failures_still_waiting
+    description: Settled, returned and awarded procedures and a buyer without a page are left out.
+    model: open_return
+    given:
+      - input: ref('buyer')
+        rows: *known
+      - input: ref('int_bzp_return')
+        rows: *returns
+    expect:
+      rows:
+        - {notice_number: d/01, buyer_id: 'nip:1', cpv: null, cancelled_on: 2025-12-01, reason: over_budget, return_until: 2026-03-01}
+
+  - name: steady_purchase
+    description: >
+      Three consecutive years, first notices at most 45 days of the year apart, at most 6 notices.
+      Each buyer is one case.
+    model: int_steady_purchase
+    given:
+      - input: ref('int_bzp_notice')
+        rows:
+          # Days 60, 91 and 105. The notice of 2026 answers the first forecast and makes a second.
+          - {notice_key: a1, buyer_id: 'nip:1', cpv: 90910000-9, announced_on: 2023-03-01}
+          - {notice_key: a2, buyer_id: 'nip:1', cpv: 90911000-6, announced_on: 2024-03-31}
+          - {notice_key: a3, buyer_id: 'nip:1', cpv: 90910000-9, announced_on: 2025-04-15}
+          - {notice_key: a4, buyer_id: 'nip:1', cpv: 90910000-9, announced_on: 2026-05-01}
+          - {notice_key: a5, buyer_id: 'nip:1', cpv: 90910000-9, announced_on: 2024-03-31}
+          # 46 days apart.
+          - {notice_key: b1, buyer_id: 'nip:2', cpv: 90910000-9, announced_on: 2023-03-01}
+          - {notice_key: b2, buyer_id: 'nip:2', cpv: 90910000-9, announced_on: 2024-03-31}
+          - {notice_key: b3, buyer_id: 'nip:2', cpv: 90910000-9, announced_on: 2025-04-16}
+          # Six notices, in several codes of the class.
+          - {notice_key: c1, buyer_id: 'nip:3', cpv: 90910000-9, announced_on: 2023-03-01}
+          - {notice_key: c2, buyer_id: 'nip:3', cpv: 90910000-9, announced_on: 2023-08-01}
+          - {notice_key: c3, buyer_id: 'nip:3', cpv: 90910001-6, announced_on: 2023-09-01}
+          - {notice_key: c4, buyer_id: 'nip:3', cpv: 90910000-9, announced_on: 2023-10-01}
+          - {notice_key: c5, buyer_id: 'nip:3', cpv: 90910000-9, announced_on: 2024-03-01}
+          - {notice_key: c6, buyer_id: 'nip:3', cpv: 90910000-9, announced_on: 2025-03-01}
+          # Seven notices.
+          - {notice_key: d1, buyer_id: 'nip:4', cpv: 90910000-9, announced_on: 2023-03-01}
+          - {notice_key: d2, buyer_id: 'nip:4', cpv: 90910000-9, announced_on: 2023-08-01}
+          - {notice_key: d3, buyer_id: 'nip:4', cpv: 90910000-9, announced_on: 2024-03-01}
+          - {notice_key: d4, buyer_id: 'nip:4', cpv: 90910000-9, announced_on: 2024-08-01}
+          - {notice_key: d5, buyer_id: 'nip:4', cpv: 90910000-9, announced_on: 2024-09-01}
+          - {notice_key: d6, buyer_id: 'nip:4', cpv: 90910000-9, announced_on: 2025-03-01}
+          - {notice_key: d7, buyer_id: 'nip:4', cpv: 90910000-9, announced_on: 2025-08-01}
+          # A year without a notice.
+          - {notice_key: e1, buyer_id: 'nip:5', cpv: 90910000-9, announced_on: 2022-03-01}
+          - {notice_key: e2, buyer_id: 'nip:5', cpv: 90910000-9, announced_on: 2024-03-01}
+          - {notice_key: e3, buyer_id: 'nip:5', cpv: 90910000-9, announced_on: 2025-03-01}
+          # No NIP: these could be of three buyers.
+          - {notice_key: f1, cpv: 90910000-9, announced_on: 2023-03-01}
+          - {notice_key: f2, cpv: 90910000-9, announced_on: 2024-03-01}
+          - {notice_key: f3, cpv: 90910000-9, announced_on: 2025-03-01}
+    expect:
+      rows:
+        - {buyer_id: 'nip:1', cpv_class: '90910', forecast_year: 2026, first_on_1: 2023-03-01, first_on_2: 2024-03-31, first_on_3: 2025-04-15, expected_day: 91, returned_on: 2026-05-01}
+        - {buyer_id: 'nip:1', cpv_class: '90910', forecast_year: 2027, first_on_1: 2024-03-31, first_on_2: 2025-04-15, first_on_3: 2026-05-01, expected_day: 105, returned_on: null}
+        - {buyer_id: 'nip:3', cpv_class: '90910', forecast_year: 2026, first_on_1: 2023-03-01, first_on_2: 2024-03-01, first_on_3: 2025-03-01, expected_day: 60, returned_on: null}
+
+  - name: purchase_calendar_on_30_november
+    description: >
+      The base years end with the year before, so the running year is forecast. A pair already
+      announced in it, a day more than 30 days past and a buyer without a page are left out.
+    model: purchase_calendar
+    given:
+      - input: ref('int_bzp_notice')
+        rows:
+          - {notice_key: newest, announced_on: 2025-11-30}
+      - input: ref('buyer')
+        rows: &page
+          - {buyer_id: 'nip:1'}
+      - input: ref('int_steady_purchase')
+        rows: &steady
+          - {buyer_id: 'nip:1', cpv_class: '10000', forecast_year: 2025, expected_day: 340}
+          - {buyer_id: 'nip:1', cpv_class: '20000', forecast_year: 2025, expected_day: 340, returned_on: 2025-02-01}
+          # 31 October, 30 days before the newest notice, and the day before it.
+          - {buyer_id: 'nip:1', cpv_class: '30000', forecast_year: 2025, expected_day: 304}
+          - {buyer_id: 'nip:1', cpv_class: '40000', forecast_year: 2025, expected_day: 303}
+          - {buyer_id: 'nip:2', cpv_class: '10000', forecast_year: 2025, expected_day: 340}
+          - {buyer_id: 'nip:1', cpv_class: '10000', forecast_year: 2026, expected_day: 60}
+    expect:
+      rows:
+        - {buyer_id: 'nip:1', cpv_class: '10000', expected_on: 2025-12-06}
+        - {buyer_id: 'nip:1', cpv_class: '30000', expected_on: 2025-10-31}
+
+  - name: purchase_calendar_on_1_december
+    description: The running year is the newest base year, so the next one is forecast.
+    model: purchase_calendar
+    given:
+      - input: ref('int_bzp_notice')
+        rows:
+          - {notice_key: newest, announced_on: 2025-12-01}
+      - input: ref('buyer')
+        rows: *page
+      - input: ref('int_steady_purchase')
+        rows: *steady
+    expect:
+      rows:
+        - {buyer_id: 'nip:1', cpv_class: '10000', expected_on: 2026-03-01}
+
+  - name: calendar_accuracy_by_year
+    description: >
+      Every year from the first with three base years to the newest base year has a row. A first
+      notice 30 days from the expected day is a hit, one 31 days from it only a return.
+    model: calendar_accuracy
+    given:
+      - input: ref('int_bzp_notice')
+        rows:
+          - {notice_key: oldest, announced_on: 2021-06-01}
+          - {notice_key: newest, announced_on: 2025-12-01}
+      - input: ref('int_steady_purchase')
+        rows:
+          - {buyer_id: 'nip:1', forecast_year: 2025, expected_day: 60, returned_on: 2025-03-31}
+          - {buyer_id: 'nip:2', forecast_year: 2025, expected_day: 60, returned_on: 2025-04-01}
+          - {buyer_id: 'nip:3', forecast_year: 2025, expected_day: 60, returned_on: 2025-01-30}
+          - {buyer_id: 'nip:4', forecast_year: 2025, expected_day: 60}
+          - {buyer_id: 'nip:1', forecast_year: 2026, expected_day: 60}
+    expect:
+      rows:
+        - {test_year: 2024, forecasts: 0, hit_30: 0, returned: 0}
+        - {test_year: 2025, forecasts: 4, hit_30: 2, returned: 3}

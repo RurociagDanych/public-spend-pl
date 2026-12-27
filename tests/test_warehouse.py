@@ -237,6 +237,33 @@ def _procedures(first: int, buyer: int, days: int, results: list[list], **extra)
     return rows
 
 
+def _recurring() -> list[Record]:
+    """Procedures that came back or did not, and a yearly purchase, all of buyer 75."""
+    party = {"name": "Gmina Trzecia", "nip": nip(75)}
+    ended = date(2025, 2, 10)
+    # An order type of their own keeps them out of the similar procedures of the other buyers.
+    ways, roofs, floors = (
+        {"order_type": "Works", "cpv": cpv} for cpv in ("45233000-9", "45260000-7", "45430000-0")
+    )
+    yearly = (date(2022, 3, 1), date(2023, 3, 11), date(2024, 3, 6), date(2025, 3, 1))
+    return [
+        _bzp_copy(
+            21, buyer=party, winner={"name": "Nieznana sp. z o.o."}, value=None, currency=None
+        ),
+        _notice(700, party, **ways, published_on=date(2025, 1, 10)),
+        _lot("2025/BZP 00000700", NO_OFFER, 0, since=ended),
+        _notice(701, party, **ways, published_on=date(2025, 2, 20)),
+        _notice(702, party, **roofs, published_on=date(2025, 1, 10)),
+        _lot("2025/BZP 00000702", OVER_BUDGET, 0, since=ended),
+        _notice(703, party, **floors, published_on=date(2025, 1, 10)),
+        _lot("2025/BZP 00000703", ("awarded", None, None), 0, since=ended),
+        *(
+            _notice(number, party, cpv="90910000-9", published_on=day)
+            for number, day in enumerate(yearly, 710)
+        ),
+    ]
+
+
 def _outcomes() -> list[Record]:
     """Lot results of buyers 70 and 72; buyer 73 has only procedures to compare with."""
     old = date(2022, 6, 1)
@@ -373,6 +400,7 @@ def data_dir(tmp_path_factory):
         [Partition.of_day(DAY)],
         lambda _: [
             *_outcomes(),
+            *_recurring(),
             *(notice, award, *copies, *masked, Drop(Source.BZP, Reason.MALFORMED)),
             # Two notices listed, one unreadable; the other files have no source count.
             *(
@@ -757,7 +785,7 @@ def _outcome(data_dir, buyer: int, columns: str) -> tuple:
 
 def test_buyer_outcomes_count_the_window_and_only_published_buyers(data_dir):
     query = "select buyer_id from buyer_outcome order by all"
-    assert _published(data_dir, query) == [(f"nip:{nip(n)}",) for n in (70, 72)]
+    assert _published(data_dir, query) == [(f"nip:{nip(n)}",) for n in (70, 72, 75)]
     counts = (
         "procedures, lots, awarded_lots, offer_lots, single_offer_lots, cancelled_lots, "
         "no_offer_lots, over_budget_lots"
@@ -795,10 +823,35 @@ def test_similar_values_leave_the_buyer_out_and_fall_back_to_the_order_type(data
 
 def test_outcome_coverage_gives_every_lot_one_reason(data_dir):
     ((lots, *parts, used, unused),) = _published(data_dir, "select * from outcome_coverage")
-    # No number, no notice, masked buyer, buyer 73 without an award, buyers 70 and 72.
-    assert parts == [2, 1, 1, 50, 66]
+    # No number, no notice, masked buyer, buyer 73 without an award, buyers 70, 72 and 75.
+    assert parts == [2, 1, 1, 50, 69]
     assert lots == sum(parts)
     assert (used, unused) == pytest.approx((32 / 65, 7 / 46))
+
+
+def test_returns_count_settled_procedures_and_list_the_open_ones(data_dir):
+    # The newest result is of 2025-07-31, so a first result after 2025-05-02 is not settled.
+    assert _published(data_dir, "select * from return_rate order by reason") == [
+        ("awarded", 1, 0, 0),
+        ("no_offers", 1, 1, 1),
+        ("over_budget", 1, 0, 0),
+    ]
+    assert _published(data_dir, "select * from buyer_return") == [(f"nip:{nip(75)}", 2, 1)]
+    # Buyer 73 failed too, but has no page. The number is that of the notice, with its version.
+    ended = ANNOUNCED + timedelta(days=30)
+    until = ended + timedelta(days=90)
+    assert _published(data_dir, "select * from open_return") == [
+        ("2025/BZP 00000111/01", f"nip:{nip(70)}", "45000000-7", ended, "no_offers", until)
+    ]
+
+
+def test_a_yearly_purchase_is_forecast_and_the_rule_tested_on_the_past(data_dir):
+    # Days 70, 66 and 60 of the base years; the newest notice is of 2026-01-05.
+    days = (date(2023, 3, 11), date(2024, 3, 6), date(2025, 3, 1), date(2026, 3, 7))
+    assert _published(data_dir, "select * from purchase_calendar") == [
+        (f"nip:{nip(75)}", "90910", *days)
+    ]
+    assert _published(data_dir, "select * from calendar_accuracy") == [(2025, 1, 1, 1)]
 
 
 def _quality(data_dir) -> dict[tuple[str, str], dict]:
@@ -977,6 +1030,12 @@ def test_award_and_grant_ids_are_stable_across_reordered_and_newer_files(tmp_pat
     assert _published(tmp_path, "select * from buyer_outcome") == []
     empty = (0, 0, 0, 0, 0, 0, None, None)
     assert _published(tmp_path, "select * from outcome_coverage") == [empty]
+    # Nor is a contract notice.
+    for table in ("buyer_return", "open_return", "purchase_calendar", "calendar_accuracy"):
+        assert _published(tmp_path, f"select * from {table}") == [], table
+    assert _published(tmp_path, "select * from return_rate order by reason") == [
+        (reason, 0, 0, 0) for reason in ("awarded", "no_offers", "over_budget")
+    ]
 
     before_awards = _published(
         tmp_path,

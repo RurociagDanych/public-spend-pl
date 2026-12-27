@@ -28,6 +28,19 @@ vars:
   outcome_months: 36
   # Fewest procedures behind a share of a buyer, and of other buyers behind a group of similar ones.
   outcome_min_procedures: 20
+  # The numbers from here to forecast_tolerance_days were chosen on the data they are measured on.
+  # A procedure returns with a notice of its buyer and CPV code from return_days_before days before
+  # to return_days after its first result. The columns returned_90, returned_30 and hit_30 carry the
+  # numbers in their names.
+  return_days_before: 7
+  return_days: 90
+  return_soon_days: 30
+  # A yearly purchase is steady when the first notices of three years lie at most this many days of
+  # the year apart, with at most this many notices in the three years together.
+  steady_max_days_apart: 45
+  steady_max_notices: 6
+  # A forecast holds this many days before and after the expected day.
+  forecast_tolerance_days: 30
   # The single switch for links by name. Off, their columns are empty in the published file and the
   # portal shows none; turn on only when the register holds the full KRS run.
   show_probable_links: false

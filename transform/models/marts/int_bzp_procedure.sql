@@ -1,5 +1,5 @@
 -- One row per contract notice, without its version, that a lot result names, also when the notice
--- itself is not landed. Internal: only aggregates per buyer may be published.
+-- itself is not landed. Internal: only aggregates may be published, and what open_return states.
 with results as (
     select
         {{ notice_key('contract_notice_number') }} as notice_key,
@@ -37,23 +37,6 @@ procedures as (
         max(published_on) as last_result_on
     from results
     group by notice_key
-),
-
-notices as (
-    select
-        {{ notice_key('notice_number') }} as notice_key,
-        'nip:' || buyer_nip as buyer_id,
-        order_type,
-        left(cpv, 2) as cpv_division,
-        min(published_on) over (
-            partition by {{ notice_key('notice_number') }}
-        ) as announced_on
-    from {{ ref('stg_bzp_contract_notice') }}
-    where notice_number is not null
-    -- The version ends the number, so the highest number is the newest version.
-    qualify row_number() over (
-        partition by {{ notice_key('notice_number') }} order by notice_number desc
-    ) = 1
 )
 
 select
@@ -61,8 +44,8 @@ select
     notices.notice_key is not null as notice_found,
     notices.buyer_id,
     notices.order_type,
-    notices.cpv_division,
+    left(notices.cpv, 2) as cpv_division,
     notices.announced_on,
     date_diff('day', notices.announced_on, procedures.first_result_on) as days_to_result
 from procedures
-left join notices on procedures.notice_key = notices.notice_key
+left join {{ ref('int_bzp_notice') }} as notices on procedures.notice_key = notices.notice_key

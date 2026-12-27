@@ -11,6 +11,8 @@
 - [Coverage since 2021](#coverage-since-2021)
 - [Rules for totals](#rules-for-totals)
 - [Buyer outcomes](#buyer-outcomes)
+- [Returns of failed procedures](#returns-of-failed-procedures)
+- [Yearly purchases](#yearly-purchases)
 - [Links to companies](#links-to-companies)
 
 ## Flow
@@ -27,10 +29,13 @@ erDiagram
     company |o--o| buyer : "krs"
     buyer ||--o{ award : "buyer_id"
     buyer ||--o| buyer_outcome : "buyer_id"
+    buyer ||--o| buyer_return : "buyer_id"
+    buyer ||--o{ open_return : "buyer_id"
+    buyer ||--o{ purchase_calendar : "buyer_id"
 ```
 
-`monthly_summary`, `source_status`, `quality` and `outcome_coverage` are aggregates without keys
-into these.
+`monthly_summary`, `source_status`, `quality`, `outcome_coverage`, `return_rate` and
+`calendar_accuracy` are aggregates without keys into these.
 
 ## Privacy rules
 
@@ -104,6 +109,11 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 | `buyer` | buyer of an award |
 | `buyer_outcome` | buyer with BZP lot results of the last 36 months: counts, shares and the values of similar procedures ([rules](#buyer-outcomes)) |
 | `outcome_coverage` | a single row: how many lots of those months `buyer_outcome` uses, and why not the others |
+| `return_rate` | reason why BZP procedures ended: how many there were and how many were announced again ([rules](#returns-of-failed-procedures)) |
+| `buyer_return` | buyer with settled failed procedures: how many, and how many were announced again |
+| `open_return` | failed procedure that may still be announced again |
+| `purchase_calendar` | buyer and CPV class bought every year around the same day, with the day to expect next ([rules](#yearly-purchases)) |
+| `calendar_accuracy` | past year: how often the rule of `purchase_calendar` would have been right |
 | `grant` | project of the newest EU Funds lists |
 | `monthly_summary` | month, source and currency |
 | `source_status` | source: partition dates, missing days, published, masked and dropped rows |
@@ -124,7 +134,8 @@ means and which rows are left out. Internal models have one line each there or i
 `transform/models/schema.yml`, the landing files in `transform/models/staging/sources.yml`.
 
 The [rules for totals](#rules-for-totals) and the lots of a BZP procedure have dbt unit tests on
-invented rows, in `transform/models/marts/unit_tests.yml`. They check code, not data, so a build
+invented rows, in `transform/models/marts/unit_tests.yml`; those for returns and yearly purchases
+are in `unit_tests_recurrence.yml` beside it. They check code, not data, so a build
 leaves them out. The test suite runs them against the database of its artificial build:
 
 ```sh
@@ -222,7 +233,8 @@ would be a guess and is not made.
 ## Buyer outcomes
 
 `buyer_outcome` says how the BZP procedures of a buyer ended. Lot results and procedures stay
-internal: only sums per buyer and one row of coverage are published.
+internal: only sums are published, with one approved exception, the table
+[`open_return`](#returns-of-failed-procedures).
 
 - A procedure is a contract notice that a lot result names, matched by the number without its
   version. Buyer, order type and CPV division come from the newest version of the notice, the day of
@@ -255,6 +267,57 @@ without a notice number is placed by its own date, and a repeated one cannot be 
 The gaps are not random: lots without a usable notice have one offer more often. Compare
 `used_single_offer_share` with `unused_single_offer_share`, both over lots, and show the coverage next
 to any figure of a buyer.
+
+## Returns of failed procedures
+
+A procedure that failed is often announced again. These tables use the procedures of `buyer_outcome`,
+in the same window, of buyers with a NIP.
+
+- The reason is `no_offers` when all lots were cancelled under art. 255 pkt 1, `over_budget` when all
+  were under pkt 3, and `awarded` when all lots were awarded, which is the comparison. A procedure
+  with lots that ended differently, or for another reason, takes no part.
+- A return is the earliest other contract notice of the same buyer NIP with the same 8-digit CPV code,
+  dated from 7 days before to 90 days after the first result, both included. A notice has the date of
+  its first version and the buyer and code of its newest. Nothing proves that it is the same
+  purchase: a buyer that often buys under one code returns by chance, hence the comparison with
+  `awarded`. A new notice under another code is missed.
+- A procedure is settled when the 90 days after its first result are within the data. The data ends
+  at the newest contract notice or the newest result, whichever is earlier.
+- `return_rate` and `buyer_return` count settled procedures only. `buyer_return` leaves out buyers
+  without a row in `buyer`, so its sums can be below those of `return_rate`.
+- `open_return` lists the failed procedures that are neither settled nor announced again, of buyers
+  with a row in `buyer`. One without a CPV code stays until its 90 days are over, since its return
+  cannot be found.
+
+`open_return` is the ONE approved exception to publishing lot results as sums only. Its columns are
+the number of the contract notice, the buyer, the CPV code, the day and reason of the failure and the
+end of the wait. It holds no contractor, no lot and no number of offers. Another column, or another
+table with a row per procedure, needs a new approval of the owner.
+
+## Yearly purchases
+
+`purchase_calendar` forecasts from habit; the buyer has announced nothing.
+
+- A purchase is a buyer NIP and a CPV class, the first 5 digits of the code. Its day in a year is
+  that of its first contract notice of the calendar year.
+- It is steady over three consecutive years with a notice in each, at most 6 notices in the three
+  together, and first notices at most 45 days of the year apart. The expected day is the middle one.
+- The base years are the last three full years. From 1 December on the running year counts as one, so
+  the forecast is then for the next year; a first notice later that December changes it.
+- Left out are purchases already announced in the forecast year, those whose expected day is more
+  than 30 days before the newest contract notice, and buyers without a row in `buyer`.
+- `calendar_accuracy` applies the same rule to each past year that has three base years in the data:
+  `forecasts` made, `hit_30` with the first notice within 30 days of the expected day, and `returned`
+  with any notice in the year. It covers all buyers with a NIP, also those without a row in `buyer`.
+  From 1 December on the running year has a row too, whose `hit_30` and `returned` can still rise.
+
+Known limits:
+
+- The end of the year is not wrapped: a purchase announced in late December of one year and early
+  January of another looks almost a year apart and is not found.
+- The limits of 7, 30, 45 and 90 days and of 6 notices were chosen while looking at the same data
+  that the rates are measured on, so the rates of `return_rate` and `calendar_accuracy` can be a
+  little too good. The numbers are in `transform/dbt_project.yml`.
 
 ## Links to companies
 

@@ -25,7 +25,7 @@ _TYPED = {
     "masked_records dropped_by_filter unreadable out_of_range_values older_filter_files "
     "procedures lots awarded_lots offer_lots single_offer_lots cancelled_lots no_offer_lots "
     "over_budget_lots without_notice_number notice_not_found without_buyer buyer_without_award "
-    "used",
+    "used returned_30 returned_90 failed_procedures test_year forecasts hit_30 returned",
     "double": "single_offer_share similar_single_offer_share cancelled_share "
     "similar_cancelled_share no_offer_share similar_no_offer_share over_budget_share "
     "similar_over_budget_share median_days similar_median_days used_single_offer_share "
@@ -33,7 +33,8 @@ _TYPED = {
     "decimal(20, 2)": "value eu_amount summable_value total_value total_eu_amount "
     "summable_eu_amount summable_company_value",
     "date": "registered_on published_on awarded_on concluded_on started_on ended_on month "
-    "first_date last_date first_result_on last_result_on",
+    "first_date last_date first_result_on last_result_on cancelled_on return_until first_on_1 "
+    "first_on_2 first_on_3 expected_on",
     "boolean": "joint_bid framework",
 }
 TYPES = {column: kind for kind, columns in _TYPED.items() for column in columns.split()}

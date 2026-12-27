@@ -1,4 +1,10 @@
-"""Copy the mart tables, and nothing else, into the file the portal reads."""
+"""Copy the mart tables, and nothing else, into the file the portal reads.
+
+BZP lot results are published as sums only, with ONE approved exception: ``open_return`` has a row
+per failed procedure that has not come back yet. It gives the notice number, buyer, CPV code, day,
+reason and end of the wait, and never a contractor, a lot or a number of offers. Another column or
+another table with a row per procedure needs a new approval of the owner.
+"""
 
 from __future__ import annotations
 
@@ -38,6 +44,14 @@ ALLOWED: dict[str, tuple[str, ...]] = {
         *("lots", "without_notice_number", "notice_not_found", "without_buyer"),
         *("buyer_without_award", "used", "used_single_offer_share", "unused_single_offer_share"),
     ),
+    "return_rate": ("reason", "procedures", "returned_30", "returned_90"),
+    "buyer_return": ("buyer_id", "failed_procedures", "returned_90"),
+    # The approved exception of the module docstring: do not add a column.
+    "open_return": ("notice_number", "buyer_id", "cpv", "cancelled_on", "reason", "return_until"),
+    "purchase_calendar": (
+        *("buyer_id", "cpv_class", "first_on_1", "first_on_2", "first_on_3", "expected_on"),
+    ),
+    "calendar_accuracy": ("test_year", "forecasts", "hit_30", "returned"),
     "grant": (
         *("grant_id", "contract_number", "programme", "fund", "beneficiary_name"),
         *("beneficiary_krs", "beneficiary_probable_krs", "started_on", "ended_on", "value"),

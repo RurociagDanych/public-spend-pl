@@ -30,6 +30,26 @@ models:
         data_tests: [not_null, unique]
       - name: first_result_on
         data_tests: [not_null]
+  - name: int_bzp_notice
+    description: >
+      One row per BZP contract notice without its version: content of the newest version, day of the
+      earliest.
+    columns:
+      - name: notice_key
+        data_tests: [not_null, unique]
+      - name: announced_on
+        data_tests: [not_null]
+  - name: int_bzp_return
+    description: >
+      Procedures of the window of buyer_outcome that ended one way for all lots, with the day the
+      purchase came back.
+    columns:
+      - name: notice_key
+        data_tests: [not_null, unique]
+      - name: settled
+        data_tests: [not_null]
+  - name: int_steady_purchase
+    description: One row per buyer, CPV class and year that three steady years before it forecast.
   - name: int_landed_file
     description: One row per landing file of this build with the day it covers.
 
@@ -258,6 +278,128 @@ models:
           offers; over lots, not procedures. Null without such a lot.
       - name: unused_single_offer_share
         description: The same share of the lots left out; the gaps are not random.
+
+  - name: return_rate
+    description: >
+      Three rows, one per reason: how often a purchase was announced again after its BZP procedure
+      ended. Only procedures whose lots all ended the same way, whose first result is in the window
+      of buyer_outcome and whose 90 days after it lie within the data.
+    columns:
+      - name: reason
+        description: >
+          no_offers (all lots cancelled under art. 255 pkt 1), over_budget (all under pkt 3) or
+          awarded (all lots), which is the comparison.
+        data_tests:
+          - not_null
+          - unique
+          - accepted_values:
+              arguments:
+                values: [awarded, no_offers, over_budget]
+      - name: procedures
+        description: Procedures that ended this way; zero without data.
+      - name: returned_30
+        description: >
+          Those with another notice of the same buyer and 8-digit CPV code from 7 days before to 30
+          days after the first result.
+      - name: returned_90
+        description: The same up to 90 days after the first result; includes returned_30.
+
+  - name: buyer_return
+    description: >
+      One row per buyer with a failed procedure that return_rate counts. Failed means no_offers or
+      over_budget. Buyers without a NIP or without a row in buyer are left out.
+    columns:
+      - name: buyer_id
+        description: Key of buyer.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('buyer')
+                field: buyer_id
+      - name: failed_procedures
+        description: Failed procedures whose 90 days after the first result lie within the data.
+      - name: returned_90
+        description: Those announced again within the 90 days.
+
+  - name: open_return
+    description: >
+      One row per failed procedure that was not announced again and whose 90 days are not over
+      within the data. The one approved exception to publishing lot results as sums only: it holds no
+      contractor, lot or number of offers, and none may be added.
+    columns:
+      - name: notice_number
+        description: Number of the newest version of the contract notice, for the official link.
+        data_tests: [not_null, unique]
+      - name: buyer_id
+        description: Key of buyer; buyers without a row there are left out.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('buyer')
+                field: buyer_id
+      - name: cpv
+        description: >
+          Code of the subject in the EU procurement vocabulary; null when the notice gives none, and
+          then no return can be found.
+      - name: cancelled_on
+        description: Day of the first result.
+      - name: reason
+        description: no_offers or over_budget, as in return_rate.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [no_offers, over_budget]
+      - name: return_until
+        description: Last day on which a new notice counts as a return, 90 days after cancelled_on.
+
+  - name: purchase_calendar
+    description: >
+      One row per buyer and CPV class announced in each of the last three base years around the same
+      day and not yet in the year after. A forecast from habit, not an announcement of the buyer.
+      From 1 December on the running year is the newest base year.
+    columns:
+      - name: buyer_id
+        description: Key of buyer, unique together with cpv_class.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('buyer')
+                field: buyer_id
+      - name: cpv_class
+        description: First five digits of the CPV code.
+        data_tests: [not_null]
+      - name: first_on_1
+        description: First notice of the oldest base year.
+      - name: first_on_2
+        description: First notice of the middle base year.
+      - name: first_on_3
+        description: First notice of the newest base year.
+      - name: expected_on
+        description: >
+          The middle of the three days of the year, in the year after the base years. Rows more than
+          30 days past it at the newest notice are left out.
+        data_tests: [not_null]
+
+  - name: calendar_accuracy
+    description: >
+      One row per past year with three base years in the data: what the rule of purchase_calendar
+      would have forecast for it. Covers all buyers with a NIP, also those without a row in buyer.
+      From 1 December on the running year has a row too, whose hit_30 and returned can still rise.
+    columns:
+      - name: test_year
+        description: The year forecast from the three before it.
+        data_tests: [not_null, unique]
+      - name: forecasts
+        description: Pairs of a buyer and CPV class that were steady in the three years before.
+      - name: hit_30
+        description: Forecasts whose first notice of the year came within 30 days of the expected day.
+      - name: returned
+        description: Forecasts with any notice in the year; includes hit_30.
 
   - name: grant
     description: >

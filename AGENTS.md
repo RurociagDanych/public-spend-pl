@@ -49,7 +49,10 @@ Setup enables the versioned hooks and downloads the pinned, checksum-verified gi
 - Unsure whether a name is a person's: mask. Unsure whether a party is a sole trader: name only.
 - Change a rule together with a test, and measure on real rows what it masks. Print counts only.
   Bump `FILTER_VERSION` in `filter.py` and `filter_version` in `transform/dbt_project.yml`.
-- Never log parsed values or response bodies. `lot_outcome` records are internal.
+- Never log parsed values or response bodies. `lot_outcome` records are internal: publish sums only.
+  The one approved exception is the mart `open_return`, a row per failed procedure not announced
+  again yet: notice number, buyer, CPV code, day, reason and end of the wait. Never a contractor,
+  lot or number of offers. Any other column or row per procedure needs a new owner approval.
 - Known limits: [remaining risk](docs/DATA_MODEL.md#remaining-risk).
 - `first_names.py` and `rare_names.py` come from the PESEL register list, see
   [their source](docs/DATA_SOURCES.md#first-names).
