@@ -235,7 +235,8 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         tag(
             "p",
             "Bez logowania, ciasteczek, śledzenia i skryptów. Aplikacja nie zapisuje adresów "
-            "IP ani wyszukiwanych haseł.",
+            "IP ani wyszukiwanych haseł, ale serwery pośredniczące mogą je zachować w swoich "
+            "dziennikach technicznych.",
         ),
         tag("h2", "Atrybucja"),
         tag("blockquote", "Sources: ", contractors and _REGISTERS, _ATTRIBUTION, lang="en"),
