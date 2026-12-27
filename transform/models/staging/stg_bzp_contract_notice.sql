@@ -8,7 +8,8 @@ select
     {{ field('cpv') }} as cpv,
     {{ amount('value') }} as value,
     {{ field('currency') }} as currency,
-    {{ party('buyer') }}
+    {{ party('buyer') }},
+    {{ field('buyer_voivodeship') }} as buyer_voivodeship
 from ({{ landing('bzp') }})
 where kind = 'contract_notice'
 -- The same notice is in two day files, see stg_bzp_award. One file can also hold it twice with other

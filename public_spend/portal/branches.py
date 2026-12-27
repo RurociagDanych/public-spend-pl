@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import re
-
-from public_spend.portal.cpv import cpv_name
+from public_spend.portal.choices import Choice, alphabetical
 
 _SHORT = {
     "03": "Rolnictwo i leśnictwo",
@@ -53,26 +51,7 @@ _SHORT = {
     "92": "Kultura, sport, rekreacja",
     "98": "Inne usługi",
 }
-# Sorting by code point would put every Polish letter after "z"; "{" and "|" are the next two.
-_ALPHABET = str.maketrans(
-    {
-        **{"ą": "a{", "ć": "c{", "ę": "e{", "ł": "l{", "ń": "n{"},
-        **{"ó": "o{", "ś": "s{", "ź": "z{", "ż": "z|"},
-    }
+
+BRANCHES = Choice(
+    parameter="b", label="Branże", removal="Usuń branżę", names=alphabetical(_SHORT)
 )
-
-
-def branch_name(division: str) -> str | None:
-    """The everyday name of a division, else its CPV name, None when there is no such division."""
-    if not re.fullmatch("[0-9]{2}", division):
-        return None
-    return _SHORT.get(division) or cpv_name(division)
-
-
-def by_name(divisions: set[str]) -> list[str]:
-    """Known divisions in the order of the Polish alphabet."""
-    names = {division: name for division in divisions if (name := branch_name(division))}
-    return sorted(names, key=lambda division: names[division].lower().translate(_ALPHABET))
-
-
-BRANCHES = tuple(by_name(set(_SHORT)))

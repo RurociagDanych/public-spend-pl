@@ -1,9 +1,10 @@
 """Copy the mart tables, and nothing else, into the file the portal reads.
 
 BZP lot results are published as sums only, with ONE approved exception: ``open_return`` has a row
-per failed procedure that has not come back yet. It gives the notice number, buyer, CPV code, day,
-reason and end of the wait, and never a contractor, a lot or a number of offers. Another column or
-another table with a row per procedure needs a new approval of the owner.
+per failed procedure that has not come back yet. It gives the notice number, buyer and its
+voivodeship, CPV code, day, reason and end of the wait, and never a contractor, a lot or a number
+of offers. Another column or another table with a row per procedure needs a new approval of the
+owner.
 """
 
 from __future__ import annotations
@@ -24,12 +25,14 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     ),
     "award": (
         *("award_id", "source", "notice_number", "lot_number", "cpv", "published_on"),
-        *("awarded_on", "concluded_on", "buyer_id", "winner_name", "winner_krs",
-          "winner_probable_krs", "joint_bid"),
+        *("awarded_on", "concluded_on", "buyer_id", "buyer_voivodeship"),
+        *("winner_name", "winner_krs", "winner_probable_krs", "joint_bid"),
         *("framework", "value", "currency", "summable_value"),
         *("summable_company_value", "value_status"),
     ),
-    "buyer": ("buyer_id", "name", "nip", "regon", "krs", "awards"),
+    "buyer": (
+        *("buyer_id", "name", "nip", "regon", "krs", "locality", "voivodeship", "awards"),
+    ),
     "buyer_outcome": (
         *("buyer_id", "procedures", "lots", "awarded_lots", "offer_lots", "single_offer_lots"),
         *("cancelled_lots", "no_offer_lots", "over_budget_lots"),
@@ -47,7 +50,10 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     "return_rate": ("reason", "procedures", "returned_30", "returned_90"),
     "buyer_return": ("buyer_id", "failed_procedures", "returned_90"),
     # The approved exception of the module docstring: do not add a column.
-    "open_return": ("notice_number", "buyer_id", "cpv", "cancelled_on", "reason", "return_until"),
+    "open_return": (
+        *("notice_number", "buyer_id", "buyer_voivodeship", "cpv", "cancelled_on", "reason"),
+        "return_until",
+    ),
     "purchase_calendar": (
         *("buyer_id", "cpv_class", "first_on_1", "first_on_2", "first_on_3", "expected_on"),
     ),

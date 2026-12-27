@@ -8,6 +8,12 @@ models:
         data_tests: [not_null, unique]
       - name: buyer_id
         data_tests: [not_null]
+  - name: int_buyer_seat
+    description: >
+      One row per buyer with a town or voivodeship on which at least 90% of its rows with one agree.
+    columns:
+      - name: buyer_id
+        data_tests: [not_null, unique]
   - name: int_award_row
     description: One row per award with its id, its links and what it says itself about its value.
   - name: int_award_in_ted
@@ -123,6 +129,11 @@ models:
               arguments:
                 to: ref('buyer')
                 field: buyer_id
+      - name: buyer_voivodeship
+        description: >
+          Voivodeship of the seat that the notice gives for the buyer, else that of buyer. Not the
+          place of the work. TED gives none, so its rows have only the second. Null when unknown
+          or masked.
       - name: winner_name
         description: Name as published, or [masked] for a natural person.
       - name: winner_krs
@@ -189,6 +200,15 @@ models:
               arguments:
                 to: ref('company')
                 field: krs
+      - name: locality
+        description: >
+          Town of the seat in its most frequent spelling, from the BZP award rows, or from TED for
+          a buyer without any. Null when none is stated, when less than 90% of the rows that state
+          one agree, as with branches, and for the masked group.
+      - name: voivodeship
+        description: >
+          Voivodeship of the seat by the same rule, from BZP only: always null for a buyer that
+          only TED knows.
       - name: awards
         description: >
           Rows in award, also those that enter no total. Zero when only corrected notices name the
@@ -340,6 +360,10 @@ models:
               arguments:
                 to: ref('buyer')
                 field: buyer_id
+      - name: buyer_voivodeship
+        description: >
+          Voivodeship of the seat that the notice gives for the buyer, else that of buyer; null when
+          neither is known.
       - name: cpv
         description: >
           Code of the subject in the EU procurement vocabulary; null when the notice gives none, and

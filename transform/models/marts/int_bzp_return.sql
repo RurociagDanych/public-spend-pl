@@ -5,6 +5,7 @@ with ended as (
         procedures.notice_key,
         notices.notice_number,
         notices.buyer_id,
+        notices.buyer_voivodeship,
         notices.cpv,
         case
             when procedures.awarded_lots = procedures.lots then 'awarded'

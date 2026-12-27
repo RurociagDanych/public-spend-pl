@@ -6,6 +6,7 @@ from datetime import date
 import pytest
 from test_portal import BUYER, ROWS, TODAY, _publish, get
 
+from public_spend.portal import text
 from public_spend.portal.app import Portal
 from public_spend.portal.style import CSS
 from public_spend.privacy import MASKED
@@ -209,6 +210,59 @@ def test_a_result_names_its_number_and_escapes_the_name(publish):
     assert "Nie łączymy ich po samej nazwie" in body
     assert '<a href="/zamawiajacy" aria-current="page">' in body
     assert "&quot;&gt;&lt;i&gt;" in get(app, "/zamawiajacy", "q=%22%3E%3Ci%3E")[1]
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_the_seat_tells_buyers_of_one_name_apart(tmp_path, contractors):
+    path = tmp_path / "portal.duckdb"
+    seats = [
+        {"locality": "Łąka <i>", "voivodeship": "śląskie"},
+        {"locality": "Łąka"},
+        {"voivodeship": "opolskie"},
+        {},
+    ]
+    buyers = [
+        {"buyer_id": f"name:{n}", "name": "Gmina Łąka", "awards": 9 - n} | seat
+        for n, seat in enumerate(seats)
+    ]
+    _publish(path, ROWS | {"buyer": buyers})
+    app = Portal(path, today=lambda: TODAY, contractors=contractors)
+    shown = ["Łąka &lt;i&gt;, woj. śląskie", "Łąka", "woj. opolskie"]
+    found = get(app, "/zamawiajacy", "q=laka")[1]
+    facts = re.findall(r'<p class="facts"><span>(.*?)</span>', found)
+    # The second one is the only one whose town is the whole query.
+    assert facts == [shown[1], shown[0], shown[2], "bez numeru w ogłoszeniu"]
+    pages = [get(app, f"/zamawiajacy/name:{n}")[1] for n in range(4)]
+    assert [re.findall(r"<dt>Siedziba</dt><dd>(.*?)</dd>", page) for page in pages] == [
+        *([seat] for seat in shown),
+        [],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("q=laka", ["name:3", "name:2", "name:1", "name:4"]),
+        ("q=GMINA++%C5%81%C4%85ka", ["name:4", "name:1"]),
+        ("q=gmina", ["name:1", "name:4"]),
+    ],
+)
+def test_a_whole_name_or_town_stands_first(publish, query, found):
+    buyers = [
+        {"buyer_id": "name:1", "name": "Gmina Łąka Wielka", "awards": 9},
+        {"buyer_id": "name:2", "name": "Szkoła Łąka", "locality": "ŁĄKA", "awards": 2},
+        {"buyer_id": "name:3", "name": "Łąka", "awards": 3},
+        {"buyer_id": "name:4", "name": "Gmina Łąka", "locality": "Inna", "awards": 1},
+    ]
+    assert _found(get(publish(buyer=buyers), "/zamawiajacy", query)[1]) == found
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_the_data_page_says_once_what_the_seat_is(tmp_path, contractors):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS)
+    body = get(Portal(path, today=lambda: TODAY, contractors=contractors), "/dane")[1]
+    assert body.count(text.SEAT_NOTE) == 1 and "co najmniej 90% jego pozycji" in body
 
 
 def test_the_search_pages_and_asks_for_three_characters(publish):

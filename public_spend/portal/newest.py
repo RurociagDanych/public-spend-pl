@@ -9,10 +9,11 @@ from itertools import groupby
 from urllib.parse import quote, urlencode
 
 from public_spend.portal import layout, records, returns, text
-from public_spend.portal.branches import BRANCHES, branch_name, by_name
+from public_spend.portal.branches import BRANCHES
 from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
+from public_spend.portal.regions import REGIONS, region
 from public_spend.privacy import MASKED
 
 PATH = "/najnowsze"
@@ -31,6 +32,8 @@ _SOURCES = {
     "bzp": "BZP, przetargi krajowe",
     "ted": "TED, duże przetargi ogłaszane w całej UE",
 }
+# Each is a field of ``Filters`` with the chosen values and one of a row with its own values.
+_CHOICES = {"branches": BRANCHES, "regions": REGIONS}
 
 # One row per notice and buyer of the period. Amounts are added within one currency: PLN when the
 # notice has any, as currencies cannot be compared. The amount of a joint partner is already in the
@@ -38,8 +41,8 @@ _SOURCES = {
 _AWARDS = """
 with picked as materialized (
     select a.source, coalesce(a.notice_number, a.award_id) as notice, a.notice_number, a.buyer_id,
-        b.name as buyer_name, a.published_on, a.lot_number, left(a.cpv, 8) as code, a.currency,
-        a.value, a.summable_value, a.value_status
+        b.name as buyer_name, b.locality as buyer_locality, a.buyer_voivodeship, a.published_on,
+        a.lot_number, left(a.cpv, 8) as code, a.currency, a.value, a.summable_value, a.value_status
     from award as a join buyer as b on b.buyer_id = a.buyer_id
     where a.published_on > ? and b.name <> ?
 ),
@@ -69,6 +72,7 @@ heading as (
 )
 select p.source, p.buyer_id, t.currency, t.amount, h.code, h.codes, h.divisions,
     any_value(p.notice_number) as notice_number, any_value(p.buyer_name) as buyer_name,
+    any_value(p.buyer_locality) as buyer_locality, min(p.buyer_voivodeship) as buyer_voivodeship,
     max(p.published_on) as published_on, count(distinct p.lot_number) as lots,
     bool_or(p.value is not null) as priced,
     bool_or(
@@ -93,6 +97,7 @@ class Filters:
     minimum: str = ""
     reason: str = ""
     branches: tuple[str, ...] = ()
+    regions: tuple[str, ...] = ()
 
     @classmethod
     def read(cls, parameters: dict[str, list[str]]) -> Filters:
@@ -107,7 +112,7 @@ class Filters:
             known("dni", _DAYS),
             known("od", _MINIMUM),
             known("powod", _REASONS),
-            tuple(by_name(set(parameters.get("b", [])))),
+            **{field: choice.read(parameters) for field, choice in _CHOICES.items()},
         )
 
     def parameters(self) -> dict[str, object]:
@@ -116,13 +121,21 @@ class Filters:
             own = {"dni": self.days if self.days != "7" else "", "od": self.minimum}
         else:
             own = {"widok": RETURNS, "powod": self.reason}
-        own["b"] = self.branches
+        own |= {choice.parameter: getattr(self, field) for field, choice in _CHOICES.items()}
         return {name: value for name, value in own.items() if value}
 
     def address(self) -> str:
         """The address of the first page with these filters."""
         query = urlencode(self.parameters(), doseq=True)
         return f"{PATH}?{query}" if query else PATH
+
+    def accept(self, row: dict) -> bool:
+        """Whether ``row`` has a chosen value of every choice in which something is chosen."""
+        for field in _CHOICES:
+            chosen = getattr(self, field)
+            if chosen and not set(chosen) & set(row[field]):
+                return False
+        return True
 
 
 def newest(reader: Reader, parameters: dict[str, list[str]], current: int, today: date) -> Html:
@@ -132,7 +145,7 @@ def newest(reader: Reader, parameters: dict[str, list[str]], current: int, today
     # A period holds a few thousand short rows, so one query serves the counts and every page.
     if filters.view == RETURNS:
         found = [
-            row | {"divisions": [row["cpv"][:2]] if row["cpv"] else []}
+            row | {"branches": [row["cpv"][:2]] if row["cpv"] else []}
             for row in returns.waiting(reader, today)
             if filters.reason in ("", row["reason"])
         ]
@@ -140,13 +153,19 @@ def newest(reader: Reader, parameters: dict[str, list[str]], current: int, today
         found = []
     else:
         found = [
-            row
+            row | {"branches": row["divisions"] or []}
             for row in reader.rows(_AWARDS, last - timedelta(days=int(filters.days)), MASKED)
             if _reaches(row, filters.minimum)
         ]
-    counts = Counter(division for row in found for division in row["divisions"] or ())
-    chosen = set(filters.branches)
-    listed = [row for row in found if not chosen or chosen & set(row["divisions"] or ())]
+    found = [row | {"regions": [region(row["buyer_voivodeship"])]} for row in found]
+    # A count says what ticking the box would find, so it follows the other filters only.
+    counts = {}
+    for field in _CHOICES:
+        others = replace(filters, **{field: ()})
+        counts[field] = Counter(
+            value for row in found if others.accept(row) for value in row[field]
+        )
+    listed = [row for row in found if filters.accept(row)]
     return join(
         tag("h1", "Najnowsze"),
         tag(
@@ -176,7 +195,9 @@ def _tabs(filters: Filters) -> Html:
             tag(
                 "a",
                 label,
-                href=Filters(view=view, branches=filters.branches).address(),
+                href=Filters(
+                    view=view, branches=filters.branches, regions=filters.regions
+                ).address(),
                 aria_current="page" if view == filters.view else None,
             ),
         )
@@ -200,7 +221,7 @@ def _select(label: str, name: str, options: dict[str, str], chosen: str) -> Html
     )
 
 
-def _form(filters: Filters, counts: Counter) -> Html:
+def _form(filters: Filters, counts: dict[str, Counter]) -> Html:
     if filters.view == RETURNS:
         own = [
             tag("input", type="hidden", name="widok", value=RETURNS),
@@ -212,20 +233,13 @@ def _form(filters: Filters, counts: Counter) -> Html:
             _select("Ostatnie", "dni", ordered, filters.days),
             _select("Kwota", "od", _MINIMUM, filters.minimum),
         ]
-    names = [branch_name(division) for division in filters.branches]
-    if len(names) > 2:
-        summary = f"wybrane: {len(names)}"
-    else:
-        summary = " i ".join(names) or "wszystkie"
     return tag(
         "form",
         tag("div", own, class_="row"),
-        # Always closed: the summary and the links above the list tell what is chosen.
-        tag(
-            "details",
-            tag("summary", tag("strong", "Branże: "), summary),
-            tag("ul", [_choice(d, d in filters.branches, counts[d]) for d in BRANCHES]),
-        ),
+        [
+            choice.field(getattr(filters, field), counts[field])
+            for field, choice in _CHOICES.items()
+        ],
         tag("button", "Pokaż", type="submit"),
         action=PATH,
         method="get",
@@ -233,44 +247,21 @@ def _form(filters: Filters, counts: Counter) -> Html:
     )
 
 
-def _choice(division: str, chosen: bool, count: int) -> Html:
-    return tag(
-        "li",
-        tag(
-            "label",
-            tag(
-                "input",
-                type="checkbox",
-                name="b",
-                value=division,
-                checked="" if chosen else None,
-            ),
-            branch_name(division),
-            tag("span", text.number(count)),
-        ),
-    )
-
-
 def _chosen(filters: Filters) -> Html | None:
-    if not filters.branches:
+    links = []
+    for field, choice in _CHOICES.items():
+        chosen = getattr(filters, field)
+        for value in chosen:
+            rest = tuple(other for other in chosen if other != value)
+            links.append(choice.removal_link(value, replace(filters, **{field: rest}).address()))
+    if not links:
         return None
-    links = [
-        tag(
-            "a",
-            f"{branch_name(division)} ×",
-            href=replace(
-                filters, branches=tuple(d for d in filters.branches if d != division)
-            ).address(),
-            aria_label=f"Usuń branżę: {branch_name(division)}",
-        )
-        for division in filters.branches
-    ]
-    links.append(tag("a", "wyczyść", href=replace(filters, branches=()).address()))
+    links.append(tag("a", "wyczyść", href=replace(filters, branches=(), regions=()).address()))
     return tag(
         "nav",
         tag("ul", [tag("li", link) for link in links]),
         class_="chips",
-        aria_label="Wybrane branże",
+        aria_label="Wybrane branże i województwa",
     )
 
 
@@ -279,7 +270,7 @@ def _results(filters: Filters, rows: list[dict], current: int) -> Html:
         others = "i powodu" if filters.view == RETURNS else "lub kwoty albo z dłuższym okresem"
         return layout.empty(
             "Nic nie pasuje do tych filtrów.",
-            f"Spróbuj z mniejszą liczbą filtrów, na przykład bez branży {others}.",
+            f"Spróbuj z mniejszą liczbą filtrów, na przykład bez branży, województwa {others}.",
         )
     count = len(rows)
     current, limit, offset = layout.page_slice(current, count)
@@ -311,7 +302,13 @@ def _subject(code: str | None) -> str:
 
 
 def _buyer(row: dict) -> Html:
-    return tag("a", row["buyer_name"], href=f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}")
+    link = tag("a", row["buyer_name"], href=f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}")
+    return join(link, row["buyer_locality"] and f", {row['buyer_locality']}")
+
+
+def _region(row: dict) -> str | None:
+    # Apart from the town: the notice of a branch can name another voivodeship than its buyer.
+    return text.seat(None, row["buyer_voivodeship"])
 
 
 def _award(row: dict) -> Html:
@@ -331,6 +328,7 @@ def _award(row: dict) -> Html:
         amount,
         status,
         _buyer(row),
+        _region(row),
         _SOURCES[row["source"]],
         lots > 1 and f"{text.number(lots)} {text.plural(lots, 'część', 'części', 'części')}",
         records.notice_link(row["source"], row["notice_number"]),
@@ -344,6 +342,7 @@ def _return(row: dict) -> Html:
         returns.REASONS[row["reason"]],
         f"Może wrócić do {text.day(row['return_until'])}",
         _buyer(row),
+        _region(row),
         f"unieważniony {text.day(row['cancelled_on'])}",
         records.notice_link("bzp", row["notice_number"]),
         None if row["cpv"] else returns.NO_CODE,
@@ -358,10 +357,12 @@ def _notes(filters: Filters) -> Html:
             "jeszcze nie ogłosił ponownie. Nowsze ogłoszenie mogło się już ukazać.",
             "Ten sam zamawiający i kod CPV nie dowodzą, że to ten sam zakup.",
             "Postępowanie bez kodu CPV nie należy do żadnej branży.",
+            text.SEAT_NOTE,
         )
     return layout.notes(
         "Ogłoszenie na kilka branż znajdziesz w każdej z nich, a kwota zawsze dotyczy całego "
         "ogłoszenia.",
+        text.SEAT_NOTE,
         "Okres liczymy wstecz od najnowszego dnia w danych, a nie od dzisiaj.",
         "Kwot w innych walutach nie przeliczamy: stoją za kwotami w złotych, a filtr kwoty je "
         "pomija.",

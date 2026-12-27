@@ -10,9 +10,11 @@ from test_portal_forecasts import _open
 
 from public_spend.portal import text
 from public_spend.portal.app import MAX_QUERY_STRING, Portal
-from public_spend.portal.branches import BRANCHES, branch_name
+from public_spend.portal.branches import BRANCHES
 from public_spend.portal.cpv import cpv_name
+from public_spend.portal.regions import REGIONS, region
 from public_spend.privacy import MASKED
+from public_spend.privacy.values import voivodeship
 
 PATH = "/najnowsze"
 OTHER = "nip:0000000001"
@@ -70,9 +72,9 @@ def _amounts(body: str) -> list[str]:
     return re.findall(r'<p class="amount">(.*?)</p>', body)
 
 
-def _counts(body: str) -> dict[str, int]:
-    found = re.findall(r'name="b" value="(\d\d)"[^>]*>[^<]*<span>(\d+)</span>', body)
-    return {division: int(count) for division, count in found if count != "0"}
+def _counts(body: str, name: str = "b") -> dict[str, int]:
+    found = re.findall(rf'name="{name}" value="([^"]+)"[^>]*>[^<]*<span>(\d+)</span>', body)
+    return {value: int(count) for value, count in found if count != "0"}
 
 
 def test_an_entry_is_a_whole_notice_of_a_buyer(page):
@@ -199,11 +201,84 @@ def test_a_category_without_entries_can_still_be_chosen(page):
 
 
 def test_categories_follow_the_polish_alphabet():
-    names = [branch_name(division) for division in BRANCHES]
+    names = list(BRANCHES.names.values())
     assert len(names) == 45 and names[0] == "Administracja publiczna"
     assert names[-2:] == ["Zieleń i usługi leśne", "Żywność"]
     assert names.index("Sprzęt telekomunikacyjny") < names.index("Szkolenia i edukacja")
-    assert branch_name("99") is None and branch_name("٤٥") is None
+    # A division without a name could be neither chosen nor counted.
+    known = {f"{number:02}" for number in range(100) if cpv_name(f"{number:02}000000")}
+    assert set(BRANCHES.names) == known
+
+
+def test_voivodeships_follow_the_polish_alphabet_with_the_unknown_last():
+    names = list(REGIONS.names.values())
+    assert len(names) == 17 and names[-1] == "nieznane"
+    assert names[2:7] == ["lubelskie", "lubuskie", "łódzkie", "małopolskie", "mazowieckie"]
+    assert names[10:13] == ["pomorskie", "śląskie", "świętokrzyskie"]
+    # The spelling is that of the filter, whose values the marts hold.
+    assert [voivodeship(name) for name in names[:-1]] == names[:-1]
+    assert [region(name) for name in names[:-1]] == list(REGIONS.names)[:-1]
+    assert all(re.fullmatch("[a-z-]+", value) for value in REGIONS.names)
+    assert region(None) == "brak"
+
+
+REGIONAL = [
+    _lot(1, 1, 90, buyer_voivodeship="śląskie"),
+    _lot(2, 1, 80, FOOD, buyer_voivodeship="śląskie"),
+    _lot(3, 1, 70, FOOD, buyer_voivodeship="łódzkie", buyer_id=OTHER),
+    _lot(4, 1, 60, DESIGN),
+]
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_several_voivodeships_find_entries_of_any(page, contractors):
+    def numbers(query: str) -> list[int]:
+        return _numbers(page(query, contractors, award=REGIONAL))
+
+    assert numbers("w=slaskie") == [1, 2] and numbers("w=slaskie&w=lodzkie") == [1, 2, 3]
+    assert numbers("w=brak") == [4] and numbers("w=brak&w=lodzkie") == [3, 4]
+    assert numbers("w=slaskie&b=15") == [2] and numbers("w=opolskie") == []
+
+
+def test_each_count_follows_the_other_filters_only(page):
+    plain = page(award=REGIONAL)
+    assert _counts(plain, "w") == {"lodzkie": 1, "slaskie": 2, "brak": 1}
+    body = page("w=slaskie&b=15", award=REGIONAL)
+    assert _counts(body, "w") == {"lodzkie": 1, "slaskie": 1}
+    assert _counts(body) == {"45": 1, "15": 1}
+    assert _counts(page("w=slaskie&od=100000", award=REGIONAL), "w") == {}
+
+
+def test_chosen_voivodeships_are_named_linked_and_kept_by_the_views(page):
+    body = page("w=brak&w=lodzkie&b=15", award=REGIONAL)
+    assert "<strong>Województwo: </strong>łódzkie i nieznane</summary>" in body
+    assert f'<a href="{PATH}?b=15&w=brak" aria-label="Usuń województwo: łódzkie">' in body
+    assert ">woj. łódzkie ×</a>" in body and ">woj. nieznane ×</a>" in body
+    assert f'<a href="{PATH}?w=lodzkie&w=brak" aria-label="Usuń branżę: Żywność">' in body
+    assert f'<a href="{PATH}">wyczyść</a>' in body
+    assert f'<a href="{PATH}?widok=wroci&b=15&w=lodzkie&w=brak">Może wrócić</a>' in body
+    assert "bez branży, województwa lub kwoty" in page("w=opolskie", award=REGIONAL)
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+@pytest.mark.parametrize("view", ["udzielone", "wroci"])
+def test_an_entry_shows_its_voivodeship_and_the_town_of_its_buyer(page, contractors, view):
+    buyers = [
+        BUYERS[0] | {"locality": "Miasto <Testowe>", "voivodeship": "opolskie"},
+        *BUYERS[1:],
+    ]
+    # The first notice is of a branch in another voivodeship than its buyer.
+    awards = [_lot(1, 1, 9, buyer_voivodeship="lubuskie"), _lot(2, 1, 8, buyer_id=OTHER)]
+    returns = [_open(1, buyer_voivodeship="lubuskie"), _open(2, buyer_id=OTHER)]
+    tables = {"buyer": buyers, "award": awards, "open_return": returns}
+    body = page(f"widok={view}", contractors, **tables)
+    assert "Gmina Testowa</a>, Miasto <Testowe></span><span>woj. lubuskie</span>" in body
+    # An unknown one is left out of the entry; the filter still finds it.
+    assert "Szpital <Testowy></a></span><span>" in body and "województwo nieznane" not in body
+    assert "woj. opolskie" not in body and body.count(text.SEAT_NOTE) == 1
+    one = page(f"widok={view}&w=lubuskie", contractors, **tables)
+    assert (_numbers(one), _returned(one)) == (([1], []) if view == "udzielone" else ([], [1]))
+    assert _counts(one, "w") == {"lubuskie": 1, "brak": 1}
 
 
 @pytest.mark.parametrize("contractors", [False, True])
@@ -273,10 +348,10 @@ def test_a_later_award_under_the_same_code_is_marked_and_stands_last(page, path)
 
 def test_paging_keeps_every_filter(page):
     awards = [_lot(n, 1, 200_000 + n, (ROADS, FOOD)[n % 2]) for n in range(1, 31)]
-    first = page("b=45&b=15&dni=30&od=100000", award=awards)
+    first = page("w=brak&w=slaskie&b=45&b=15&dni=30&od=100000", award=awards)
     assert "30 ogłoszeń</h2>" in first and "Strona 1 z 2" in first
     link = re.search(r'<a href="/najnowsze\?([^"#]+)#s">Następna', first)[1]
-    assert link == "dni=30&od=100000&b=45&b=15&s=2" and 'id="s"' in first
+    assert link == "dni=30&od=100000&b=45&b=15&w=slaskie&w=brak&s=2" and 'id="s"' in first
     second = page(link, award=awards)
     assert _numbers(first) + _numbers(second) == list(range(30, 0, -1))
     assert "Strona 2 z 2" in page(link.replace("s=2", "s=999"), award=awards)
@@ -288,7 +363,8 @@ def test_paging_keeps_every_filter(page):
         "widok=x&dni=8&od=5&powod=y&b=99&s=0",
         "dni=-3&od=1e9&b=4&b=455&b=ab&s=-1",
         "dni=%00&od=%27+or+1%3D1+--&b=%27&b=%D9%A4%D9%A5&s=x",
-        "dni=&od=&b=&widok=&s=&%FF=%FF&&&=",
+        "dni=&od=&b=&w=&widok=&s=&%FF=%FF&&&=",
+        "w=%C5%9Bl%C4%85skie&w=SLASKIE&w=nieznane&w=slaskie%00&w=%27",
     ],
 )
 def test_malformed_parameters_fall_back_to_the_defaults(page, query):
@@ -296,10 +372,12 @@ def test_malformed_parameters_fall_back_to_the_defaults(page, query):
     assert page(query, award=awards) == page(award=awards)
 
 
-def test_every_category_fits_in_one_address(page):
-    query = "widok=udzielone&dni=30&od=10000000&" + "&".join(f"b={d}" for d in BRANCHES)
+def test_every_choice_fits_in_one_address(page):
+    ticked = [f"{c.parameter}={value}" for c in (BRANCHES, REGIONS) for value in c.names]
+    query = "&".join(["widok=udzielone&dni=30&od=10000000", *ticked])
     assert len(query) + len("&s=100000") < MAX_QUERY_STRING
-    assert "wybrane: 45" in page(query, award=[_lot(1, 1, 5)])
+    body = page(query, award=[_lot(1, 1, 5)])
+    assert "wybrane: 45" in body and "wybrane: 17" in body
 
 
 @pytest.mark.parametrize("query", ["", "widok=wroci"])

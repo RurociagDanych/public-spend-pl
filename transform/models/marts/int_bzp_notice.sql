@@ -4,6 +4,7 @@ select
     {{ notice_key('notice_number') }} as notice_key,
     notice_number,
     'nip:' || buyer_nip as buyer_id,
+    buyer_voivodeship,
     order_type,
     cpv,
     min(published_on) over (

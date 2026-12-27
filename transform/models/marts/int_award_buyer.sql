@@ -10,6 +10,8 @@ with rows as (
         buyer_name as name,
         buyer_nip as nip,
         buyer_regon as regon,
+        buyer_locality as locality,
+        {{ 'buyer_voivodeship' if source == 'bzp' else 'null::varchar' }} as voivodeship,
         published_on
     from {{ ref('stg_' ~ source ~ '_award') }}
     {% if not loop.last %}union all{% endif %}
@@ -36,6 +38,9 @@ select
     rows.name,
     coalesce(rows.nip, regon_nip.nip) as nip,
     rows.regon,
+    -- The filter already lands neither for a masked buyer.
+    case when not {{ is_masked('rows.name') }} then rows.locality end as locality,
+    case when not {{ is_masked('rows.name') }} then rows.voivodeship end as voivodeship,
     rows.published_on
 from rows
 left join regon_nip on rows.regon = regon_nip.regon

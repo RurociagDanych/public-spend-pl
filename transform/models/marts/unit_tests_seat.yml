@@ -1,0 +1,108 @@
+version: 2
+
+# The town and voivodeship of a buyer, see docs/DATA_MODEL.md. A row states only the columns its
+# case needs; the others are null.
+unit_tests:
+  - name: buyer_seat
+    description: >
+      The most frequent value holds from 90% of the rows that state one. TED speaks only for a buyer
+      without a BZP row. Each buyer is one case.
+    model: int_buyer_seat
+    given:
+      - input: ref('int_award_buyer')
+        format: sql
+        rows: |
+          -- Exactly 90%, and rows without a value do not count against it.
+          select 'bzp' as source, 'at_limit' as buyer_id, 'Testowo' as locality, 'opolskie' as voivodeship from range(9)
+          union all select 'bzp', 'at_limit', 'Inne', 'lubuskie'
+          union all select 'bzp', 'at_limit', null, null from range(5)
+          -- 8 of 9 is less.
+          union all select 'bzp', 'below_limit', 'Testowo', 'opolskie' from range(8)
+          union all select 'bzp', 'below_limit', 'Inne', 'lubuskie'
+          -- Branches in several towns of one voivodeship, and in several voivodeships.
+          union all select 'bzp', 'branches', 'Testowo ' || i, 'opolskie' from range(4) as t(i)
+          union all select 'bzp', 'nationwide', 'Testowo ' || i, 'region ' || i from range(16) as t(i)
+          -- One town in three spellings: together 100%, shown as written most often.
+          union all select 'bzp', 'spellings', 'ŁĄKA', 'opolskie' from range(2)
+          union all select 'bzp', 'spellings', ' Łąka ', 'opolskie' from range(3)
+          union all select 'bzp', 'spellings', 'łąka', 'opolskie'
+          union all select 'bzp', 'equal_spellings', 'Testowo', null
+          union all select 'bzp', 'equal_spellings', 'TESTOWO', null
+          union all select 'ted', 'only_ted', 'Testowo', null from range(9)
+          union all select 'ted', 'only_ted', 'Inne', null
+          union all select 'ted', 'only_ted_mixed', 'Testowo', null
+          union all select 'ted', 'only_ted_mixed', 'Inne', null
+          -- BZP decides, also when it states less than TED or nothing.
+          union all select 'bzp', 'both', 'Testowo', 'opolskie'
+          union all select 'ted', 'both', 'Inne', null from range(20)
+          union all select 'bzp', 'silent_bzp', null, null
+          union all select 'ted', 'silent_bzp', 'Testowo', null
+          union all select 'bzp', 'none', ' ', null
+    expect:
+      rows:
+        - {buyer_id: at_limit, locality: Testowo, voivodeship: opolskie}
+        - {buyer_id: branches, locality: null, voivodeship: opolskie}
+        - {buyer_id: spellings, locality: Łąka, voivodeship: opolskie}
+        - {buyer_id: equal_spellings, locality: TESTOWO, voivodeship: null}
+        - {buyer_id: only_ted, locality: Testowo, voivodeship: null}
+        - {buyer_id: both, locality: Testowo, voivodeship: opolskie}
+
+  - name: masked_buyers_have_no_seat
+    description: Even a landed value of a masked buyer goes no further.
+    model: int_award_buyer
+    given:
+      - input: ref('stg_bzp_award')
+        rows:
+          - {row_id: 'f:1', buyer_name: '[masked]', buyer_locality: Testowo, buyer_voivodeship: opolskie}
+          - {row_id: 'f:2', buyer_name: Gmina Testowa, buyer_nip: '1', buyer_locality: Testowo, buyer_voivodeship: opolskie}
+      - input: ref('stg_ted_award')
+        rows:
+          - {row_id: 'f:3', buyer_name: '[masked]', buyer_locality: Testowo}
+          - {row_id: 'f:4', buyer_name: Gmina Testowa, buyer_nip: '1', buyer_locality: Testowo}
+    expect:
+      rows:
+        - {row_key: 'bzp:f:1', buyer_id: masked, locality: null, voivodeship: null}
+        - {row_key: 'bzp:f:2', buyer_id: 'nip:1', locality: Testowo, voivodeship: opolskie}
+        - {row_key: 'ted:f:3', buyer_id: masked, locality: null, voivodeship: null}
+        - {row_key: 'ted:f:4', buyer_id: 'nip:1', locality: Testowo, voivodeship: null}
+
+  - name: award_voivodeship_of_the_notice_first
+    description: A branch keeps its own value; a row without one takes that of the buyer.
+    model: award
+    given:
+      - input: ref('int_award')
+        rows:
+          - {award_id: branch, source: bzp, buyer_id: 'nip:1', buyer_voivodeship: lubuskie}
+          - {award_id: silent, source: bzp, buyer_id: 'nip:1'}
+          - {award_id: ted, source: ted, buyer_id: 'nip:1'}
+          - {award_id: unknown, source: ted, buyer_id: 'nip:2'}
+          - {award_id: masked, source: bzp, buyer_id: masked}
+      - input: ref('int_buyer_seat')
+        rows:
+          - {buyer_id: 'nip:1', voivodeship: opolskie}
+    expect:
+      rows:
+        - {award_id: branch, buyer_voivodeship: lubuskie}
+        - {award_id: silent, buyer_voivodeship: opolskie}
+        - {award_id: ted, buyer_voivodeship: opolskie}
+        - {award_id: unknown, buyer_voivodeship: null}
+        - {award_id: masked, buyer_voivodeship: null}
+
+  - name: open_return_voivodeship_of_the_notice_first
+    description: The same order for a failed procedure.
+    model: open_return
+    given:
+      - input: ref('int_bzp_return')
+        rows:
+          - {notice_number: own, buyer_id: 'nip:1', buyer_voivodeship: lubuskie, reason: no_offers, settled: false, first_result_on: 2025-12-01}
+          - {notice_number: silent, buyer_id: 'nip:1', reason: no_offers, settled: false, first_result_on: 2025-12-01}
+          - {notice_number: unknown, buyer_id: 'nip:2', reason: no_offers, settled: false, first_result_on: 2025-12-01}
+      - input: ref('buyer')
+        rows:
+          - {buyer_id: 'nip:1', voivodeship: opolskie}
+          - {buyer_id: 'nip:2'}
+    expect:
+      rows:
+        - {notice_number: own, buyer_voivodeship: lubuskie}
+        - {notice_number: silent, buyer_voivodeship: opolskie}
+        - {notice_number: unknown, buyer_voivodeship: null}

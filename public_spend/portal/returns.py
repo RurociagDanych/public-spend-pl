@@ -44,7 +44,7 @@ def waiting(reader: Reader, today: date, buyer_id: str | None = None) -> list[di
     """
     return reader.rows(
         "with waiting as materialized ("
-        "select o.*, b.name as buyer_name from open_return as o "
+        "select o.*, b.name as buyer_name, b.locality as buyer_locality from open_return as o "
         "join buyer as b on b.buyer_id = o.buyer_id where o.return_until >= ? and b.name <> ?"
         f"{'' if buyer_id is None else ' and o.buyer_id = ?'}), "
         "later as ("

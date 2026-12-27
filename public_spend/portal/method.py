@@ -136,10 +136,10 @@ def _buyer_privacy() -> Html:
     return join(
         tag(
             "p",
-            "Z nazwy pokazujemy tylko zamawiających, z NIP i REGON, jeśli je znamy. Zamawiający, "
-            "w którego nazwie rozpoznamy imię i nazwisko osoby, nie ma tu strony, a jego kwoty "
-            "zostają w sumach. Oficjalne ogłoszenie, do którego prowadzi odnośnik, może podawać "
-            "nazwiska.",
+            "Z nazwy pokazujemy tylko zamawiających, z NIP, REGON i siedzibą, jeśli je znamy. "
+            "Zamawiający, w którego nazwie rozpoznamy imię i nazwisko osoby, nie ma tu strony, "
+            "a jego kwoty zostają w sumach. Oficjalne ogłoszenie, do którego prowadzi odnośnik, "
+            "może podawać nazwiska.",
         ),
         layout.notes(
             "Imiona rozpoznaje lista z rejestru PESEL, więc rzadkie imię może nie zostać "
@@ -220,6 +220,8 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         layout.notes(
             "Wynik z BZP pobrany, zanim zaczęliśmy czytać oznaczenie umowy ramowej, może do czasu "
             "ponownego pobrania wnosić do sum pułap zamiast wydatku.",
+            f"{text.SEAT_NOTE} Na stronie zamawiającego pokazujemy wartość, którą podaje co "
+            "najmniej 90% jego pozycji z siedzibą, a gdy takiej nie ma, żadnej.",
             *gaps,
         ),
         tag("h2", "Zgłoś błąd"),

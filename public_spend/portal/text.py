@@ -45,6 +45,11 @@ MASKED_NAME = "Osoba fizyczna lub jej firma (nazwa ukryta)"
 MASKED_GROUP = "Podmioty z nazwą ukrytą"
 JOINT_NOTE = "Oferty wspólne nie są wliczane do sum spółek: ogłoszenia nie podają udziałów."
 CONTRACTORS_LEFT_OUT = "Na razie celowo nie pokazujemy, kto wykonuje zamówienia."
+SEAT_NOTE = (
+    "Miejscowość i województwo to siedziba zamawiającego podana w jego ogłoszeniach, a nie miejsce "
+    "wykonania zamówienia. Duże instytucje z oddziałami mogą podawać różne. Zamawiający znany "
+    "tylko z TED nie ma województwa."
+)
 
 SITE = "Przetargownik"
 SOURCES = {
@@ -82,6 +87,11 @@ _WEEKDAYS = "poniedziałek wtorek środa czwartek piątek sobota niedziela".spli
 def party(name: str | None, missing: str) -> str:
     """A party name as shown; a masked person has the same words everywhere."""
     return MASKED_NAME if name == MASKED else name or missing
+
+
+def seat(locality: str | None, voivodeship: str | None) -> str | None:
+    """Where a buyer has its seat, as in ``Testowo, woj. opolskie``; None when nothing is known."""
+    return ", ".join(filter(None, [locality, voivodeship and f"woj. {voivodeship}"])) or None
 
 
 def whole(value: Decimal) -> int:

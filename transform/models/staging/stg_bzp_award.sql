@@ -23,6 +23,8 @@ select
     try_cast({{ field('published_on') }} as date) as published_on,
     try_cast({{ field('concluded_on') }} as date) as concluded_on,
     {{ party('buyer') }},
+    {{ field('buyer_locality') }} as buyer_locality,
+    {{ field('buyer_voivodeship') }} as buyer_voivodeship,
     {{ party('winner') }}
 from awards
 )

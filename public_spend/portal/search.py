@@ -149,12 +149,19 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
             ),
         )
 
+    # Someone who types a whole name or town means that one, not the largest buyer containing it.
+    exact = (
+        f"{_FOLDED.format('?')} in "
+        f"({_FOLDED.format('name')}, {_FOLDED.format("coalesce(locality, '')")})"
+    )
+
     def items(limit: int, offset: int) -> list[Html]:
         rows = reader.rows(
-            "select buyer_id, name, nip, regon, awards, procedures "
+            "select buyer_id, name, nip, regon, locality, voivodeship, awards, procedures "
             "from buyer left join buyer_outcome using (buyer_id) "
-            f"where {where} order by awards desc, name, buyer_id limit ? offset ?",
+            f"where {where} order by {exact} desc, awards desc, name, buyer_id limit ? offset ?",
             *values,
+            query,
             limit,
             offset,
         )
@@ -162,6 +169,7 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
             _item(
                 row["name"],
                 f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}",
+                text.seat(row["locality"], row["voivodeship"]),
                 _buyer_number(row),
                 row["procedures"] is not None
                 and f"postępowania z wynikiem: {text.number(row['procedures'])}",

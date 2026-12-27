@@ -28,6 +28,7 @@ select
     awarded_on,
     concluded_on,
     buyer_id,
+    buyer_voivodeship,
     winner_name,
     winner_krs,
     winner_probable_krs,

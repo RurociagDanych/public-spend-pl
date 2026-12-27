@@ -169,6 +169,9 @@ def _stated(
     ]
 
 
+SEAT = {"locality": "Testowo", "voivodeship": "opolskie"}
+
+
 def _bzp_copy(number: int, **extra) -> Record:
     """A BZP result of buyer 70 for company 1."""
     return privacy.bzp_award(
@@ -179,8 +182,8 @@ def _bzp_copy(number: int, **extra) -> Record:
             "lot_number": 1,
             "value": "500",
             "currency": "PLN",
-            "buyer": {"name": "Gmina Przykładowa", "nip": nip(70)},
-            "winner": {"name": "Alfa sp. z o.o.", "nip": nip(1)},
+            "buyer": {"name": "Gmina Przykładowa", "nip": nip(70), **SEAT},
+            "winner": {"name": "Alfa sp. z o.o.", "nip": nip(1), "locality": "Inne"},
             **extra,
         }
     )
@@ -392,7 +395,7 @@ def data_dir(tmp_path_factory):
         _bzp_copy(12, concluded_on=date(2026, 1, 6)),
         _bzp_copy(15, framework=True),
     ]
-    person = {"name": "Anna Testowa", "nip": nip(1), "regon": COMPANIES[1][3]}
+    person = {"name": "Anna Testowa", "nip": nip(1), "regon": COMPANIES[1][3], **SEAT}
     masked = [
         # Two persons win one lot at one price: two awards. The one of 13 has a masked buyer.
         _bzp_copy(14, winner=person, value="40"),
@@ -852,8 +855,35 @@ def test_returns_count_settled_procedures_and_list_the_open_ones(data_dir):
     ended = ANNOUNCED + timedelta(days=30)
     until = ended + timedelta(days=90)
     assert _published(data_dir, "select * from open_return") == [
-        ("2025/BZP 00000111/01", f"nip:{nip(70)}", "45000000-7", ended, "no_offers", until)
+        (
+            *("2025/BZP 00000111/01", f"nip:{nip(70)}", "opolskie"),
+            *("45000000-7", ended, "no_offers", until),
+        )
     ]
+
+
+def test_the_seat_of_a_buyer_is_published_and_that_of_a_winner_not_even_staged(data_dir):
+    query = (
+        "select buyer_id, locality, voivodeship from buyer "
+        f"where buyer_id in ('masked', 'nip:{nip(70)}', 'nip:{nip(72)}') order by all"
+    )
+    assert _published(data_dir, query) == [
+        ("masked", None, None),
+        (f"nip:{nip(70)}", "Testowo", "opolskie"),
+        (f"nip:{nip(72)}", None, None),
+    ]
+    query = (
+        "select distinct source, buyer_voivodeship from award "
+        f"where buyer_id in ('masked', 'nip:{nip(70)}') order by all"
+    )
+    # The row of the masked buyer is of BZP. TED takes the value of the buyer.
+    assert _published(data_dir, query) == [("bzp", "opolskie"), ("bzp", None), ("ted", "opolskie")]
+    query = (
+        "select column_name from duckdb_columns() "
+        "where table_name in ('stg_bzp_award', 'stg_ted_award') "
+        "and regexp_matches(column_name, '^winner_(locality|voivodeship)')"
+    )
+    assert _rows(data_dir, query) == []
 
 
 def test_a_yearly_purchase_is_forecast_and_the_rule_tested_on_the_past(data_dir):

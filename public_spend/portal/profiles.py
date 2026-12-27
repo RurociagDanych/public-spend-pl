@@ -306,6 +306,7 @@ def buyer(
         _title(found["name"]),
         _facts(
             [
+                ("Siedziba", text.seat(found["locality"], found["voivodeship"])),
                 ("NIP", found["nip"]),
                 ("REGON", found["regon"]),
                 (

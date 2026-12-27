@@ -37,6 +37,7 @@ select
     try_cast({{ field('awarded_on') }} as date) as awarded_on,
     try_cast({{ field('concluded_on') }} as date) as concluded_on,
     {{ party('buyer') }},
+    {{ field('buyer_locality') }} as buyer_locality,
     {{ party('winner') }}
 from awards
 )

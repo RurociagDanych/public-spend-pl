@@ -10,6 +10,7 @@
 - [Published tables](#published-tables)
 - [Coverage since 2021](#coverage-since-2021)
 - [Rules for totals](#rules-for-totals)
+- [Seat of a buyer](#seat-of-a-buyer)
 - [Buyer outcomes](#buyer-outcomes)
 - [Returns of failed procedures](#returns-of-failed-procedures)
 - [Yearly purchases](#yearly-purchases)
@@ -106,7 +107,7 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 |---|---|
 | `company` | company of the register data, with its counts of linked awards and grants |
 | `award` | notice, tender, lot and winner of TED and BZP; corrected notices are left out |
-| `buyer` | buyer of an award |
+| `buyer` | buyer of an award, with its town and voivodeship ([rules](#seat-of-a-buyer)) |
 | `buyer_outcome` | buyer with BZP lot results of the last 36 months: counts, shares and the values of similar procedures ([rules](#buyer-outcomes)) |
 | `outcome_coverage` | a single row: how many lots of those months `buyer_outcome` uses, and why not the others |
 | `return_rate` | reason why BZP procedures ended: how many there were and how many were announced again ([rules](#returns-of-failed-procedures)) |
@@ -134,8 +135,9 @@ means and which rows are left out. Internal models have one line each there or i
 `transform/models/schema.yml`, the landing files in `transform/models/staging/sources.yml`.
 
 The [rules for totals](#rules-for-totals) and the lots of a BZP procedure have dbt unit tests on
-invented rows, in `transform/models/marts/unit_tests.yml`; those for returns and yearly purchases
-are in `unit_tests_recurrence.yml` beside it. They check code, not data, so a build
+invented rows, in `transform/models/marts/unit_tests.yml`; those for the seat of a buyer
+are in `unit_tests_seat.yml` and those for returns and yearly purchases in
+`unit_tests_recurrence.yml` beside it. They check code, not data, so a build
 leaves them out. The test suite runs them against the database of its artificial build:
 
 ```sh
@@ -234,6 +236,23 @@ would be a guess and is not made.
   its name. All masked buyers are one buyer, `masked`. Units that publish under one NIP are one buyer.
 - Months are those of publication for awards and of the project start for grants.
 
+## Seat of a buyer
+
+The town and voivodeship are those that the notices give for the buyer. They say where it has its
+seat, not where the work is done.
+
+- `buyer.locality` and `buyer.voivodeship` come from the BZP award rows of the buyer, repeated
+  results included: the most frequent value when at least 90% of the rows that state one agree, else
+  null. A nationwide agency whose branches publish under one NIP can therefore have none.
+- Towns are compared without case and outer spaces; the most frequent spelling is shown.
+- A buyer without a BZP award row takes its town from TED by the same rule. TED states no
+  voivodeship, and none is guessed from a town or a name.
+- `award.buyer_voivodeship` and `open_return.buyer_voivodeship` are the value of the notice itself,
+  else that of the buyer. A row of TED has only the second. The row of a branch can thus differ
+  from its buyer.
+- The masked group has neither. The filter lands neither for a party that nothing proves to be an
+  entity ([privacy rules](#privacy-rules)).
+
 ## Buyer outcomes
 
 `buyer_outcome` says how the BZP procedures of a buyer ended. Lot results and procedures stay
@@ -294,8 +313,8 @@ in the same window, of buyers with a NIP.
   cannot be found.
 
 `open_return` is the ONE approved exception to publishing lot results as sums only. Its columns are
-the number of the contract notice, the buyer, the CPV code, the day and reason of the failure and the
-end of the wait. It holds no contractor, no lot and no number of offers. Another column, or another
+the number of the contract notice, the buyer and its voivodeship, the CPV code, the day and reason of
+the failure and the end of the wait. It holds no contractor, no lot and no number of offers. Another column, or another
 table with a row per procedure, needs a new approval of the owner.
 
 ## Yearly purchases

@@ -119,6 +119,7 @@ select
     keyed.awarded_on,
     keyed.concluded_on,
     buyers.buyer_id,
+    buyers.voivodeship as buyer_voivodeship,
     keyed.winner_name,
     keyed.winner_nip,
     {{ canonical_name('keyed.winner_name') }} as winner_canonical,

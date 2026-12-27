@@ -37,8 +37,11 @@ select
     numbers.nip,
     numbers.regon,
     companies.krs,
+    seats.locality,
+    seats.voivodeship,
     coalesce(counts.awards, 0) as awards
 from named
 inner join numbers using (buyer_id)
 left join companies using (buyer_id)
+left join {{ ref('int_buyer_seat') }} as seats using (buyer_id)
 left join counts using (buyer_id)
