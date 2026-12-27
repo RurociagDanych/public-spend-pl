@@ -154,8 +154,8 @@ Used by the privacy filter to recognise a person's name; not published by the po
   [metadata](https://api.dane.gov.pl/1.4/datasets/1667).
 - Required wording: none found for the underlying PESEL dataset; attributed here, in `LICENSE`,
   and in `public_spend/privacy/first_names.py` and `public_spend/privacy/rare_names.py`.
-- What is kept: nearly all names with at least 50 bearers, without diacritics and counts, minus words common in
-  trade names. The list holds no surnames and nothing about single persons.
+- What is kept: nearly all names with at least 50 bearers, without Polish diacritics and counts, minus
+  words common in trade names. The list holds no surnames and nothing about single persons.
 - Rarer first names: `public_spend/privacy/rare_names.py` is derived from data prepared by
   [RejestrImion.pl](https://rejestrimion.pl/dane-do-pobrania), licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), based on the Ministry of Digital

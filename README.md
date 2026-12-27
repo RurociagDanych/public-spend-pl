@@ -1,5 +1,7 @@
 # Public Spend PL
 
+[![CI](https://github.com/RurociagDanych/public-spend-pl/actions/workflows/ci.yml/badge.svg)](https://github.com/RurociagDanych/public-spend-pl/actions/workflows/ci.yml)
+
 How do Polish public buyers run their tenders: how many offers they get, why tenders are cancelled,
 what comes back, and when they buy again?
 
@@ -94,7 +96,7 @@ uv run python -m public_spend.portal
 
 Open <http://127.0.0.1:8000/> and search for `Testowa`. For real data use another data directory
 ([daily run](docs/OPERATIONS.md#daily-run), the first takes hours; [containers](docs/OPERATIONS.md#containers)).
-A daily run is scheduled on a private machine; there is no public address yet.
+The daily run is scheduled; the portal has no public address yet.
 
 Tests use small artificial data: `uv run pytest` and `uv run ruff check .`. CI is set up to run
 `uv run python -m gates check` on pull requests ([contributing](CONTRIBUTING.md)).
@@ -132,7 +134,7 @@ of this repository.
   companies are stored without numbers ([remaining risk](docs/DATA_MODEL.md#remaining-risk)).
 - The web app has no TLS or rate limit of its own.
 - The containers were checked with artificial data only, not against live KRS or BZP.
-- Hosted CI has not run yet; no check enforces source file length.
+- No check enforces source file length.
 
 ## Docs and license
 

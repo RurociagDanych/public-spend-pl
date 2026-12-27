@@ -79,7 +79,7 @@ is not personal data. This is the project's reading, not legal advice.
   first name with fewer than 50 bearers in the PESEL register only beside a word with the ending of
   a surname. In a test on 200,000 random pairs of registered first names and the 2,000 commonest
   surnames of each sex, drawn by frequency, about 0.5% passed.
-- **A surname alone** ("Auto-Naprawa Nowak") is shown on purpose, without numbers.
+- **A surname alone** ("Auto-Naprawa Testowski") is shown on purpose, without numbers.
 - **Trust in the source.** A person joined to a company name before its legal form is kept, and so is
   a sole trader whose name opens like an institution or whom the publisher calls a public body, when
   no first name in the nominative gives it away.
