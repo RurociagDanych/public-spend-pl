@@ -14,17 +14,23 @@ _ALIKE = 2
 ANCHOR = "wyniki"
 _HEADING = "Jak kończą się tu przetargi"
 _OWN, _SIMILAR, _DIFFERENCE = "Tutaj", "Podobne przetargi", "Różnica"
-_AVERAGE_NOTE = (
-    "Procent to średnia z postępowań: każde liczy się raz, bez względu na liczbę części. "
+AVERAGE_NOTE = (
+    "Procent to średnia z przetargów: każdy liczy się raz, bez względu na liczbę części. "
     f"„Podobnie” oznacza, że pokazane liczby różnią się najwyżej o {_ALIKE} punkty procentowe "
     f"albo o {_ALIKE} dni."
 )
 SIMILAR_NOTE = (
-    "Podobne przetargi to postępowania innych zamawiających z tego samego rodzaju (dostawy, "
-    "usługi, roboty) i tej samej branży (dział CPV). Gdy jest ich mniej niż "
-    f"{text.OUTCOME_MIN_PROCEDURES}, bierzemy wszystkie branże tego rodzaju. Tylko czas podobnych "
-    "przetargów obejmuje też postępowania tego zamawiającego, a przy kilku branżach lub rodzajach "
-    "jest średnią z ich median."
+    "Podobne przetargi to ogłoszone przez innych zamawiających przetargi tego samego rodzaju "
+    "(dostawy, usługi, roboty) i z tej samej branży (dwie pierwsze cyfry kodu CPV). Gdy jest ich "
+    f"mniej niż {text.OUTCOME_MIN_PROCEDURES}, bierzemy wszystkie branże tego rodzaju. Tylko "
+    "czas podobnych przetargów obejmuje też przetargi tego zamawiającego, a przy kilku "
+    "branżach lub rodzajach jest średnią z ich median."
+)
+PAST_NOTE = "To opis przeszłości, nie prognoza wyniku konkretnego przetargu."
+# True for every buyer. The table counts lots, so this speaks of lots too.
+_READING = (
+    "Jak to czytać: jedna oferta znaczy, że nikt inny nie ubiegał się o tę część przetargu, "
+    "a unieważnienie, że ta część skończyła się bez umowy."
 )
 
 
@@ -144,15 +150,15 @@ def _row(label: str, detail: str, own: str, similar: str, change: str, sub: bool
 
 
 def _missing(pair: _Pair) -> str:
-    return "za mało postępowań" if pair.own is None else "brak podobnych"
+    return "za mało przetargów" if pair.own is None else "brak podobnych"
 
 
 def _share_row(share: _Share, row: dict, pair: _Pair) -> Html:
     own, detail = _count(row[f"{share.name}_lots"], row[share.whole]), share.base
     if pair.own is not None:
-        own, detail = _percent(pair.own), f"średnio w postępowaniu, {share.base}"
+        own, detail = _percent(pair.own), f"średnio w przetargu, {share.base}"
     if share.article:
-        detail = f"art. 255 {share.article}; {detail}"
+        detail = f"Prawo zamówień publicznych, art. 255 {share.article}; {detail}"
     if pair.change is None:
         change = _missing(pair)
     else:
@@ -170,7 +176,7 @@ def _days_row(pair: _Pair) -> Html:
         change = _choose(pair.change, f"dłużej {gap}", f"krócej {gap}", "podobnie")
     return _row(
         "Czas od ogłoszenia do wyniku",
-        "do pierwszego wyniku; połowa postępowań trwa najwyżej tyle",
+        "do pierwszego wyniku; połowa przetargów trwa najwyżej tyle",
         "brak" if pair.own is None else _days(pair.own),
         "brak" if pair.change is None else _days(pair.similar),
         change,
@@ -234,9 +240,9 @@ def _too_few(row: dict) -> Html:
         return tag("p", tag("strong", "Brak danych, z którymi można porównać."), class_="said")
     return tag(
         "p",
-        tag("strong", "Za mało postępowań, żeby porównywać."),
-        f" Porównanie pokazujemy od {least} postępowań, bo przy mniejszej liczbie jeden przetarg "
-        "zmienia cały obraz.",
+        tag("strong", "Za mało przetargów, żeby porównywać."),
+        f" Porównanie pokazujemy od {least} przetargów, bo przy mniejszej liczbie jeden zmienia "
+        "cały obraz.",
         class_="said",
     )
 
@@ -270,8 +276,7 @@ def _scope_note(reader: Reader) -> str:
         "select min(first_result_on) as first, max(last_result_on) as last from buyer_outcome"
     )
     return (
-        f"Tylko przetargi krajowe (BZP), bez TED. Okno to {text.OUTCOME_MONTHS} miesięcy do "
-        "najnowszego wyniku w danych; uwzględnione wyniki są z okresu "
+        "Tylko krajowe przetargi (BZP), bez TED, z wynikiem z okresu "
         f"{text.day(found['first'])} - {text.day(found['last'])}."
     )
 
@@ -285,7 +290,7 @@ def facts(row: dict | None) -> list[tuple[str, str]]:
     use = "użytych w porównaniu" if _summary(_pairs(row)) else "policzonych niżej"
     return [
         (
-            "Postępowania z wynikiem",
+            "Przetargi z wynikiem",
             f"{text.number(row['procedures'])} ({text.number(row['lots'])} {lots})",
         ),
         (
@@ -304,7 +309,7 @@ def section(reader: Reader, row: dict | None) -> Html:
             heading,
             tag(
                 "p",
-                "Nie mamy wyników przetargów krajowych (BZP) połączonych z tym zamawiającym "
+                "Nie mamy wyników krajowych przetargów (BZP) połączonych z tym zamawiającym "
                 f"z ostatnich {text.OUTCOME_MONTHS} miesięcy danych, co nie znaczy, że ich nie "
                 "było.",
                 class_="said",
@@ -314,16 +319,12 @@ def section(reader: Reader, row: dict | None) -> Html:
     pairs = _pairs(row)
     summary = _summary(pairs)
     if summary:
-        shown = join(tag("p", tag("strong", summary), class_="said"), _table(row, pairs))
-        explained = [
-            SIMILAR_NOTE,
-            _AVERAGE_NOTE,
-            "To opis przeszłości, nie prognoza wyniku konkretnego przetargu. Różnica nie świadczy "
-            "o błędzie zamawiającego.",
-        ]
+        shown = join(
+            tag("p", tag("strong", summary), class_="said"),
+            tag("p", _READING, class_="said"),
+            _table(row, pairs),
+        )
     else:
         shown = join(_too_few(row), _cards(row))
-        explained = ["To opis przeszłości, nie prognoza wyniku konkretnego przetargu."]
-    lines = [*explained, _scope_note(reader), left_out(reader)]
-    notes = layout.notes(*filter(None, lines))
+    notes = layout.notes(PAST_NOTE, _scope_note(reader), layout.method_link("porownanie"))
     return tag("section", heading, shown, _unknown(row), notes, id=ANCHOR)

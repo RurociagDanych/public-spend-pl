@@ -89,7 +89,8 @@ def test_an_entry_is_a_whole_notice_of_a_buyer(page):
     assert _amounts(body) == ["350,00 zł", "70,00 zł"]
     assert "<span>2 części</span>" in body and "1 część" not in body
     assert f'<a href="/zamawiajacy/{BUYER}">Gmina Testowa</a>' in body
-    assert "TED, duże przetargi ogłaszane w całej UE" in body and "BZP, przetargi krajowe" in body
+    assert "<span>TED (duże przetargi ogłaszane w całej UE)</span>" in body
+    assert "<span>BZP (krajowe przetargi)</span>" in body
     assert "https://ted.europa.eu/pl/notice/-/detail/1-2026" in body
     assert "2 ogłoszenia</h2>" in body and "poza sumą</p>" not in body
     assert "Najnowszy dzień w danych: 05.01.2026" in body
@@ -391,24 +392,30 @@ def test_an_empty_file_has_an_empty_page(tmp_path, query):
 def test_the_page_is_plain_warned_and_linked_from_the_overview(page):
     body = page("b=45")
     assert body.count("<h1") == 1 and "<script" not in body and " style=" not in body
-    assert "BZP (zamówienia krajowe): dane tylko do 01.12.2025" in body
+    assert "BZP (krajowe przetargi): dane tylko do 01.12.2025" in body
     assert f'<a href="{PATH}" aria-current="page">Najnowsze</a>' in body
     front = page(path="/")
-    assert re.search(r'</form><p><a href="/najnowsze">', front)
+    assert re.search(r'</form><ul><li><a href="/najnowsze">', front)
 
 
 @pytest.mark.parametrize(
     ("count", "word"),
     [
-        *((0, "udzieleń"), (1, "udzielenie"), (2, "udzielenia"), (4, "udzielenia")),
-        *((5, "udzieleń"), (12, "udzieleń"), (14, "udzieleń"), (21, "udzieleń")),
-        *((22, "udzielenia"), (112, "udzieleń"), (9203, "udzielenia")),
+        *((0, "zamówień"), (1, "zamówienie"), (2, "zamówienia"), (4, "zamówienia")),
+        *((5, "zamówień"), (12, "zamówień"), (14, "zamówień"), (21, "zamówień")),
+        *((22, "zamówienia"), (112, "zamówień"), (9203, "zamówienia")),
     ],
 )
 def test_nouns_agree_with_their_number(count, word):
-    assert text.plural(count, "udzielenie", "udzielenia", "udzieleń") == word
+    assert text.plural(count, "zamówienie", "zamówienia", "zamówień") == word
+
+
+def test_the_nouns_of_a_sum_are_in_the_genitive():
+    assert text.in_sum(1, 1) == "W sumie: 1 z 1 zamówienia"
+    assert text.in_sum(2, 3) == "W sumie: 2 z 3 zamówień"
+    assert text.in_sum(0, 22, "projektu", "projektów") == "W sumie: 0 z 22 projektów"
 
 
 def test_the_ranking_of_the_overview_agrees_with_its_numbers(page):
     front = page(path="/", buyer=[BUYERS[0] | {"awards": 9203}, BUYERS[1] | {"awards": 1}])
-    assert "<span>9 203 udzielenia</span>" in front and "<span>1 udzielenie</span>" in front
+    assert "<span>9 203 zamówienia</span>" in front and "<span>1 zamówienie</span>" in front

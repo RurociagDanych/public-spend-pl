@@ -32,7 +32,7 @@ def award(row: dict, heading: object, *, company: bool, probable: bool = False) 
         status,
         f"Opublikowano {text.day(row['published_on'])}",
         row["lot_number"] is not None and f"część {row['lot_number']}",
-        row["cpv"] and f"CPV {row['cpv']}",
+        row["cpv"] and f"{text.CODE} {row['cpv']}",
         row["joint_bid"] and "oferta wspólna",
         notice_link(row["source"], row["notice_number"]),
     )

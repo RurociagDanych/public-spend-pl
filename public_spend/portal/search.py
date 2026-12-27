@@ -131,7 +131,7 @@ def search(reader: Reader, query: str, current: int) -> Html:
                 row["locality"] or "miejscowość nieznana",
                 f"KRS {row['krs']}",
                 row["nip"] and f"NIP {row['nip']}",
-                f"udzielenia: {row['awards_won']}",
+                f"zamówienia: {row['awards_won']}",
                 row["grants_received"] > 0 and f"projekty UE: {row['grants_received']}",
             )
             for row in rows
@@ -229,8 +229,8 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
                 text.seat(row["locality"], row["voivodeship"]),
                 _buyer_number(row),
                 row["procedures"] is not None
-                and f"postępowania z wynikiem: {text.number(row['procedures'])}",
-                f"udzielenia: {text.number(row['awards'])}",
+                and f"przetargi z wynikiem: {text.number(row['procedures'])}",
+                f"zamówienia: {text.number(row['awards'])}",
             )
             for row in rows
         ]

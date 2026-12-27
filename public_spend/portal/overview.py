@@ -9,21 +9,32 @@ from public_spend.portal import layout, text
 from public_spend.portal.chart import AMOUNTS, amounts, bars
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
-from public_spend.portal.newest import PATH
+from public_spend.portal.newest import PATH, RETURNS, Filters
 from public_spend.privacy import MASKED
+
+# The last two are sections of a buyer page, so they start with the choice of a buyer.
+_USES = (
+    ("Najnowsze zamówienia", PATH),
+    ("Które unieważnione przetargi mogą wrócić", Filters(view=RETURNS).address()),
+    ("Kiedy urząd zwykle kupuje: wybierz urząd", "/zamawiajacy"),
+    ("Jak urząd wypada na tle podobnych przetargów: wybierz urząd", "/zamawiajacy"),
+)
 
 
 def overview(reader: Reader, today: date, contractors: bool) -> Html:
     """The body of ``/``."""
     if contractors:
         sources = (*text.TENDER_SOURCES, "eu_funds")
-        lead = "Zamówienia publiczne i projekty unijne, powiązane ze spółkami z KRS. "
+        lead = (
+            "Sprawdź spółkę, zanim złożysz z nią ofertę: jakie zamówienia dostała, od których "
+            "urzędów i jakie jej projekty unijne znamy. Dla firm, dziennikarzy i mieszkańców."
+        )
         form = layout.search_form()
     else:
         sources = text.TENDER_SOURCES
         lead = (
-            "Ile ofert wpływa, dlaczego przetargi są unieważniane, co wraca i kiedy urząd zwykle "
-            "kupuje. "
+            "Sprawdź urząd, zanim złożysz ofertę: ile firm tam startuje, co unieważnia i kiedy "
+            "zwykle kupuje. Dla firm, dziennikarzy i mieszkańców."
         )
         form = layout.buyer_search_form()
     totals = {
@@ -39,12 +50,9 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
     }
     intro = join(
         tag("h1", "Jak publiczni zamawiający prowadzą przetargi"),
-        tag("p", lead, "Każde udzielenie prowadzi do oficjalnego ogłoszenia.", class_="lead"),
+        tag("p", lead, class_="lead"),
         form,
-        tag(
-            "p",
-            tag("a", "Zobacz najnowsze zamówienia i przetargi, które mogą wrócić", href=PATH),
-        ),
+        tag("ul", [tag("li", tag("a", label, href=href)) for label, href in _USES]),
     )
     if not totals:
         return join(
@@ -57,7 +65,11 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
             source,
             text.short_money(row["value"]),
             _period(source, spans.get(source)),
-            f"{text.number(row['counted'])} pozycji w sumie z {text.number(row['records'])}",
+            text.in_sum(
+                row["counted"],
+                row["records"],
+                *(("projektu", "projektów") if source == "eu_funds" else ()),
+            ),
             source == "eu_funds" and f"w tym z UE: {text.short_money(row['eu'])}",
         )
         for source in sources
@@ -81,13 +93,7 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
                     MASKED,
                 )
             ),
-            layout.notes(
-                *text.AWARD_NOTES,
-                *(["Fundusze Europejskie: " + text.GRANT_LIMIT_NOTE] if contractors else []),
-                "Źródeł nie należy dodawać: ta sama umowa może być w TED i BZP z innymi danymi.",
-                *([text.PRIVACY_NOTE] if contractors else []),
-                "Kwot w innych walutach nie przeliczamy i nie ma ich w tych sumach.",
-            ),
+            layout.sum_notes(),
         ),
         _months(reader, today),
         _buyers(reader),
@@ -163,14 +169,18 @@ def _buyers(reader: Reader) -> Html | None:
             tag(
                 "span",
                 f"{text.number(row['awards'])} "
-                + text.plural(row["awards"], "udzielenie", "udzielenia", "udzieleń"),
+                + text.plural(row["awards"], "zamówienie", "zamówienia", "zamówień"),
             ),
         )
         for row in rows
     ]
     return tag(
         "section",
-        tag("h2", "Zamawiający z największą liczbą udzieleń"),
-        tag("p", "Pozycje z TED i BZP razem; ta sama umowa może być w obu.", class_="detail"),
+        tag("h2", "Zamawiający z największą liczbą zamówień"),
+        tag(
+            "p",
+            f"Zamówienia z TED i BZP razem; ta sama umowa może być w obu. {text.ENTRY_NOTE}",
+            class_="detail",
+        ),
         tag("ol", items, class_="ranking"),
     )

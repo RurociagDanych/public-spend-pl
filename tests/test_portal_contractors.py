@@ -18,7 +18,7 @@ PAGE = f"/zamawiajacy/{BUYER}"
 CONTRACTOR = ("Alfa Zwycięska", "Beta Rejestrowa", "Gamma Dotowana", "TESTOWO", KRS)
 FORBIDDEN = (
     *CONTRACTOR,
-    *("/firmy", "KRS", "spółk", "Fundusz", "EU Funds", "projekty UE"),
+    *("/firmy", "KRS", "spółk", "Fundusz", "Rejestr Sądowy", "projekty UE"),
     *(MASKED, text.MASKED_NAME, text.MASKED_GROUP, "nazwa ukryta", "nazwą ukrytą"),
 )
 
@@ -164,7 +164,7 @@ def test_the_award_list_names_the_purchase_and_keeps_the_rest(hidden):
         "Przedmiot nieznany",
     }
     assert "100,00 zł" in first and "Opublikowano 05.01.2026" in first
-    assert "liczone do sumy" in first and "CPV 45233120-6" in first
+    assert "liczone do sumy" in first and "kod branży (CPV) 45233120-6" in first
     assert "https://ted.europa.eu/pl/notice/-/detail/28-2026" in first
     assert first.count(text.CONTRACTORS_LEFT_OUT) == 1
 

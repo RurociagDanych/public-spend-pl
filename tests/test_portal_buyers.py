@@ -75,7 +75,8 @@ def test_the_full_table_compares_five_measures(publish):
         ["bo oferty przekroczyły budżet", "10%", "12%", "podobnie"],
         ["Czas od ogłoszenia do wyniku", "43 dni", "43 dni", "podobnie"],
     ]
-    assert "różnią się najwyżej o 2 punkty procentowe albo o 2 dni" in body
+    assert "różnią się najwyżej o 2 punkty procentowe albo o 2 dni" in get(app, "/dane")[1]
+    assert "Prawo zamówień publicznych, art. 255 pkt 1; " in body
     assert (
         "Na tle podobnych przetargów jedna oferta wpływa tu podobnie często, "
         "unieważnienia są rzadsze i na wynik czeka się podobnie długo."
@@ -84,7 +85,12 @@ def test_the_full_table_compares_five_measures(publish):
     period = "<dt>Okres wyników użytych w porównaniu</dt><dd>05.01.2024 - 18.12.2025</dd>"
     assert period in body
     assert "nie prognoza" in body and "bez TED" in body
-    assert "jest średnią z ich median" in body
+    assert "z wynikiem z okresu 05.01.2024 - 18.12.2025." in body
+    assert "jest średnią z ich median" in get(app, "/dane")[1]
+    # How to read the sentence stands between it and the table.
+    reading = body.index("Jak to czytać: jedna oferta znaczy, że nikt inny nie ubiegał się")
+    assert body.index("Na tle podobnych") < reading < body.index("<table")
+    assert '<a href="/dane#porownanie">Jak porównujemy zamawiających</a>' in body
     assert body.index("Jak kończą się tu przetargi") < body.index("Udzielone zamówienia")
     assert '<a href="/zamawiajacy" aria-current="page">' in body
 
@@ -138,16 +144,16 @@ def test_shares_differ_by_their_rounded_figures(publish, own, similar, differenc
 
 def test_the_coverage_note_is_read_from_the_file(publish):
     app = publish(buyer_outcome=[OUTCOME], outcome_coverage=[COVERAGE])
-    for page in (PAGE, "/dane"):
-        _, body, _ = get(app, page)
-        assert "Pomijamy 1 200 z 10 000 części" in body
-        assert "Pominięte mają jedną ofertę częściej: 35,4% wobec 28,1%" in body
+    _, body, _ = get(app, "/dane")
+    assert "Pomijamy 1 200 z 10 000 części" in body
+    assert "Pominięte mają jedną ofertę częściej: 35,4% wobec 28,1%" in body
+    assert "Pomijamy" not in get(app, PAGE)[1]
 
 
 def test_the_coverage_note_follows_the_figures_when_they_turn(publish):
     turned = COVERAGE | {"unused_single_offer_share": 0.1}
     app = publish(buyer_outcome=[OUTCOME], outcome_coverage=[turned])
-    assert "jedną ofertę rzadziej: 10,0% wobec 28,1%" in get(app, PAGE)[1]
+    assert "jedną ofertę rzadziej: 10,0% wobec 28,1%" in get(app, "/dane")[1]
 
 
 def test_a_measure_under_its_limit_shows_its_count(publish):
@@ -159,7 +165,7 @@ def test_a_measure_under_its_limit_shows_its_count(publish):
     }
     _, body, _ = get(publish(buyer_outcome=[OUTCOME | unknown]), PAGE)
     first, second, *_ = _cells(body)
-    assert first == ["Wpłynęła tylko jedna oferta", "4 z 11", "brak", "za mało postępowań"]
+    assert first == ["Wpłynęła tylko jedna oferta", "4 z 11", "brak", "za mało przetargów"]
     assert second[3] == "mniej o 5 pkt proc."
     # The sentence speaks only of what the table compares.
     assert "Na tle podobnych przetargów unieważnienia są rzadsze i na wynik" in body
@@ -176,7 +182,7 @@ def test_a_small_buyer_gets_counts_instead_of_a_comparison(publish):
     }
     row = OUTCOME | NO_COMPARISON | small
     _, body, _ = get(publish(buyer_outcome=[row]), PAGE)
-    assert "Za mało postępowań, żeby porównywać." in body and "<table" not in body
+    assert "Za mało przetargów, żeby porównywać." in body and "<table" not in body
     for figure in ("11 z 11", "4 z 11", "0 z 11"):
         assert f'<p class="figure">{figure}</p>' in body
     assert "Okres wyników policzonych niżej" in body and "Nieznany wynik" not in body
@@ -199,8 +205,8 @@ def test_a_buyer_without_similar_procedures_is_not_called_small(publish):
 
 def test_a_buyer_without_a_row_gets_one_sentence(publish):
     _, body, _ = get(publish(), PAGE)
-    assert "Nie mamy wyników przetargów krajowych (BZP)" in body
-    assert "<table" not in body and "Postępowania z wynikiem" not in body
+    assert "Nie mamy wyników krajowych przetargów (BZP)" in body
+    assert "<table" not in body and "Przetargi z wynikiem" not in body
 
 
 BUYERS = [
@@ -243,7 +249,9 @@ def test_a_result_names_its_number_and_escapes_the_name(publish):
     assert "GMINA ŁĄKA &lt;b&gt;" in body and "<b>" not in body
     assert "NIP 0000000000" in body and "REGON 990000000" in body
     assert "bez numeru w ogłoszeniu" in body
-    assert body.count("postępowania z wynikiem: 89") == 1 == body.count("postępowania z wynikiem")
+    facts = "<span>NIP 0000000000</span><span>przetargi z wynikiem: 89</span>"
+    assert f'<p class="facts">{facts}<span>zamówienia: 5</span></p>' in body
+    assert body.count("przetargi z wynikiem: 89") == 1 == body.count("przetargi z wynikiem")
     assert body.index("Nie łączymy ich po samej nazwie") < body.index('<ul class="records">')
     assert '<a href="/zamawiajacy" aria-current="page">' in body
     assert "&quot;&gt;&lt;i&gt;" in get(app, "/zamawiajacy", "q=%22%3E%3Ci%3E")[1]
@@ -449,7 +457,7 @@ def test_the_counts_of_the_awards_add_up_with_rows_of_every_kind(tmp_path, contr
     _publish(path, ROWS | {"award": counted + uncounted})
     body = get(Portal(path, today=lambda: TODAY, contractors=contractors), PAGE)[1]
     awards = body.split("Udzielone zamówienia</h2>")[1]
-    sums = [int(n) for n in re.findall(r"W sumie: (\d+) z \d+ pozycji", awards)]
+    sums = [int(n) for n in re.findall(r"W sumie: (\d+) z \d+ zamówie", awards)]
     total, summed, missing = map(
         int,
         re.search(r"na liście: (\d+)\. W sumach: (\d+)\. Poza sumami: (\d+) \(", awards).groups(),
@@ -538,7 +546,7 @@ def test_the_data_page_says_once_what_the_seat_is(tmp_path, contractors):
     path = tmp_path / "portal.duckdb"
     _publish(path, ROWS)
     body = get(Portal(path, today=lambda: TODAY, contractors=contractors), "/dane")[1]
-    assert body.count(text.SEAT_NOTE) == 1 and "co najmniej 90% jego pozycji" in body
+    assert body.count(text.SEAT_NOTE) == 1 and "co najmniej 90% jego zamówień" in body
 
 
 def test_the_search_pages_and_asks_for_three_characters(publish):

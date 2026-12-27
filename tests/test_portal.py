@@ -12,9 +12,12 @@ import duckdb
 import pytest
 
 from public_spend.marts.publish import ALLOWED
-from public_spend.portal import text
+from public_spend.portal import outcomes, text
 from public_spend.portal.__main__ import serve
 from public_spend.portal.app import SECURITY_HEADERS, Portal
+from public_spend.portal.chart import _TOPS, _scale, _tick
+from public_spend.portal.layout import METHOD
+from public_spend.portal.style import CSS
 from public_spend.privacy import MASKED
 
 KRS = "0009000001"
@@ -151,7 +154,7 @@ def test_every_page_is_polish_secured_and_needs_no_script(portal, path):
 
 def test_the_age_warning_names_only_the_sources_the_page_shows(portal):
     _, front, _ = get(portal, "/")
-    assert "BZP (zamówienia krajowe): dane tylko do 01.12.2025" in front
+    assert "BZP (krajowe przetargi): dane tylko do 01.12.2025" in front
     assert "Fundusze Europejskie: brak danych" in front
     # The company has TED rows only, and the data page lists every date itself.
     assert "dane tylko do" not in get(portal, f"/firmy/{KRS}")[1]
@@ -164,15 +167,15 @@ def test_caveats_appear_once_and_nothing_to_add_up_is_said_in_words(tmp_path):
     _publish(path, ROWS | {"award": [joint]})
     _, body, _ = get(Portal(path, contractors=True), f"/firmy/{KRS}")
     assert "brak kwoty do sumy" in body and 'class="figure"' not in body
-    assert body.count(text.AWARD_LIMIT_NOTE) == 1
+    assert body.count(text.SUM_NOTES[0]) == 1 and "w tym z ofert wspólnych: 1." in body
     assert body.index("Zamówienia publiczne</h2>") < body.index("Fundusze Europejskie: nie wiadomo")
 
 
 def test_company_totals_leave_out_joint_bids_frameworks_and_links_by_name(portal):
     _, body, _ = get(portal, f"/firmy/{KRS}")
-    assert "2 700,00 zł" in body and "W sumie: 27 z 29 pozycji" in body
-    assert "pozycje z ofert wspólnych: 1" in body
-    assert text.AWARD_LIMIT_NOTE in body and text.JOINT_NOTE in body
+    assert "2 700,00 zł" in body and "W sumie: 27 z 29 zamówień" in body
+    assert "zamówienia z ofert wspólnych: 1" in body
+    assert text.JOINT_NOTE in get(portal, "/dane")[1]
     assert "https://ted.europa.eu/pl/notice/-/detail/29-2026" in body
     assert "Alfa <" not in body
 
@@ -189,7 +192,7 @@ def test_probable_links_are_labelled_apart_and_absent_without_data(portal, tmp_p
 def test_figures_say_what_they_cover_and_never_invent_a_zero(portal):
     _, front, _ = get(portal, "/")
     assert "Ogłoszenia: 01.01.2026 - 07.01.2026" in front
-    assert "W BZP pomijamy tylko umowy ramowe, których oznaczenie odczytaliśmy" in front
+    assert "W sumie: 29 z 30 zamówień" in front
     assert text.short_money(None) == "brak kwoty"
     probable = get(portal, f"/firmy/{KRS}")[1].split("Prawdopodobne powiązania")[1]
     assert "liczone do sumy" not in probable and "po nazwie, poza sumą" in probable
@@ -220,10 +223,129 @@ def test_charts_share_their_months_and_have_an_axis(tmp_path):
         assert own.count("<span>brak danych</span>") == own.count("<li>") - 1
 
 
-@pytest.mark.parametrize("path", ["/", "/dane", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"])
-def test_each_rule_of_the_sums_is_its_own_note(portal, path):
+@pytest.mark.parametrize(
+    ("value", "top"),
+    [
+        (Decimal("51.5e9"), "60e9"),
+        (Decimal("1e9"), "1e9"),
+        (Decimal("1000000001"), "1.5e9"),
+        (Decimal("2.4e6"), "2.5e6"),
+        (Decimal("6.1e6"), "8e6"),
+        (Decimal("8.1e6"), "10e6"),
+        (Decimal(0), "1"),
+    ],
+)
+def test_the_axis_ends_at_a_round_figure_near_the_highest_bar(value, top):
+    assert _scale(value) == Decimal(top)
+
+
+def test_the_highest_bar_fills_two_thirds_and_the_axis_is_exact():
+    assert all(Decimal(n) / _scale(Decimal(n)) > Decimal("0.66") for n in range(1, 2000))
+    labels = {_tick(Decimal(n)).replace(text.NBSP, " ") for n in ("60e9", "30e9", "1.25e9", "75e7")}
+    assert labels == {"60 mld zł", "30 mld zł", "1,25 mld zł", "750 mln zł"}
+
+
+@pytest.mark.parametrize("power", range(13))
+def test_every_label_of_the_axis_is_exact(power):
+    units = {"zł": 1, "mln": 10**6, "mld": 10**9}
+    for value in (top.scaleb(power) / part for top in _TOPS for part in (1, 2)):
+        label = _tick(value).replace(text.NBSP, "")
+        figure, unit = re.fullmatch(r"(\d+(?:,\d\d?)?)(zł|mln|mld)(?:zł)?", label).groups()
+        assert Decimal(figure.replace(",", ".")) * units[unit] == value
+
+
+@pytest.mark.parametrize("path", ["/", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"])
+def test_sums_carry_two_short_notes_and_the_data_page_every_rule(portal, path):
     _, body, _ = get(portal, path)
-    assert [body.count(f"<li>{note}</li>") for note in text.AWARD_NOTES] == [1] * 4
+    short = "".join(f"<li>{note}</li>" for note in text.SUM_NOTES)
+    link = '<li><a href="/dane#sumy">Jak liczymy sumy</a></li>'
+    assert body.count(f'<ul class="notes">{short}{link}</ul>') == 1
+    assert not any(note in body for note in text.AWARD_NOTES)
+    _, data, _ = get(portal, "/dane")
+    assert [data.count(f"<li>{note}</li>") for note in text.AWARD_NOTES] == [1] * 4
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_the_data_page_keeps_every_caveat_moved_there(tmp_path, contractors):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS)
+    body = get(Portal(path, contractors=contractors), "/dane")[1]
+    for caveat in (
+        "sum TED i BZP nie należy dodawać do siebie",
+        "Nie przeliczamy walut",
+        "Umowa ramowa podaje pułap, nie wydatek",
+        outcomes.SIMILAR_NOTE,
+        outcomes.AVERAGE_NOTE,
+        outcomes.PAST_NOTE,
+        "Różnica nie świadczy o błędzie zamawiającego",
+        "z 36 miesięcy do najnowszego wyniku w danych",
+        "Nie dowodzi to, że chodzi o ten sam zakup",
+        "wszystkie części skończyły się tak samo",
+        "pierwszego w roku ogłoszenia dla całej grupy zakupów, a nie termin konkretnej umowy",
+        "może jeszcze wzrosnąć",
+    ):
+        assert body.count(caveat) == 1, caveat
+    assert (text.PRIVACY_NOTE in body) == (text.GRANT_LIMIT_NOTE in body) == contractors
+    joint = "liczą się raz" if contractors else "Oferta wspólna liczy się"
+    assert joint in body
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_links_to_the_data_page_lead_to_a_section(tmp_path, contractors):
+    path = tmp_path / "portal.duckdb"
+    outlook = {"buyer_return": [{"buyer_id": BUYER, "failed_procedures": 6, "returned_90": 5}]}
+    _publish(path, ROWS | outlook)
+    app = Portal(path, today=lambda: TODAY, contractors=contractors)
+    pages = [get(app, page)[1] for page in ("/", "/najnowsze", f"/zamawiajacy/{BUYER}")]
+    front, newest, buyer = (set(re.findall(r'href="/dane#(\w+)"', page)) for page in pages)
+    assert front == {"sumy"} and newest == {"sumy", "slowniczek"}
+    assert buyer == {"sumy", "slowniczek", "powtorki"}
+    data = get(app, "/dane")[1]
+    assert [data.count(f' id="{anchor}"') for anchor in METHOD] == [1] * len(METHOD)
+    glossary = data.split('id="slowniczek"')[1].split("</ul>")[0]
+    assert 0 < glossary.count("<li>") <= 8
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_the_attribution_is_polish_and_keeps_the_licence_facts(tmp_path, contractors):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS)
+    body = get(Portal(path, contractors=contractors), "/dane")[1]
+    quote = body.split("<blockquote>")[1].split("</blockquote>")[0]
+    for fact in (
+        "Biuletyn Zamówień Publicznych, Urząd Zamówień Publicznych",
+        "TED, © Unia Europejska",
+        "przetworzył Przetargownik",
+        "nie są one urzędowym rejestrem",
+        "Żaden z tych wydawców nie firmuje",
+    ):
+        assert fact in quote
+    assert ("Krajowy Rejestr Sądowy" in quote) == ("Funduszy" in quote) == contractors
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_the_overview_leads_from_the_search_to_the_sums(tmp_path, contractors):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS)
+    body = get(Portal(path, today=lambda: TODAY, contractors=contractors), "/")[1]
+    order = [
+        "Sprawdź",
+        'role="search"',
+        '<li><a href="/najnowsze">Najnowsze zamówienia</a></li>',
+        "mogą wrócić</a>",
+        "Kiedy urząd zwykle kupuje",
+        "na tle podobnych",
+        "Sumy w złotych</h2>",
+    ]
+    places = [body.index(part) for part in order]
+    assert places == sorted(places)
+
+
+def test_the_menu_and_long_words_fit_a_phone():
+    phone = CSS.split("@media (max-width: 40rem)")[1]
+    assert "header nav ul { display: grid; grid-template-columns: repeat(3, auto); }" in phone
+    rule = re.search(r"\n([^\n]+) \{ overflow-wrap: anywhere; \}", CSS)[1]
+    assert rule.split(", ") == [".record h3", ".facts", ".ranking a", ".register dd"]
 
 
 def test_an_amount_above_the_limit_is_shown_at_the_award_and_not_in_the_sum(tmp_path):
@@ -233,12 +355,12 @@ def test_an_amount_above_the_limit_is_shown_at_the_award_and_not_in_the_sum(tmp_
     _, body, _ = get(Portal(path), f"/zamawiajacy/{BUYER}")
     amount = text.money(Decimal(2 * 10**9)).replace(text.NBSP, " ")
     assert amount in body and "powyżej limitu, poza sumą" in body
-    assert '<p class="figure">100,00 zł</p>' in body and "W sumie: 1 z 2 pozycji" in body
+    assert '<p class="figure">100,00 zł</p>' in body and "W sumie: 1 z 2 zamówień" in body
 
 
 def test_buyer_counts_a_joint_bid_once_and_pages_the_list(portal):
     _, body, _ = get(portal, f"/zamawiajacy/{BUYER}")
-    assert "16 700,00 zł" in body and text.PRIVACY_NOTE in body
+    assert "16 700,00 zł" in body and body.count(text.ENTRY_NOTE) == 1
     assert "Strona 1 z 2" in body and "Alfa &lt;Testowa&gt;" in body
     _, last, _ = get(portal, f"/zamawiajacy/{BUYER}", "u=999999")
     assert "Strona 2 z 2" in last and last.count('class="record ted"') == 5
@@ -258,6 +380,7 @@ def test_search_folds_polish_letters_and_takes_input_as_text(portal, query, foun
     status, body, _ = get(portal, "/firmy", query)
     assert status == 200
     assert (f"/firmy/{KRS}" in body) == found
+    assert (f"<span>KRS {KRS}</span><span>zamówienia: 30</span></p>" in body) == found
     assert ("Brak wyników" in body) != found
 
 
@@ -317,9 +440,11 @@ def test_masked_parties_are_one_group_without_a_page_or_a_rank(tmp_path):
     buyers = [*ROWS["buyer"], {"buyer_id": "masked", "name": MASKED, "awards": 99}]
     _publish(path, ROWS | {"award": awards, "buyer": buyers})
     app = Portal(path, today=lambda: TODAY, contractors=True)
-    group = "Podmioty z nazwą ukrytą, razem w tych sumach: TED (zamówienia unijne): 200,00 zł"
+    group = f"Podmioty z nazwą ukrytą, razem w tych sumach: {text.SOURCES['ted']}: 200,00 zł"
     for page in ("/", f"/zamawiajacy/{BUYER}"):
-        assert get(app, page)[1].count(group + " (pozycje: 2)") == 1
+        body = get(app, page)[1]
+        assert body.count(group + " (zamówienia: 2)") == 1
+        assert '<a href="/dane#prywatnosc">Prywatność</a>' in body
     assert get(app, f"/zamawiajacy/{BUYER}")[1].count(text.MASKED_NAME) == 2
     # The ranking and the company search do not hold them, and there is no page to open.
     assert text.MASKED_NAME not in get(app, "/")[1]

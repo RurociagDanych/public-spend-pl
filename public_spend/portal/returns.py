@@ -12,7 +12,7 @@ from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
 
 ANCHOR = "powroty"
-_MEASURED = "nowe ogłoszenie tego samego zamawiającego z tym samym kodem CPV"
+_MEASURED = "nowe ogłoszenie tego samego zamawiającego z tym samym kodem branży (CPV)"
 _RATES = (
     ("over_budget", "Po przekroczeniu budżetu"),
     ("no_offers", "Po braku ofert"),
@@ -22,7 +22,7 @@ REASONS = {
     "no_offers": "nikt nie złożył oferty",
     "over_budget": "oferty przekroczyły budżet",
 }
-NO_CODE = "bez kodu CPV nie da się sprawdzić, czy już wrócił"
+NO_CODE = "bez kodu branży (CPV) nie da się sprawdzić, czy już wrócił"
 
 
 def waiting(reader: Reader, today: date, buyer_id: str | None = None) -> list[dict]:
@@ -62,7 +62,7 @@ def awarded_since(row: dict) -> str | None:
 
 def _own_count(failed: int, returned: int) -> Html:
     """The count of one buyer; never a percentage, as most buyers have only a few procedures."""
-    came = text.plural(returned, "wróciło", "wróciły", "wróciło")
+    came = text.plural(returned, "wrócił", "wróciły", "wróciło")
     count = f"{text.number(returned)} z {text.number(failed)}"
     return tag(
         "div",
@@ -71,8 +71,8 @@ def _own_count(failed: int, returned: int) -> Html:
         tag(
             "p",
             # Not "there were": newer ones, not counted yet, may stand in the list below.
-            "Postępowania unieważnione z braku ofert lub po przekroczeniu budżetu, które można już "
-            f"ocenić. Wróciło znaczy: jest {_MEASURED}.",
+            "Przetargi unieważnione z braku ofert lub po przekroczeniu budżetu, które można już "
+            f"ocenić. Powrót znaczy: jest {_MEASURED}.",
             class_="detail",
         ),
         class_="total bzp",
@@ -86,7 +86,7 @@ def _said(row: dict | None) -> Html:
             "p",
             "Gdy przetarg upada z braku ofert lub pieniędzy, urząd często ogłasza go jeszcze raz.",
             not known
-            and " W danych nie ma takiego postępowania tego zamawiającego, po którym widać pełne "
+            and " W danych nie ma takiego przetargu tego zamawiającego, po którym widać pełne "
             f"{text.RETURN_DAYS} dni, więc nie da się ocenić, czy tu wracają.",
             class_="said",
         ),
@@ -117,7 +117,7 @@ def _rates(reader: Reader) -> Html:
 def _record(row: dict) -> Html:
     code = row["cpv"]
     if code:
-        heading, status = cpv_name(code) or "Kod CPV spoza słownika", None
+        heading, status = cpv_name(code) or text.UNKNOWN_CODE, None
     else:
         heading = "Przedmiot nieznany"
         status = NO_CODE
@@ -128,7 +128,7 @@ def _record(row: dict) -> Html:
         status,
         f"Unieważniono {text.day(row['cancelled_on'])}",
         REASONS[row["reason"]],
-        f"CPV {code}" if code else "bez kodu CPV",
+        f"{text.CODE} {code}" if code else "bez kodu branży",
         records.notice_link("bzp", row["notice_number"]),
         awarded_since(row),
     )
@@ -168,12 +168,10 @@ def section(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Htm
                 [
                     status
                     and status["last_date"]
-                    and f"Dane BZP sięgają {text.day(status['last_date'])}; nowsze ogłoszenie "
-                    "mogło się już ukazać.",
-                    "Ten sam zamawiający i kod CPV nie dowodzą, że to ten sam zakup.",
-                    f"Odsetki i liczby obejmują postępowania z ostatnich {text.OUTCOME_MONTHS} "
-                    "miesięcy danych, w których wszystkie części skończyły się tak samo i po "
-                    f"których wyniku dane sięgają co najmniej {text.RETURN_DAYS} dni.",
+                    and "To opis przeszłości: dane BZP sięgają "
+                    f"{text.day(status['last_date'])}, a nowsze ogłoszenie mogło się już ukazać.",
+                    "Ten sam zamawiający i kod branży (CPV) nie dowodzą, że to ten sam zakup.",
+                    layout.method_link("powtorki"),
                 ],
             )
         ),

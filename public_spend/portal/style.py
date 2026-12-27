@@ -113,6 +113,8 @@ h3.list { margin-top: 1.2rem; }
 .status { margin: 0; font-size: .85rem; color: var(--soft); max-width: 16rem; }
 .facts { display: flex; flex-wrap: wrap; gap: .1rem .9rem; margin: .25rem 0 0; font-size: .875rem;
   color: var(--soft); width: 100%; }
+/* A flex or grid item is as wide as its longest word unless the word may break anywhere. */
+.record h3, .facts, .ranking a, .register dd { overflow-wrap: anywhere; }
 .facts a { display: inline-block; padding: .1rem 0; }
 dl { margin: 0; }
 .register { display: grid; gap: .8rem 1.5rem;
@@ -152,6 +154,8 @@ footer { border-top: 1px solid var(--line); padding: 1.25rem 0 2rem; font-size: 
   .record .status { margin-left: auto; }
 }
 @media (max-width: 40rem) {
+  header nav ul { display: grid; grid-template-columns: repeat(3, auto); }
+  header nav a { padding: .55rem 0; }
   .totals { gap: .5rem; }
   .total { padding: .5rem .8rem; }
   .total h3 { font-size: .95rem; margin: 0; }

@@ -12,6 +12,8 @@ from public_spend.portal.html import Html, tag
 AMOUNTS = "Kwoty miesięczne"
 _HEIGHT = 120
 _STEP = 30
+# Close enough for the highest bar to fill at least two thirds of the chart.
+_TOPS = [Decimal(step) for step in ("1", "1.5", "2", "2.5", "3", "4", "5", "6", "8", "10")]
 
 
 def _scale(value: Decimal) -> Decimal:
@@ -19,7 +21,14 @@ def _scale(value: Decimal) -> Decimal:
     if value <= 0:
         return Decimal(1)
     unit = Decimal(1).scaleb(value.adjusted())
-    return next(unit * step for step in (1, 2, Decimal("2.5"), 5, 10) if unit * step >= value)
+    return next(unit * step for step in _TOPS if unit * step >= value)
+
+
+def _tick(value: Decimal) -> str:
+    """The exact figure of the axis: half of 2.5 must not read as 1.3."""
+    size = next((size for size in (10**9, 10**6) if value >= size), 1)
+    places = max(0, -(value / size).normalize().as_tuple().exponent)
+    return text.short_money(value, places=places)
 
 
 def bars(source: str, months: list[date], values: dict[date, Decimal | None]) -> Html:
@@ -44,8 +53,8 @@ def bars(source: str, months: list[date], values: dict[date, Decimal | None]) ->
             "div",
             tag(
                 "div",
-                tag("span", text.short_money(top)),
-                tag("span", text.short_money(top / 2)),
+                tag("span", _tick(top)),
+                tag("span", _tick(top / 2)),
                 tag("span", "0"),
                 class_="yaxis",
             ),

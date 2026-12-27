@@ -15,9 +15,22 @@ _NAV = (
     ("/najnowsze", "Najnowsze"),
     ("/firmy", "Spółki"),
     ("/zamawiajacy", "Zamawiający"),
-    ("/dane", "Dane i metoda"),
+    ("/dane", "Metoda"),
     ("/jakosc", "Jakość"),
 )
+# The sections of the data page that other pages link to, by anchor.
+METHOD = {
+    "slowniczek": "Słowniczek",
+    "sumy": "Jak liczymy sumy",
+    "porownanie": "Jak porównujemy zamawiających",
+    "powtorki": "Jak szukamy powtórek i stałych zakupów",
+    "prywatnosc": "Prywatność",
+}
+
+
+def method_link(anchor: str) -> Html:
+    """The link to a section of the data page, in the words of its heading."""
+    return tag("a", METHOD[anchor], href=f"/dane#{anchor}")
 
 
 def stale_sources(status: list[dict], today: date, shown: set[str]) -> list[str]:
@@ -43,10 +56,18 @@ def masked_group(rows: list[dict]) -> Html | None:
         return None
     parts = [
         f"{text.SOURCES[row['source']]}: {text.short_money(row['value'], row['currency'])} "
-        f"(pozycje: {text.number(row['records'])})"
+        f"({'projekty' if row['source'] == 'eu_funds' else 'zamówienia'}: "
+        f"{text.number(row['records'])})"
         for row in rows
     ]
-    return tag("p", f"{text.MASKED_GROUP}, razem w tych sumach: ", "; ".join(parts), ".")
+    return tag(
+        "p",
+        f"{text.MASKED_GROUP}, razem w tych sumach: ",
+        "; ".join(parts),
+        ". Kiedy ukrywamy nazwę: ",
+        method_link("prywatnosc"),
+        ".",
+    )
 
 
 def page(title: str, path: str, *body: object, contractors: bool, stale: list[str] = ()) -> str:
@@ -138,6 +159,11 @@ def empty(heading: str, *explanation: object) -> Html:
 def notes(*lines: object) -> Html:
     """The caveats printed beside totals."""
     return tag("ul", [tag("li", line) for line in lines], class_="notes")
+
+
+def sum_notes() -> Html:
+    """What a reader must know beside sums of awards, and the link to all the rules."""
+    return notes(*text.SUM_NOTES, method_link("sumy"))
 
 
 def total(source: str, amount: str, *detail: object) -> Html:

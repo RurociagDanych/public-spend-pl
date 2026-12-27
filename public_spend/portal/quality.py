@@ -57,7 +57,7 @@ def _facts(row: dict, contractors: bool) -> list[tuple[str, str | None]]:
             "Bez nazwy beneficjenta" if row["source"] == "eu_funds" else "Bez nazwy wykonawcy",
             _percent(row["party_empty_share"]),
         ),
-        ("Bez kodu CPV", _percent(row["cpv_empty_share"])),
+        ("Bez kodu branży (CPV)", _percent(row["cpv_empty_share"])),
         (
             "Bez daty rozpoczęcia" if row["source"] == "eu_funds" else "Bez daty umowy",
             _percent(row["date_empty_share"]),
@@ -179,6 +179,8 @@ def quality(reader: Reader, contractors: bool) -> Html:
         warning or None,
         layout.notes(
             dates,
+            "Wiersz to jeden wpis odczytany ze źródła, w TED i BZP zwykle jedna część u jednego "
+            "wykonawcy. "
             "Jedno ogłoszenie może dać kilka wierszy, więc wierszy bywa więcej niż ogłoszeń.",
             *([] if contractors else [text.CONTRACTORS_LEFT_OUT]),
         ),

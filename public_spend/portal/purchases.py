@@ -13,21 +13,19 @@ ANCHOR = "zakupy"
 _MARGIN = timedelta(days=text.FORECAST_DAYS)
 
 
-def _accuracy(reader: Reader) -> tuple[Html | None, str | None]:
-    """The result of the newest test year, and a caveat while the data does not cover all of it."""
+def _accuracy(reader: Reader, last: date | None) -> tuple[Html | None, str]:
+    """The result of the newest test year, and a caveat while ``last`` is before its end."""
     row = reader.one(
-        "select *, (select last_date from source_status where source = 'bzp') as last_date "
-        "from calendar_accuracy where forecasts > 0 order by test_year desc limit 1"
+        "select * from calendar_accuracy where forecasts > 0 order by test_year desc limit 1"
     )
     if row is None:
-        return None, None
+        return None, ""
     year = row["test_year"]
     hits = text.number(100 * row["hit_30"] / row["forecasts"])
     cases = "przypadku" if hits == "1" else "przypadkach"
     sentence = tag("strong", f"W {year} r. takie przewidywanie trafiło w {hits} {cases} na 100")
-    unfinished = row["last_date"] is not None and row["last_date"] < date(year, 12, 31)
-    caveat = f"Wynik za {year} r. może jeszcze wzrosnąć, bo dane nie obejmują całego roku."
-    return sentence, caveat if unfinished else None
+    unfinished = last is not None and last < date(year, 12, 31)
+    return sentence, f", więc wynik za {year} r. może jeszcze wzrosnąć" if unfinished else ""
 
 
 def _record(row: dict) -> Html:
@@ -35,7 +33,7 @@ def _record(row: dict) -> Html:
     first, last = (text.day_and_month(expected + step) for step in (-_MARGIN, _MARGIN))
     return layout.record(
         "bzp",
-        cpv_name(row["cpv_class"]) or f"Klasa CPV {row['cpv_class']}",
+        cpv_name(row["cpv_class"]) or f"Kod branży (CPV) {row['cpv_class']}",
         f"około {text.day_and_month(expected)} {expected.year}",
         f"między {first} a {last}",
         *(text.day(row[f"first_on_{n}"]) for n in (1, 2, 3)),
@@ -63,7 +61,9 @@ def section(reader: Reader, buyer_id: str, today: date) -> Html:
             ),
             id=ANCHOR,
         )
-    accuracy, caveat = _accuracy(reader)
+    status = reader.one("select last_date from source_status where source = 'bzp'")
+    last = status and status["last_date"]
+    accuracy, caveat = _accuracy(reader, last)
     return tag(
         "section",
         heading,
@@ -83,10 +83,10 @@ def section(reader: Reader, buyer_id: str, today: date) -> Html:
             *filter(
                 None,
                 [
-                    "Przewidujemy dzień pierwszego w roku ogłoszenia dla całej grupy zakupów "
-                    "(klasy CPV), a nie termin konkretnej umowy. Trzy daty to pierwsze ogłoszenia "
-                    "z trzech poprzednich lat.",
-                    caveat,
+                    "Trzy daty to pierwsze ogłoszenia z trzech poprzednich lat; ten sam kod branży "
+                    "(CPV) nie dowodzi, że to ten sam zakup.",
+                    last and f"Dane BZP sięgają {text.day(last)}{caveat}.",
+                    layout.method_link("powtorki"),
                 ],
             )
         ),

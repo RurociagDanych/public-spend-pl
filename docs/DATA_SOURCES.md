@@ -25,7 +25,8 @@ Check the official source before relying on a record.
 
 ## Attribution
 
-The data page of the portal reuses this text, without KRS and EU Funds while contractors are hidden:
+The data page of the portal says the same in Polish, without KRS and EU Funds while contractors are
+hidden:
 
 ```text
 Sources: National Court Register (KRS) API, Ministry of Justice; lists of EU Funds projects,

@@ -22,12 +22,11 @@ STEADY_MAX_NOTICES = 6
 FORECAST_DAYS = 30
 
 AWARD_LIMIT_NOTE = (
-    "Kwotę zamówienia powyżej 1 mld zł (250 mln w innej walucie) pokazujemy przy samym "
-    "udzieleniu, ale nie dodajemy jej do sum. Często to pomyłka w ogłoszeniu, a jedna taka "
-    "kwota może przeważyć wszystkie pozostałe. Jeśli umowa na taką kwotę jest prawdziwa, "
-    "w sumie jej brakuje."
+    "Kwotę powyżej 1 mld zł (250 mln w innej walucie) pokazujemy przy samym zamówieniu, ale nie "
+    "dodajemy jej do sum. Często to pomyłka w ogłoszeniu, a jedna taka kwota może przeważyć "
+    "wszystkie pozostałe. Jeśli umowa na taką kwotę jest prawdziwa, w sumie jej brakuje."
 )
-# What the sums of awards leave out, one rule per line.
+# What the sums of awards leave out, one rule per line; the data page holds them all.
 AWARD_NOTES = (
     AWARD_LIMIT_NOTE,
     "W TED pomijamy umowy ramowe.",
@@ -35,6 +34,14 @@ AWARD_NOTES = (
     "podana w ogłoszeniu wskazuje inaczej.",
     "W BZP pomijamy tylko umowy ramowe, których oznaczenie odczytaliśmy; bez niego w sumie może "
     "być pułap zamiast wydatku.",
+)
+# What stands beside the sums themselves.
+SUM_NOTES = (
+    "Kwot zamówień powyżej 1 mld zł (250 mln w innej walucie) nie dodajemy, bo często są pomyłką.",
+    "Sum TED i BZP nie należy dodawać do siebie: ta sama umowa może być w obu.",
+)
+ENTRY_NOTE = (
+    "Jedno ogłoszenie może dać kilka zamówień: każdą część i każdego wykonawcę liczymy osobno."
 )
 GRANT_LIMIT_NOTE = "Bez projektów powyżej 10 mld zł (2,5 mld w innej walucie)."
 PRIVACY_NOTE = (
@@ -53,11 +60,13 @@ SEAT_NOTE = (
 
 SITE = "Przetargownik"
 SOURCES = {
-    "ted": "TED (zamówienia unijne)",
-    "bzp": "BZP (zamówienia krajowe)",
+    "ted": "TED (duże przetargi ogłaszane w całej UE)",
+    "bzp": "BZP (krajowe przetargi)",
     "eu_funds": "Fundusze Europejskie",
     "krs": "Rejestr KRS",
 }
+CODE = "kod branży (CPV)"
+UNKNOWN_CODE = "Kod branży spoza słownika"
 # All that is shown while contractors are hidden.
 TENDER_SOURCES = ("ted", "bzp")
 VALUE_STATUS = {
@@ -120,14 +129,14 @@ def money(value: Decimal | None, currency: str | None = "PLN") -> str:
     return f"{number(value, 2)}{NBSP}{unit}"
 
 
-def short_money(value: Decimal | None, currency: str = "PLN") -> str:
+def short_money(value: Decimal | None, currency: str = "PLN", places: int = 1) -> str:
     """A headline amount rounded to millions or billions."""
     if value is None:
         return "brak kwoty"
     unit = "zł" if currency == "PLN" else currency
     for size, name in ((10**9, "mld"), (10**6, "mln")):
         if abs(value) >= size:
-            return f"{number(value / size, 1)}{NBSP}{name}{NBSP}{unit}"
+            return f"{number(value / size, places)}{NBSP}{name}{NBSP}{unit}"
     return money(value, currency)
 
 
@@ -152,10 +161,15 @@ def day_in_words(value: date) -> str:
 
 
 def plural(count: int, one: str, few: str, many: str) -> str:
-    """The form that agrees with ``count``: 1 udzielenie, 2 udzielenia, 5 or 12 udzieleń."""
+    """The form that agrees with ``count``: 1 zamówienie, 2 zamówienia, 5 or 12 zamówień."""
     if count == 1:
         return one
     return few if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14) else many
+
+
+def in_sum(counted: int, records: int, one: str = "zamówienia", many: str = "zamówień") -> str:
+    """How many of the ``records`` a sum holds; the nouns are in the genitive."""
+    return f"W sumie: {number(counted)} z {number(records)} {plural(records, one, many, many)}"
 
 
 def notice_url(source: str, notice_number: str | None) -> str | None:

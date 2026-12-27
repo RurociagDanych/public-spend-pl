@@ -23,7 +23,7 @@ ACCURACY = [
 NOTHING_WAITS = "Nic teraz nie czeka na powtórkę."
 NO_PURCHASES = "Nie widać tu zakupów"
 NOT_ENOUGH = "Dane krajowe (BZP) nie wystarczają"
-NONE_SETTLED = "W danych nie ma takiego postępowania tego zamawiającego"
+NONE_SETTLED = "W danych nie ma takiego przetargu tego zamawiającego"
 SETTLED = [{"buyer_id": BUYER, "failed_procedures": 6, "returned_90": 5}]
 
 
@@ -94,7 +94,7 @@ def test_the_rates_are_those_of_the_table(page):
     assert re.findall(r'class="figure">(.*?)<', section) == ["5 z 6 wróciło w 90 dni"]
     assert "%" not in own and re.findall("<dd>(.*?)</dd>", national) == ["77%", "64%", "25%"]
     for part in (own, national):
-        assert part.count("tego samego zamawiającego z tym samym kodem CPV") == 1
+        assert part.count("tego samego zamawiającego z tym samym kodem branży (CPV)") == 1
     assert "nie dowodzą, że to ten sam zakup" in section
 
 
@@ -107,7 +107,7 @@ def test_a_rate_without_procedures_is_missing_not_zero(page, rates):
 @pytest.mark.parametrize(
     ("failed", "returned", "words"),
     [
-        (1, 1, "1 z 1 wróciło"),
+        (1, 1, "1 z 1 wrócił"),
         (1, 0, "0 z 1 wróciło"),
         (6, 3, "3 z 6 wróciły"),
         (6, 5, "5 z 6 wróciło"),
@@ -148,9 +148,9 @@ def test_an_open_return_names_its_purchase_reason_and_end(page):
     assert _headings(section) == [cpv_name("45233120")] * 2
     assert "Unieważniono 02.12.2025" in section and "Może wrócić do 02.03.2026" in section
     assert "oferty przekroczyły budżet" in section and "nikt nie złożył oferty" in section
-    assert "CPV 45233120-6" in section
+    assert "kod branży (CPV) 45233120-6" in section
     assert "notice-details/" + quote("2025/BZP 00000001/01", safe="") in section
-    assert "Dane BZP sięgają 01.12.2025" in section
+    assert "To opis przeszłości: dane BZP sięgają 01.12.2025" in section
     assert NOTHING_WAITS not in section
 
 
@@ -167,7 +167,7 @@ def test_open_returns_past_their_end_or_of_others_are_left_out(page):
 def test_only_passed_open_returns_read_as_nothing_waiting(page):
     section = _returns(page(open_return=[_open(1, return_until=TODAY - timedelta(days=1))]))
     assert NOTHING_WAITS in section and "record" not in section
-    assert "Dane BZP sięgają 01.12.2025" in section
+    assert "dane BZP sięgają 01.12.2025" in section
 
 
 def test_open_returns_are_paged_newest_first(page):
@@ -189,9 +189,10 @@ def test_unknown_and_missing_codes_are_said_and_escaped(page):
     rows = [_open(1, cpv="<b>9"), _open(2, cpv=None)]
     calendar = [_yearly(date(2026, 1, 9), "<i>")]
     body = page(open_return=rows, purchase_calendar=calendar)
-    assert _headings(_returns(body)) == ["Kod CPV spoza słownika", "Przedmiot nieznany"]
-    assert "CPV &lt;b&gt;9" in body and "bez kodu CPV nie da się sprawdzić" in body
-    assert _headings(_purchases(body)) == ["Klasa CPV &lt;i&gt;"]
+    assert _headings(_returns(body)) == ["Kod branży spoza słownika", "Przedmiot nieznany"]
+    assert "kod branży (CPV) &lt;b&gt;9" in body
+    assert "bez kodu branży (CPV) nie da się sprawdzić" in body
+    assert _headings(_purchases(body)) == ["Kod branży (CPV) &lt;i&gt;"]
     assert "<b>" not in body and "<i>" not in body
 
 
@@ -204,7 +205,8 @@ def test_the_calendar_lists_days_in_order_with_their_range(page):
     assert days in section
     assert "W 2025 r. takie przewidywanie trafiło w 66 przypadkach na 100" in section
     assert "To nie jest zapowiedź urzędu." in section
-    assert "pierwszego w roku ogłoszenia" in section
+    assert "Trzy daty to pierwsze ogłoszenia" in section
+    assert "nie dowodzi, że to ten sam zakup" in section
 
 
 @pytest.mark.parametrize(
@@ -237,7 +239,8 @@ def test_the_accuracy_of_an_unfinished_year_is_marked(page, last_date, unfinishe
     status = [row | {"last_date": last_date} for row in ROWS["source_status"]]
     tables = {"calendar_accuracy": ACCURACY, "purchase_calendar": [_yearly(date(2026, 1, 9))]}
     section = _purchases(page(source_status=status, **tables))
-    assert ("Wynik za 2025 r. może jeszcze wzrosnąć" in section) == unfinished
+    caveat = ", więc wynik za 2025 r. może jeszcze wzrosnąć" if unfinished else ""
+    assert f"<li>Dane BZP sięgają {last_date:%d.%m.%Y}{caveat}.</li>" in section
 
 
 @pytest.mark.parametrize(

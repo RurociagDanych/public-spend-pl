@@ -52,7 +52,7 @@ def _uncounted(totals: list[dict]) -> Html | None:
         rows = [r for r in totals if r["source"] == source]
         records_count = sum(r["records"] for r in rows)
         joint = sum(r.get("joint", 0) for r in rows)
-        line = f"{text.SOURCES[source]}: brak kwoty do sumy. Pozycje: {records_count}"
+        line = f"{text.SOURCES[source]}: brak kwoty do sumy. Zamówienia: {records_count}"
         lines.append(line + (f", w tym z ofert wspólnych: {joint}." if joint else "."))
     return tag("div", [tag("p", line) for line in lines], class_="empty") if lines else None
 
@@ -139,7 +139,7 @@ def _company_awards(reader: Reader, krs: str, parameters: dict) -> Html:
     count = sum(row["records"] for row in totals)
     if not count:
         return layout.empty(
-            "Zamówienia publiczne: brak udzieleń powiązanych numerem NIP lub REGON.",
+            "Zamówienia publiczne: brak zamówień powiązanych numerem NIP lub REGON.",
             "To nie dowodzi, że spółka ich nie ma: dane obejmują ograniczony okres, "
             "a część ogłoszeń nie podaje numerów.",
         )
@@ -147,8 +147,8 @@ def _company_awards(reader: Reader, krs: str, parameters: dict) -> Html:
         layout.total(
             row["source"],
             text.short_money(row["value"], row["currency"]),
-            f"W sumie: {text.number(row['counted'])} z {text.number(row['records'])} pozycji",
-            row["joint"] and f"Obok sumy, pozycje z ofert wspólnych: {row['joint']}",
+            text.in_sum(row["counted"], row["records"]),
+            row["joint"] and f"Obok sumy, zamówienia z ofert wspólnych: {row['joint']}",
         )
         for row in totals
         if row["counted"]
@@ -160,7 +160,7 @@ def _company_awards(reader: Reader, krs: str, parameters: dict) -> Html:
         tag("h2", "Zamówienia publiczne", id="u"),
         figures and tag("div", figures, class_="totals"),
         _uncounted(totals),
-        layout.notes(*text.AWARD_NOTES, text.JOINT_NOTE),
+        layout.sum_notes(),
         records.listing([records.award(r, _buyer_link(r), company=True) for r in rows]),
         layout.pages(f"/firmy/{krs}", parameters, "u", current, count),
     )
@@ -184,7 +184,7 @@ def _company_grants(reader: Reader, krs: str, parameters: dict) -> Html:
             "eu_funds",
             text.short_money(row["value"], row["currency"]),
             f"w tym z UE: {text.short_money(row['eu'], row['currency'])}",
-            f"{row['counted']} z {row['records']} projektów w sumie",
+            text.in_sum(row["counted"], row["records"], "projektu", "projektów"),
         )
         for row in totals
         if row["counted"]
@@ -307,7 +307,8 @@ def _left_out(reader: Reader, buyer_id: str, count: int) -> Html | None:
     )
     return tag(
         "p",
-        f"Pozycje na liście: {text.number(count)}. W sumach: {text.number(count - len(rows))}. "
+        f"Zamówienia na liście: {text.number(count)}. "
+        f"W sumach: {text.number(count - len(rows))}. "
         f"Poza sumami: {text.number(len(rows))} ({reasons}).",
     )
 
@@ -334,7 +335,7 @@ def buyer(
         layout.total(
             row["source"],
             text.short_money(row["value"], row["currency"]),
-            f"W sumie: {text.number(row['counted'])} z {text.number(row['records'])} pozycji",
+            text.in_sum(row["counted"], row["records"]),
             f"Ogłoszenia: {text.day(row['first'])} - {text.day(row['last'])}",
         )
         for row in totals
@@ -350,14 +351,14 @@ def buyer(
             MASKED,
             buyer_id,
         )
-        note = text.PRIVACY_NOTE
+        note = None
     else:
         items = [
             records.award(row, cpv_name(row["cpv"]) or "Przedmiot nieznany", company=False)
             for row in _purchases(reader, buyer_id, limit, offset)
         ]
         masked = []
-        note = f"{text.CONTRACTORS_LEFT_OUT} Jedna część zamówienia może mieć kilka pozycji."
+        note = f"{text.CONTRACTORS_LEFT_OUT} "
     no_outlook = _no_outlook(reader, buyer_id)
     return join(
         tag("p", "Zamawiający", class_="kicker"),
@@ -391,14 +392,17 @@ def buyer(
             _uncounted(totals),
             _left_out(reader, buyer_id, count),
             layout.masked_group(masked),
-            layout.notes(
-                *text.AWARD_NOTES,
+            layout.sum_notes(),
+            tag(
+                "p",
+                f"{text.ENTRY_NOTE} ",
                 note,
-                "Oferta wspólna liczy się tu raz. TED i BZP pokazujemy osobno.",
+                layout.method_link("slowniczek"),
+                class_="detail",
             ),
             records.listing(items)
             if items
-            else layout.empty("Brak udzieleń w tym wydaniu danych."),
+            else layout.empty("Brak zamówień w tym wydaniu danych."),
             layout.pages(
                 f"/zamawiajacy/{quote(buyer_id, safe=':')}", parameters, "u", current, count
             ),

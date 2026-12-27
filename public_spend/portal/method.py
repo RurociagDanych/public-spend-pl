@@ -30,16 +30,48 @@ _SOURCES = {
         "ogłoszenia można swobodnie wykorzystywać",
     ),
 }
-# docs/DATA_SOURCES.md, quoted in the language it is written in.
+# The Polish wording of the attribution in docs/DATA_SOURCES.md.
 _REGISTERS = (
-    "National Court Register (KRS) API, Ministry of Justice; lists of EU Funds projects, "
-    "Ministry of Funds and Regional Policy; "
+    "Krajowy Rejestr Sądowy (API KRS), Ministerstwo Sprawiedliwości; listy projektów Funduszy "
+    "Europejskich, Ministerstwo Funduszy i Polityki Regionalnej; "
 )
 _ATTRIBUTION = (
-    "Biuletyn Zamowien Publicznych, Public Procurement Office; TED, (c) European Union. The data "
-    f"has been processed by {text.SITE} and is not an official register. None of these publishers "
-    "endorses this project."
+    "Biuletyn Zamówień Publicznych, Urząd Zamówień Publicznych; TED, © Unia Europejska. Dane "
+    f"przetworzył {text.SITE} i nie są one urzędowym rejestrem. Żaden z tych wydawców nie firmuje "
+    "tego projektu."
 )
+_GLOSSARY = (
+    ("Przetarg", "procedura, w której zamawiający zbiera oferty i wybiera wykonawcę."),
+    (
+        "Część",
+        "fragment przetargu z osobnymi ofertami i osobnym wynikiem. Przetarg bez podziału to jedna "
+        "część.",
+    ),
+    (
+        "Zamówienie",
+        "to, co zostało udzielone: jedna część u jednego wykonawcy. Jedno ogłoszenie może dać "
+        "kilka zamówień. W TED i BZP są też zamówienia udzielone bez przetargu.",
+    ),
+    ("Ogłoszenie", "oficjalny dokument w BZP lub TED, na przykład o przetargu albo o wyniku."),
+    ("BZP", "Biuletyn Zamówień Publicznych, krajowy dziennik ogłoszeń, głównie o przetargach."),
+    (
+        "TED",
+        "unijny dziennik ogłoszeń, głównie o dużych przetargach ogłaszanych w całej UE. Nie "
+        "znaczy to, że płaci za nie Unia.",
+    ),
+    (
+        "Kod branży (CPV)",
+        "numer z unijnego słownika, który mówi, co się kupuje. Dwie pierwsze cyfry to branża.",
+    ),
+    (
+        "Umowa ramowa",
+        "ustala warunki przyszłych zakupów i ich pułap, czyli najwyższą kwotę, a nie wydatek.",
+    ),
+)
+
+
+def _heading(anchor: str) -> Html:
+    return tag("h2", layout.METHOD[anchor], id=anchor)
 
 
 def _source(source: str, row: dict | None, contractors: bool) -> Html:
@@ -60,7 +92,7 @@ def _source(source: str, row: dict | None, contractors: bool) -> Html:
                 ),
             ),
             ("Brakujące dni", text.number(row["missing_days"]) if dated else None),
-            ("Pobrane wiersze", text.number(row["landed_records"])),
+            ("Pobrane", text.number(row["landed_records"])),
             ("Opublikowane", text.number(row["published_records"])),
             ("Zastąpione lub powtórzone", text.number(row["superseded_or_repeated"])),
             ("Z nazwą ukrytą", text.number(row["masked_records"]) if contractors else None),
@@ -91,8 +123,8 @@ def _links(reader: Reader) -> Html:
         tag("h2", "Powiązania ze spółkami"),
         tag(
             "p",
-            "Do spółki przypisujemy tylko wiersze z jej numerem NIP lub REGON. ",
-            f"Takie powiązanie ma {_share(awards['linked'], awards['n'])} udzieleń "
+            "Do spółki przypisujemy tylko zamówienia i projekty z jej numerem NIP lub REGON. ",
+            f"Takie powiązanie ma {_share(awards['linked'], awards['n'])} zamówień "
             f"i {_share(grants['linked'], grants['n'])} projektów UE. "
             f"Rejestr w tym wydaniu liczy {text.number(companies)} podmiotów.",
         ),
@@ -177,7 +209,9 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         tag("h2", "Źródła, świeżość i pokrycie"),
         tag("div", [_source(s, status.get(s), contractors) for s in sources], class_="sources"),
         contractors and _links(reader),
-        tag("h2", "Jak liczymy sumy"),
+        _heading("slowniczek"),
+        layout.notes(*(join(tag("strong", term), f": {words}") for term, words in _GLOSSARY)),
+        _heading("sumy"),
         layout.notes(
             *text.AWARD_NOTES,
             *(["Projekty UE: " + text.GRANT_LIMIT_NOTE] if contractors else []),
@@ -185,35 +219,51 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
             joint,
             "Umowa ramowa podaje pułap, nie wydatek.",
             "Ta sama umowa w TED i BZP liczy się w TED, o ile zgadzają się zamawiający, "
-            "wykonawca, kwota i data. Różnie opisane kopie zostają w obu źródłach.",
-            "Nie przeliczamy walut.",
+            "wykonawca, kwota i data. Różnie opisane kopie zostają w obu źródłach, dlatego "
+            "sum TED i BZP nie należy dodawać do siebie.",
+            "Nie przeliczamy walut. Sumy na stronie głównej obejmują tylko kwoty w złotych, a na "
+            "stronie zamawiającego każda waluta ma własną sumę.",
         ),
-        tag("h2", "Jak porównujemy zamawiających"),
+        _heading("porownanie"),
         tag(
             "p",
-            "Na stronie zamawiającego pokazujemy, jak kończyły się jego przetargi krajowe (BZP) "
-            f"z {text.OUTCOME_MONTHS} miesięcy do najnowszego wyniku w danych. Każde postępowanie "
-            f"liczy się raz, bez względu na liczbę części. {outcomes.SIMILAR_NOTE} "
-            f"Porównanie pokazujemy od {text.OUTCOME_MIN_PROCEDURES} postępowań zamawiającego, "
+            "Na stronie zamawiającego pokazujemy, jak kończyły się jego krajowe przetargi (BZP), "
+            f"bez TED, z {text.OUTCOME_MONTHS} miesięcy do najnowszego wyniku w danych. "
+            f"{outcomes.SIMILAR_NOTE} "
+            f"Porównanie pokazujemy od {text.OUTCOME_MIN_PROCEDURES} przetargów zamawiającego, "
             "osobno dla każdej miary. ",
             outcomes.left_out(reader),
         ),
-        tag("h2", "Jak szukamy powtórek i stałych zakupów"),
+        tag(
+            "p",
+            f"{outcomes.AVERAGE_NOTE} {outcomes.PAST_NOTE} Różnica nie świadczy o błędzie "
+            "zamawiającego.",
+        ),
+        _heading("powtorki"),
         tag(
             "p",
             "Powtórka to nowe ogłoszenie BZP tego samego zamawiającego (po NIP) z tym samym kodem "
-            f"CPV, od {text.RETURN_DAYS_BEFORE} dni przed wynikiem do {text.RETURN_DAYS} dni po "
-            "nim. Nie dowodzi to, że chodzi o ten sam zakup, dlatego obok pokazujemy, jak często "
-            "takie ogłoszenie pojawia się po zwykłym rozstrzygnięciu. Stały zakup to klasa CPV "
-            "(5 pierwszych cyfr kodu) ogłaszana przez zamawiającego w każdym z trzech kolejnych "
-            f"lat, łącznie najwyżej {text.STEADY_MAX_NOTICES} razy, z pierwszymi ogłoszeniami "
-            f"roku odległymi o najwyżej {text.STEADY_DAYS_APART} dni. Przewidywany dzień to "
-            f"środkowy z trzech, z zapasem {text.FORECAST_DAYS} dni w obie strony.",
+            f"branży (CPV), od {text.RETURN_DAYS_BEFORE} dni przed wynikiem do {text.RETURN_DAYS} "
+            "dni po nim. Nie dowodzi to, że chodzi o ten sam zakup, dlatego obok pokazujemy, jak "
+            "często takie ogłoszenie pojawia się po zwykłym rozstrzygnięciu. Odsetki i liczby "
+            f"powtórek obejmują przetargi z ostatnich {text.OUTCOME_MONTHS} miesięcy danych, "
+            "w których wszystkie części skończyły się tak samo i po których wyniku dane sięgają co "
+            f"najmniej {text.RETURN_DAYS} dni.",
+        ),
+        tag(
+            "p",
+            "Stały zakup to grupa zakupów o tych samych 5 pierwszych cyfrach kodu branży (CPV), "
+            "ogłaszana przez zamawiającego w każdym z trzech kolejnych lat, łącznie najwyżej "
+            f"{text.STEADY_MAX_NOTICES} razy, z pierwszymi ogłoszeniami roku odległymi o najwyżej "
+            f"{text.STEADY_DAYS_APART} dni. Przewidywany dzień to środkowy z trzech, z zapasem "
+            f"{text.FORECAST_DAYS} dni w obie strony. To dzień pierwszego w roku ogłoszenia dla "
+            "całej grupy zakupów, a nie termin konkretnej umowy ani zapowiedź urzędu. Dopóki dane "
+            "nie obejmują całego roku, wynik sprawdzianu za ten rok może jeszcze wzrosnąć.",
         ),
         tag(
             "p",
             "Te progi wybraliśmy, patrząc na te same dane, na których mierzymy wyniki, więc "
-            "podane odsetki mogą być trochę za dobre. Nie znajdziemy powtórki pod innym kodem CPV "
+            "podane odsetki mogą być trochę za dobre. Nie znajdziemy powtórki pod innym kodem "
             "ani zakupu ogłaszanego raz pod koniec grudnia, a raz na początku stycznia.",
         ),
         tag("h2", "Znane braki i skrzywienia"),
@@ -221,7 +271,7 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
             "Wynik z BZP pobrany, zanim zaczęliśmy czytać oznaczenie umowy ramowej, może do czasu "
             "ponownego pobrania wnosić do sum pułap zamiast wydatku.",
             f"{text.SEAT_NOTE} Na stronie zamawiającego pokazujemy wartość, którą podaje co "
-            "najmniej 90% jego pozycji z siedzibą, a gdy takiej nie ma, żadnej.",
+            "najmniej 90% jego zamówień z siedzibą, a gdy takiej nie ma, żadnej.",
             *gaps,
         ),
         tag("h2", "Zgłoś błąd"),
@@ -231,7 +281,7 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
             "go tylko wydawca źródła. ",
             _report(contact_url),
         ),
-        tag("h2", "Prywatność"),
+        _heading("prywatnosc"),
         _privacy() if contractors else _buyer_privacy(),
         tag(
             "p",
@@ -240,7 +290,7 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
             "dziennikach technicznych.",
         ),
         tag("h2", "Atrybucja"),
-        tag("blockquote", "Sources: ", contractors and _REGISTERS, _ATTRIBUTION, lang="en"),
+        tag("blockquote", "Źródła: ", contractors and _REGISTERS, _ATTRIBUTION),
         tag(
             "p",
             tag(

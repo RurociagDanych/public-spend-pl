@@ -28,10 +28,6 @@ _MINIMUM = {
     "10000000": "od 10 mln zł",
 }
 _REASONS = {"": "dowolny", "no_offers": "brak ofert", "over_budget": "oferty ponad budżet"}
-_SOURCES = {
-    "bzp": "BZP, przetargi krajowe",
-    "ted": "TED, duże przetargi ogłaszane w całej UE",
-}
 # Each is a field of ``Filters`` with the chosen values and one of a row with its own values.
 _CHOICES = {"branches": BRANCHES, "regions": REGIONS}
 
@@ -298,7 +294,7 @@ def _results(filters: Filters, rows: list[dict], current: int) -> Html:
 def _subject(code: str | None) -> str:
     if not code:
         return "Przedmiot nieznany"
-    return cpv_name(code) or "Kod CPV spoza słownika"
+    return cpv_name(code) or text.UNKNOWN_CODE
 
 
 def _buyer(row: dict) -> Html:
@@ -329,7 +325,7 @@ def _award(row: dict) -> Html:
         status,
         _buyer(row),
         _region(row),
-        _SOURCES[row["source"]],
+        text.SOURCES[row["source"]],
         lots > 1 and f"{text.number(lots)} {text.plural(lots, 'część', 'części', 'części')}",
         records.notice_link(row["source"], row["notice_number"]),
     )
@@ -353,11 +349,12 @@ def _return(row: dict) -> Html:
 def _notes(filters: Filters) -> Html:
     if filters.view == RETURNS:
         return layout.notes(
-            "To przetargi krajowe (BZP) unieważnione z braku ofert lub pieniędzy, których urząd "
+            "To krajowe przetargi (BZP) unieważnione z braku ofert lub pieniędzy, których urząd "
             "jeszcze nie ogłosił ponownie. Nowsze ogłoszenie mogło się już ukazać.",
-            "Ten sam zamawiający i kod CPV nie dowodzą, że to ten sam zakup.",
-            "Postępowanie bez kodu CPV nie należy do żadnej branży.",
+            "Ten sam zamawiający i kod branży (CPV) nie dowodzą, że to ten sam zakup.",
+            "Przetarg bez kodu branży (CPV) nie należy do żadnej branży.",
             text.SEAT_NOTE,
+            layout.method_link("slowniczek"),
         )
     return layout.notes(
         "Ogłoszenie na kilka branż znajdziesz w każdej z nich, a kwota zawsze dotyczy całego "
@@ -367,5 +364,6 @@ def _notes(filters: Filters) -> Html:
         "Kwot w innych walutach nie przeliczamy: stoją za kwotami w złotych, a filtr kwoty je "
         "pomija.",
         "Ta sama umowa może być w TED i w BZP.",
-        join(tag("a", "Które kwoty nie wchodzą do sum", href="/dane"), "."),
+        layout.method_link("sumy"),
+        layout.method_link("slowniczek"),
     )
