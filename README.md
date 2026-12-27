@@ -1,20 +1,60 @@
 # Public Spend PL
 
-A read-only portal on who gets Polish public money: companies from the court register (KRS), public
-tenders (TED and BZP) and EU funds, built on public sources for anyone checking a company or a buyer.
+How do Polish public buyers run their tenders: how many offers they get, why tenders are cancelled,
+what comes back, and when they buy again?
 
-**Status:** Active, work in progress. Last substantive change: 2026-12-24. TED and BZP history from
-2021-01-01 is loaded ([coverage](docs/DATA_MODEL.md#coverage-since-2021)); the full register run is
-not finished.
+**Status (2026-12-27):** Active, work in progress. Tender history from 2021-01-01 is loaded
+([coverage](docs/DATA_MODEL.md#coverage-since-2021)); the load of the company register is not finished.
 
-![Overview page: totals per source and company search on demo data](docs/images/overview.png)
+## Results
 
-![Data page: sources, freshness and row counts on demo data](docs/images/data-page.png)
+Data to 2026-12-26; SQL for each number is in [docs/RESULTS.md](docs/RESULTS.md). BZP is the Polish
+bulletin of public tenders and TED the EU one. A lot is a part of a tender awarded on its own. A CPV
+code is the EU code for what is bought.
 
-Screenshots taken from the local demo dataset (`python -m public_spend.demo`, invented companies
-and notices) served by `python -m public_spend.portal`.
+- **Size since 2021:** 2.07 million awards from BZP and TED, 1.5 million lot results from BZP (only
+  BZP has them), 28,851 buyers in the portal.
+- **What comes back** (BZP, results of the last 36 months). The same buyer announces the same CPV code
+  again within 90 days, which does not prove that it is the same purchase:
+  - after all offers were over budget: 77% (17,948 of 23,373);
+  - after no offers: 64% (7,981 of 12,431);
+  - after an ordinary award, for comparison: 25% (62,422 of 247,196).
+- **Yearly purchases:** a simple rule named the date within 30 days for 66% of 9,022 purchases in 2026
+  (5,934; the year was not over). The thresholds were chosen while looking at the same data, so it can
+  be a little too good.
+- **One buyer:** from 20 procedures up, its page compares it with similar procedures of others: 4,671
+  of 15,685 buyers with results.
+- **Outside check:** [Atlas Przetargow](https://atlasprzetargow.pl/blog/ile-ofert-wplywa-w-przetargu-publicznym)
+  published its own offer statistics of BZP. Awarded lots with 1 to 50 offers:
+
+  | Period | Lots here / there | Mean offers here / there | One offer here / there |
+  |---|---|---|---|
+  | 2025 | 219,332 / 219,410 | 2.96 / 2.96 | 35.7% / 35.8% |
+  | 2026 to 10 September | 139,231 / 136,789 | 3.16 / 3.16 | 33.3% / 33.3% |
+
+```mermaid
+xychart-beta
+    title "Announced again within 90 days, % (data to 2026-12-26)"
+    x-axis ["Over budget", "No offers", "Ordinary award"]
+    y-axis "%" 0 --> 100
+    bar [77, 64, 25]
+```
+
+A model meant to predict construction lots with no offer
+[failed its confirmation test](docs/RESULTS.md#a-negative-result-predicting-lots-with-no-offer), so
+the portal does not use it.
+
+## The portal
+
+Real data as of 2026-12-26, one municipality. The portal is in Polish.
+
+![Buyer page: how tenders of one municipality end, beside similar tenders](docs/images/buyer-outcomes.png)
+
+![Buyer page: what may come back and when the municipality usually buys](docs/images/buyer-returns.png)
 
 ## Architecture
+
+KRS is the Polish court register of companies.
 
 ```mermaid
 flowchart LR
@@ -28,65 +68,23 @@ flowchart LR
     P --> W["Web app<br>read only"]
 ```
 
-## The pipelines
+The daily run and the backfill share one code path. Reruns resume. Counts must reconcile, missing
+days are listed, and a failed check leaves the published files as they are
+([operations](docs/OPERATIONS.md#daily-run)).
 
-- **One code path.** The daily run and the backfill from 2021 use the same collectors, filter, files
-  and checks ([daily.py](public_spend/pipeline/daily.py),
-  [backfill.py](public_spend/pipeline/backfill.py)).
-- **Resumable and idempotent.** A partition is finished when its file exists. Files are written
-  aside, synced and renamed, so a killed run leaves no partial file and a rerun goes on.
-- **Counts that reconcile.** A run manifest holds, per source, what the publisher listed, what was
-  parsed, kept, masked, dropped by reason and unreadable. A file whose counts do not add up is not written.
-- **No silent gaps.** A short day or an unknown notice format fails visibly; `gaps` lists every day
-  still missing, with the reason.
-- **Somebody is told.** A failure, a held month, a long deferral or old data sends one short notice
-  to a [webhook or command](docs/OPERATIONS.md#alerts); the same problem is not repeated every run.
-- **Quality over time.** A [quality report](docs/OPERATIONS.md#quality-report) per source and month,
-  in the portal and on the command line: counts that match the manifests, gaps, empty fields, links.
-- **Bad data does not replace good.** A held month, a failed dbt test or a source losing more than
-  20% of its published rows leaves the published files as they are.
-- **Polite to sources.** A request rate and backoff per source; a refusal (HTTP 403) stops it.
-- **Privacy at the boundary.** Writers accept only records built by the
-  [privacy filter](public_spend/privacy/), and logs hold no parsed values. A person is masked before
-  the first write, with no hash or other way back.
+## Privacy boundary
 
-## What is left out, and why
-
-- **Names and numbers of natural persons.** Data of companies, other legal entities and public bodies
-  is not personal data and is stored in full, with NIP and REGON. A party named with a first name and
-  surname, which includes many sole traders, becomes one fixed marker; the award or grant and its
-  value stay. A party that may be a sole trader or civil partnership under a trade name keeps the
-  name but not its NIP, REGON or seat. The rules read names, so they can be wrong
-  ([privacy rules](docs/DATA_MODEL.md#privacy-rules)).
-- **Street addresses and persons named in register extracts.** Not in the field allowlist. Company
-  names that contain a surname stay.
-- **Tender and project titles.** Free text can name people. Awards link to the official notice.
-- **Response bodies.** Never written to disk.
-- **Links by name.** A match on name alone is a guess while the register is incomplete, so it is
-  computed but not published.
-- **Some amounts from totals.** TED framework ceilings, implausibly large values, repeats, one amount
-  stated for several winners of a TED lot (unless the total the notice states says
-  otherwise) and exact BZP copies of TED awards are not added up
-  ([rules](docs/DATA_MODEL.md#rules-for-totals)).
-
-## Other places to look
-
-The official sites each publish one kind of data: the
-[KRS search](https://wyszukiwarka-krs.ms.gov.pl/) (register), [TED](https://ted.europa.eu/) (EU
-notices), [e-Zamowienia](https://ezamowienia.gov.pl/) (BZP notices) and
-[Mapa Dotacji](https://mapadotacji.gov.pl/) (EU projects, with more past periods than here).
-[Rejestr.io](https://rejestr.io/) already combines register data with EU grants and state aid, and
-also covers persons, their connections and financial statements (as its site said on 2026-12-23).
-
-This project is narrower. It covers tender awards and EU grants in one place (grants are not yet
-linked to companies), masks persons it recognises, states what its totals omit, and publishes the
-whole pipeline as code.
+- Writers accept only records built by the [privacy filter](public_spend/privacy/). Logs hold no
+  parsed values, and response bodies are never written to disk.
+- A party named with a first name and surname is masked before the first write, with no way back.
+  Companies and public bodies are stored in full, a possible sole trader under a trade name without
+  numbers. The rules read names, so they can be wrong ([rules](docs/DATA_MODEL.md#privacy-rules)).
+- Street addresses, persons named in register extracts, and tender and project titles are not kept.
 
 ## Quick start
 
-Requires [uv](https://docs.astral.sh/uv/) and Linux x64. In a clone of this repository, this builds
-the portal on invented companies and notices. It sends no request to any data source (uv itself
-downloads Python and packages).
+Requires [uv](https://docs.astral.sh/uv/) and Linux x64. This builds the portal on invented companies
+and notices. It sends no request to any data source (uv itself downloads Python and packages).
 
 ```sh
 export PUBLIC_SPEND_DATA_DIR="$PWD/data/demo"
@@ -94,74 +92,50 @@ uv run python -m public_spend.demo
 uv run python -m public_spend.portal
 ```
 
-Open <http://127.0.0.1:8000/> and search for `Testowa`. The portal is in Polish. To start over,
-delete `data/demo`. Use another data
-directory for real data, or invented and fetched rows mix. Real data: see [Operations](docs/OPERATIONS.md#daily-run); the first daily run
-takes hours.
+Open <http://127.0.0.1:8000/> and search for `Testowa`. For real data use another data directory
+([daily run](docs/OPERATIONS.md#daily-run), the first takes hours; [containers](docs/OPERATIONS.md#containers)).
+A daily run is scheduled on a private machine; there is no public address yet.
 
-## Configuration
+Tests use small artificial data: `uv run pytest` and `uv run ruff check .`. CI is set up to run
+`uv run python -m gates check` on pull requests ([contributing](CONTRIBUTING.md)).
 
-Environment variables; there is no `.env.example`.
+## Other places to look
 
-| Variable | Used by | Meaning |
-|---|---|---|
-| `PUBLIC_SPEND_DATA_DIR` | every command | directory of landing files, manifests and databases |
-| `PUBLIC_SPEND_ALERT_URL` | daily, backfill | webhook for [alerts](docs/OPERATIONS.md#alerts) |
-| `PUBLIC_SPEND_ALERT_COMMAND` | daily, backfill | command for alerts, if there is no URL |
-| `PUBLIC_SPEND_CONTACT_URL` | portal | address for error reports, shown on the data page |
-| `PORTAL_PORT` | Compose | local port of the portal |
-| `PUBLIC_SPEND_DENYLIST` | gates | private list of strings that must never be committed |
+As seen on 2026-12-27. Buyer profiles and forecasts exist elsewhere. What is different here is open
+code, a stated method and a stated error.
 
-## Testing
+- [Atlas Przetargow](https://atlasprzetargow.pl/): buyers, offer counts, an open dataset.
+- [PrzetargHub](https://przetarghub.pl/) and [biznes-polska.ai](https://biznes-polska.ai/): forecasts of
+  recurring tenders; no accuracy found on their open pages.
+- [Oferentia](https://oferentia.pl/): price forecasts with published accuracy, alerts on repeated tenders.
+- [Rejestr.io](https://rejestr.io/): register data with EU grants and state aid (seen on 2026-12-23).
+- Official sites: [KRS](https://wyszukiwarka-krs.ms.gov.pl/), [TED](https://ted.europa.eu/),
+  [e-Zamowienia](https://ezamowienia.gov.pl/) (BZP), [Mapa Dotacji](https://mapadotacji.gov.pl/) (EU grants).
 
-```sh
-uv run pytest
-uv run ruff check .
-```
+## How it was made
 
-Tests use small artificial data and fake transports. `uv run python -m gates check` adds secret,
-personal data and file checks over every commit; CI runs it on pull requests, and local maintainer
-setup is in [AGENTS.md](AGENTS.md#setup). See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor
-workflow.
-
-## Deployment
-
-Not deployed; local only. [compose.yaml](compose.yaml) runs the portal and the daily job from one
-image on any Linux host with Docker:
-
-```sh
-docker compose up -d --build
-```
-
-This starts fetching from the live sources. Scheduling and the reverse proxy a public address needs
-are in [Operations](docs/OPERATIONS.md#containers).
-
-## Docs
-
-- [Operations](docs/OPERATIONS.md): daily run, backfill, containers, per-source commands, exit codes.
-- [Data model](docs/DATA_MODEL.md): published tables, links and rules for totals.
-- [Data sources](docs/DATA_SOURCES.md): publishers, terms, limits and attribution.
-- [Contributing](CONTRIBUTING.md): running checks, gates and commit conventions.
-- [Security](SECURITY.md): reporting vulnerabilities and privacy filter bypasses.
-
-## License
-
-[MIT](LICENSE) for the code. The data keeps the terms of its sources.
+AI coding agents wrote and reviewed most of the code in separate sessions; the owner set the goals, the
+privacy and publishing rules, and approved the design of the buyer page; every change passed the checks
+of this repository.
 
 ## Known gaps
 
 - The full KRS run is not finished, so most awards have no company page to link to.
-- BZP does not mark framework agreements, so BZP totals can hold ceilings instead of spending.
-- 94.6% of BZP lot results that name a contract notice from 2021 on link to one (83.1% for 2021);
-  the number the others name is not among the fetched contract notices
-  ([coverage](docs/DATA_MODEL.md#coverage-since-2021)).
-- The EU Funds lists give no NIP, so no grant has a confirmed link and company pages show none.
-- Buyers cannot be searched; they are reached from awards and the overview.
+- 11% of BZP lots of the last 36 months are left out of the buyer pages, and they have one offer more
+  often (51% against 33%, data to 2026-12-26).
+- BZP does not mark framework agreements, so its totals can hold ceilings instead of spending
+  ([rules for totals](docs/DATA_MODEL.md#rules-for-totals)).
+- Some BZP results link to no contract notice ([shares by year](docs/DATA_MODEL.md#coverage-since-2021)).
+- The EU Funds lists give no tax number, so no grant is linked to a company.
 - The reuse terms of BZP are unclear ([details](docs/DATA_SOURCES.md#bzp)).
-- A person can still pass the filter, and the official notice that an award links to can show the
-  name that is masked here ([remaining risk](docs/DATA_MODEL.md#remaining-risk)).
-- A company written without its legal form is stored without numbers unless its NIP or REGON was
-  already in the landed KRS files when fetched; earlier rows change only on refetch.
+- A person can still pass the filter, a linked official notice can show a name masked here, and some
+  companies are stored without numbers ([remaining risk](docs/DATA_MODEL.md#remaining-risk)).
 - The web app has no TLS or rate limit of its own.
 - The containers were checked with artificial data only, not against live KRS or BZP.
 - Hosted CI has not run yet; no check enforces source file length.
+
+## Docs and license
+
+[Results](docs/RESULTS.md), [operations](docs/OPERATIONS.md), [data model](docs/DATA_MODEL.md),
+[data sources](docs/DATA_SOURCES.md), [contributing](CONTRIBUTING.md), [security](SECURITY.md).
+The code is under [MIT](LICENSE). The data keeps the terms of its sources.
