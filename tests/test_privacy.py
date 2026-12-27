@@ -385,6 +385,13 @@ def test_award_keeps_normalised_allowlisted_values():
     assert set(record.fields) == ALLOWED[Source.BZP, "award"]
 
 
+@pytest.mark.parametrize("build", [privacy.bzp_award, privacy.bzp_notice])
+@pytest.mark.parametrize(("given", "kept"), [(True, True), (False, False), (PERSON, None)])
+def test_the_framework_mark_of_bzp_is_a_flag_and_nothing_else(build, given, kept):
+    assert build(INPUTS[build] | {"framework": given}).fields["framework"] is kept
+    assert build(INPUTS[build]).fields["framework"] is None
+
+
 @pytest.mark.parametrize("role", ["buyer", "winner", "beneficiary"])
 @pytest.mark.parametrize("name", [PERSON, TRADE])
 def test_award_keeps_all_but_the_personal_data_of_its_party(role, name):

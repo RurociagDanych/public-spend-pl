@@ -14,6 +14,8 @@ select
     {{ field('notice_number') }} as notice_number,
     {{ field('contract_notice_number') }} as contract_notice_number,
     try_cast({{ field('joint_bid') }} as boolean) as joint_bid,
+    -- Null in files landed before the mark was read.
+    try_cast({{ field('framework') }} as boolean) as framework,
     try_cast({{ field('lot_number') }} as integer) as lot_number,
     {{ field('cpv') }} as cpv,
     {{ amount('value') }} as value,

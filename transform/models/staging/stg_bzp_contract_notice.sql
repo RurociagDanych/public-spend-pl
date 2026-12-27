@@ -3,6 +3,8 @@ select
     {{ field('notice_number') }} as notice_number,
     try_cast({{ field('published_on') }} as date) as published_on,
     {{ field('order_type') }} as order_type,
+    -- Stored only, no model uses it yet: totals follow the mark of the result notice.
+    try_cast({{ field('framework') }} as boolean) as framework,
     {{ field('cpv') }} as cpv,
     {{ amount('value') }} as value,
     {{ field('currency') }} as currency,

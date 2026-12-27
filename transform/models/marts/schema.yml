@@ -140,8 +140,8 @@ models:
         description: The tender has several bidders, whose shares are not published.
       - name: framework
         description: >
-          TED marks a framework agreement, whose value is a ceiling. Always false for BZP,
-          whose mark is not read yet.
+          The result notice marks a framework agreement, whose value is a ceiling. False also for
+          a BZP result landed before its mark was read and not fetched again since.
       - name: value
         description: Amount as published, in currency; not to be added up.
       - name: currency

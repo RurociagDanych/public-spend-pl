@@ -363,6 +363,36 @@ def test_every_lot_has_one_outcome_and_a_masked_winner_leaves_no_party():
     assert found["lots"] == found["lots_awarded"] + found["lots_cancelled"] + 1 == 4
 
 
+def concerns(value, numeral="II"):
+    return section(numeral, "INFORMACJE") + h3("2.1.) Ogłoszenie dotyczy:", value)
+
+
+@pytest.mark.parametrize(
+    ("stated", "mark"),
+    [
+        (concerns("Umowy ramowej"), True),
+        (concerns("Zamówienia publicznego"), False),
+        (concerns(" UMOWY  ramowej . "), True),
+        (concerns("zamówienia publicznego."), False),
+        (concerns("Coś innego"), None),
+        (concerns(""), None),
+        ("", None),
+        (concerns("Umowy ramowej", "III"), None),
+        (concerns("Umowy ramowej", "III") + concerns("Zamówienia publicznego"), False),
+    ],
+)
+def test_the_framework_mark_is_item_2_1_of_section_ii_only(stated, mark):
+    result, announced = single(), contract()
+    for item in (result, announced):
+        item["htmlBody"] = stated + item["htmlBody"]
+
+    items = run(Api(result, announced))
+
+    assert [row["framework"] for row in records(items, "award")] == [mark]
+    assert [row["framework"] for row in records(items, "contract_notice")] == [mark]
+    assert not any(name.startswith("fail_") for name in counters(items))
+
+
 def test_joint_bid_is_flagged_and_counts_the_value_once():
     parties = ((COMPANY, NIP), ("Druga Spółka z o.o.", f"REGON: {REGON}"))
     body = result_body(outcome(AWARDED), winners(None, *parties, joint="Tak"))
@@ -538,6 +568,7 @@ def test_contract_notice_keeps_the_listed_fields_only():
         "deposit_required": True,
         "performance_bond_required": False,
         "variants_allowed": False,
+        "framework": None,
         "value": Decimal("2001"),
         "currency": "PLN",
     }

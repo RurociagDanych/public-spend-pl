@@ -6,8 +6,11 @@ import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from public_spend.bzp.page import Item
+
 _CPV = re.compile(r"(?<!\d)\d{8}-\d(?!\d)")
 _MONEY = re.compile(r"(\d+(?: \d{3})*(?:[.,]\d+)?)(?: ?([A-Z]{3}))?")
+_SUBJECTS = {"umowy ramowej": True, "zamówienia publicznego": False}
 
 
 def cpv_codes(text: str) -> list[str]:
@@ -21,6 +24,12 @@ def money(text: str) -> tuple[str | None, str | None]:
     if not match:
         return None, None
     return match[1].replace(" ", "").replace(",", "."), match[2]
+
+
+def framework(items: list[Item]) -> bool | None:
+    """Whether item 2.1 of section II names a framework agreement; None when it does not say."""
+    stated = (item.value for item in items if item.section == "II" and item.number == "2.1")
+    return _SUBJECTS.get(next(stated, "").rstrip(" .").casefold())
 
 
 def warsaw_date(timestamp: object) -> str | None:

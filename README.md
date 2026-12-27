@@ -125,8 +125,8 @@ of this repository.
 - The full KRS run is not finished, so most awards have no company page to link to.
 - 11% of BZP lots of the last 36 months are left out of the buyer pages, and they have one offer more
   often (51% against 33%, data to 2026-12-26).
-- The framework mark of BZP notices is not read yet, so BZP totals can hold ceilings instead of spending
-  ([rules for totals](docs/DATA_MODEL.md#rules-for-totals)).
+- BZP results landed before their framework mark was read count as not marked until fetched again, so
+  BZP totals can hold ceilings instead of spending ([rules for totals](docs/DATA_MODEL.md#rules-for-totals)).
 - Some BZP results link to no contract notice ([shares by year](docs/DATA_MODEL.md#coverage-since-2021)).
 - The EU Funds lists give no tax number, so no grant is linked to a company.
 - The reuse terms of BZP are unclear ([details](docs/DATA_SOURCES.md#bzp)).

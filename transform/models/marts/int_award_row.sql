@@ -39,7 +39,7 @@ with rows as (
         concluded_on,
         coalesce(joint_bid, false),
         null,
-        false,
+        coalesce(framework, false),
         value,
         currency,
         winner_name,

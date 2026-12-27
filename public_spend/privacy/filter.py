@@ -170,6 +170,7 @@ def bzp_notice(parsed: Mapping, known_ids: Container[str]) -> Record:
         "deposit_required": values.flag,
         "performance_bond_required": values.flag,
         "variants_allowed": values.flag,
+        "framework": values.flag,
         "value": values.amount,
         "currency": values.currency,
     }
@@ -187,6 +188,7 @@ def bzp_award(parsed: Mapping, known_ids: Container[str]) -> Record:
         "contract_notice_number": values.bzp_notice_number,
         "concluded_on": values.iso_date,
         "joint_bid": values.flag,
+        "framework": values.flag,
         **_AWARD,
     }
     fields = _read(parsed, rules, ("notice_number", "published_on"))

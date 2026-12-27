@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
-from public_spend.bzp.fields import cpv_codes, money, warsaw_date
+from public_spend.bzp.fields import cpv_codes, framework, money, warsaw_date
 from public_spend.bzp.page import Item, read_items
 from public_spend.bzp.party import buyer
 
@@ -121,4 +121,5 @@ def parse_contract(notice: Mapping) -> dict[str, object]:
         "deposit_required": _flag(values.get("6.4")),
         "performance_bond_required": _flag(values.get("6.5")),
         "variants_allowed": _flag(values.get("6.1")),
+        "framework": framework(items),
     }

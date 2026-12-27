@@ -386,7 +386,12 @@ def data_dir(tmp_path_factory):
     )
     award = privacy.bzp_award(AWARD)
     # The first repeats TED 201; the second was signed on another day, so it is another contract.
-    copies = [_bzp_copy(11), _bzp_copy(12, concluded_on=date(2026, 1, 6))]
+    # The third repeats TED 201 too, but is marked as a framework itself.
+    copies = [
+        _bzp_copy(11),
+        _bzp_copy(12, concluded_on=date(2026, 1, 6)),
+        _bzp_copy(15, framework=True),
+    ]
     person = {"name": "Anna Testowa", "nip": nip(1), "regon": COMPANIES[1][3]}
     masked = [
         # Two persons win one lot at one price: two awards. The one of 13 has a masked buyer.
@@ -444,9 +449,13 @@ def data_dir(tmp_path_factory):
     landed = path / "landing" / "bzp" / f"{DAY}.jsonl.gz"
     old = {"kind": "drops", "day": str(DAY), "reason": "sole_trader", "count": 3}
     with gzip.open(landed, "rt", encoding="utf-8") as text:
-        kept_lines = [line for line in text if json.loads(line)["kind"] != "meta"]
+        rows = [row for row in map(json.loads, text) if row["kind"] != "meta"]
+    # Rows of that time have no framework field at all; only the marked copy keeps it.
+    for row in rows:
+        if "fields" in row and row["fields"].get("framework") is None:
+            row["fields"].pop("framework", None)
     with gzip.open(landed, "wt", encoding="utf-8") as text:
-        text.write("".join(kept_lines) + json.dumps(old) + "\n")
+        text.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in [*rows, old])
     # Files another run adds or replaces during the build must not enter the snapshot.
     late = path / "landing" / "ted" / "2026-03-02.jsonl.gz"
     empty_ted = path / "landing" / "ted" / "2026-01-06.jsonl.gz"
@@ -624,6 +633,7 @@ def test_each_award_is_summed_once_or_says_why_not(data_dir):
         ("202-2026", "Beta sp. z o.o.", 70, "counted", False),
         ("2026/BZP 00000011", "Alfa sp. z o.o.", 500, "also_in_ted", False),
         ("2026/BZP 00000012", "Alfa sp. z o.o.", 500, "counted", False),
+        ("2026/BZP 00000015", "Alfa sp. z o.o.", 500, "framework", False),
         ("203-2026", "Alfa sp. z o.o.", 30, "counted", True),
         ("203-2026", "Beta sp. z o.o.", None, "joint_partner", True),
         ("205-2026", "Beta sp. z o.o.", 90, "repeated", False),
@@ -703,7 +713,8 @@ def test_buyer_and_company_totals(data_dir):
         "select buyer.awards, sum(summable_value)::int from award join buyer using (buyer_id) "
         f"where buyer.nip = '{nip(70)}' group by all"
     )
-    assert _published(data_dir, query) == [(26, 1514)]
+    # The marked BZP copy is an award of the buyer, but adds nothing to the sum.
+    assert _published(data_dir, query) == [(27, 1514)]
     query = (
         "select awards_won, grants_received, sum(summable_company_value)::int from company "
         f"join award on winner_krs = krs where krs = '{krs(1)}' and buyer_id = 'nip:{nip(70)}' "

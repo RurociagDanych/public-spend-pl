@@ -173,6 +173,7 @@ def _lots(
             "currency": lot.currency,
             "concluded_on": lot.concluded_on,
             "joint_bid": lot.joint,
+            "framework": result.framework,
         }
         for winner in lot.winners:
             item = privacy.bzp_award(award | {"winner": winner}, known_ids)

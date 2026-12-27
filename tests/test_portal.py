@@ -186,7 +186,7 @@ def test_probable_links_are_labelled_apart_and_absent_without_data(portal, tmp_p
 def test_figures_say_what_they_cover_and_never_invent_a_zero(portal):
     _, front, _ = get(portal, "/")
     assert "Ogłoszenia: 01.01.2026 - 07.01.2026" in front
-    assert "W BZP nie odróżniamy jeszcze umów ramowych" in front
+    assert "W BZP pomijamy tylko umowy ramowe, których oznaczenie odczytaliśmy" in front
     assert text.short_money(None) == "brak kwoty"
     probable = get(portal, f"/firmy/{KRS}")[1].split("Prawdopodobne powiązania")[1]
     assert "liczone do sumy" not in probable and "po nazwie, poza sumą" in probable

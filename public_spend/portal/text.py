@@ -24,8 +24,8 @@ FORECAST_DAYS = 30
 AWARD_LIMIT_NOTE = (
     "Bez zamówień powyżej 1 mld zł (250 mln w innej walucie). W TED także bez umów ramowych, "
     "a tę samą kwotę podaną przy kilku wykonawcach jednej części liczymy raz, chyba że suma "
-    "podana w ogłoszeniu wskazuje inaczej. W BZP nie odróżniamy jeszcze umów "
-    "ramowych, więc w sumach BZP mogą być ich pułapy zamiast wydatków."
+    "podana w ogłoszeniu wskazuje inaczej. W BZP pomijamy tylko umowy "
+    "ramowe, których oznaczenie odczytaliśmy; bez niego w sumie może być pułap zamiast wydatku."
 )
 GRANT_LIMIT_NOTE = "Bez projektów powyżej 10 mld zł (2,5 mld w innej walucie)."
 PRIVACY_NOTE = (

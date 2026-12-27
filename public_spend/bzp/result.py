@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from public_spend.bzp.fields import cpv_codes, money, warsaw_date
+from public_spend.bzp.fields import cpv_codes, framework, money, warsaw_date
 from public_spend.bzp.page import Item, read_items
 from public_spend.bzp.party import party
 
@@ -42,6 +42,7 @@ class Result:
 
     contract_notice_number: str | None
     published_on: str | None
+    framework: bool | None
     lots: list[Lot]
     """Empty only for a notice that states no outcome at all."""
 
@@ -201,6 +202,7 @@ def parse_result(notice: Mapping) -> Result:
         return Result(
             contract_notice_number=number[0] if number else None,
             published_on=warsaw_date(notice.get("publicationDate")),
+            framework=framework(items),
             lots=[] if empty else _lots(items, contractors),
         )
     except Unreadable as error:

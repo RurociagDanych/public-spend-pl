@@ -195,9 +195,11 @@ would be a guess and is not made.
 - Add up `summable_value` (`summable_eu_amount` for grants) only, and `summable_company_value` for
   a company, per currency. Nothing is
   converted. `value` is the amount as published; `value_status` says why it is not summed.
-- `framework`: a framework agreement gives a ceiling, not spending, so a TED row marked as one
-  enters no total. BZP notices have the mark too (field 2.1), but it is not read yet, so
-  BZP totals can hold ceilings instead of spending, and each winner of one can carry the same ceiling.
+- `framework`: a framework agreement gives a ceiling, not spending, so a row marked as one
+  enters no total. BZP rows take the mark of the result notice (field 2.1); that of the contract
+  notice is stored but not used yet. A BZP result landed before the mark was read counts as not
+  marked until its day is fetched again (`--replace`). Until then BZP totals can hold ceilings
+  instead of spending, and each winner of one can carry the same ceiling.
 - `same_amount`: a TED notice can state its own total. When all rows of the notice add up to it,
   every row is summed. When they do with each value of a lot taken once, equal values of a lot are
   summed once, also for one winner; a company total takes it only when the winner is one. This needs
@@ -221,7 +223,9 @@ would be a guess and is not made.
 - `repeated`: a TED row with the procedure, winner, lot, value, currency and contract date of a row
   in a later notice, which keeps the value. Buyers list earlier contracts again in new notices.
 - TED and BZP overlap: a BZP row with the buyer, winner, value, currency and contract date of a
-  counted TED row is `also_in_ted`; two masked winners count as the same one there. A procedure described differently in the two is not found, so
+  counted TED row is `also_in_ted`; two masked winners count as the same one there. A TED row marked as a
+  `framework` is not counted, so an unmarked BZP row of the same contract stays in the totals.
+  A procedure described differently in the two is not found, so
   show totals per source, as `monthly_summary` does.
 - Only NIP and REGON links are published. The `*_probable_krs` columns stay empty while
   `show_probable_links` in `transform/dbt_project.yml` is false. Turn it on only after the full
