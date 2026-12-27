@@ -164,7 +164,7 @@ def test_the_award_list_names_the_purchase_and_keeps_the_rest(hidden):
         "Przedmiot nieznany",
     }
     assert "100,00 zł" in first and "Opublikowano 05.01.2026" in first
-    assert "liczone do sumy" in first and "kod branży (CPV) 45233120-6" in first
+    assert 'class="status"' not in first and "kod branży (CPV) 45233120-6" in first
     assert "https://ted.europa.eu/pl/notice/-/detail/28-2026" in first
     assert first.count(text.CONTRACTORS_LEFT_OUT) == 1
 
@@ -188,6 +188,35 @@ def test_the_data_and_quality_pages_say_once_that_contractors_are_left_out(hidde
     for path in ("/dane", "/jakosc"):
         assert get(hidden, path)[1].count(text.CONTRACTORS_LEFT_OUT) == 1
         assert text.CONTRACTORS_LEFT_OUT not in get(shown, path)[1]
+
+
+def test_the_terms_of_the_checks_are_explained_once(hidden, shown):
+    for app in (hidden, shown):
+        body = get(app, "/jakosc")[1]
+        for term in ("Kontrola miesiąca", "Wiersze zachowane", "Pliki ze starszym filtrem"):
+            assert body.count(f"<li>{term}: ") == 1, term
+        assert ("bez wierszy z nazwą ukrytą" in body) == (app is shown)
+        assert get(app, "/dane")[1].count("<li>Odrzucone przez filtr: ") == 1
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_the_title_starts_with_the_name_and_never_holds_the_query(tmp_path, contractors):
+    path = tmp_path / "portal.duckdb"
+    buyers = [
+        {"buyer_id": BUYER, "name": "Gmina <b> & Testowa", "awards": 1},
+        {"buyer_id": "name:ab", "name": MASKED, "awards": 1},
+    ]
+    _publish(path, TABLES | {"buyer": buyers})
+    app = Portal(path, today=lambda: TODAY, contractors=contractors)
+
+    def title(path: str, query: str = "") -> str:
+        return re.search("<title>(.*?)</title>", get(app, path, query)[1])[1]
+
+    assert title(PAGE) == "Gmina &lt;b&gt; &amp; Testowa | Przetargownik"
+    assert title("/zamawiajacy/name:ab") == "Zamawiający | Przetargownik"
+    assert title("/zamawiajacy", "q=tajemnica") == "Zamawiający | Przetargownik"
+    company = "Beta Rejestrowa" if contractors else "Nie ma takiej strony"
+    assert title(f"/firmy/{KRS}") == f"{company} | Przetargownik"
 
 
 def test_quality_counts_still_add_up_without_the_masked_line(hidden, shown):

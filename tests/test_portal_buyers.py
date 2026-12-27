@@ -337,9 +337,11 @@ OLSZTYN = [
         ("Urząd Miasta w Opolu", ["Gmina Opole", "Szpital w Opolu", "Powiat Opolski"], True),
         ("Urząd Miasta Łodzi", ["Miasto Łódź", "Związek Gmin Testowych"], True),
         ("Urząd Gminy Stara Łąka", ["Gmina Stara Łąka"], True),
-        # Without the words of an office only names are searched.
-        ("Olsztyna", ["Centrum Usług Wspólnych Olsztyna"], False),
-        ("w Opolu", ["Szpital w Opolu"], False),
+        # Without the words of an office those with the name stand before those with the town.
+        ("Olsztyna", [OLSZTYN[3], OLSZTYN[1], OLSZTYN[2], OLSZTYN[0]], True),
+        # Olsztynek is found by its name, and stands behind the names in the very town.
+        ("Olsztyn", ["GMINA OLSZTYN", OLSZTYN[3], "Miasto Olsztynek", *OLSZTYN[1:3]], True),
+        ("w Opolu", ["Szpital w Opolu"], True),
     ],
 )
 def test_an_office_is_also_found_by_its_inflected_town(publish, query, names, by_town):
@@ -387,6 +389,46 @@ def test_a_town_differs_from_the_typed_one_only_by_an_ending(publish, query, tow
     assert [places[int(found.removeprefix("name:"), 16)] for found in _found(body)] == towns
 
 
+def test_the_town_alone_finds_what_the_office_in_it_finds(publish):
+    school = {"buyer_id": "name:4", "name": "Szkoła", "locality": "Olsztynek", "awards": 1}
+    app = publish(buyer=[*PURDA, school])
+    plain, office = (
+        _found(get(app, "/zamawiajacy", urlencode({"q": query}))[1])
+        for query in ("Purda", "Urząd Gminy Purda")
+    )
+    assert plain == ["name:1", "name:2"] and set(plain) == set(office)
+    assert _found(get(app, "/zamawiajacy", "q=Olsztyn")[1]) == []
+    assert _found(get(app, "/zamawiajacy", "q=Olsztynku")[1]) == []
+    assert _found(get(app, "/zamawiajacy", "q=Olsztynek")[1]) == ["name:4"]
+
+
+@pytest.mark.parametrize("query", ["Olsztyn", "olsztyn"])
+def test_a_plain_town_starts_with_its_own_offices(publish, query):
+    rows = [
+        ("Szpital Olsztyn", "Olsztyn", 900),
+        ("Miasto Olsztynek", "Olsztynek", 800),
+        ("Szkoła Miasteczko", "Olsztyn", 700),
+        ("Urząd Miasta", "Olsztyn", 6),
+        ("Gmina Olsztyn", "Olsztyn", 5),
+    ]
+    buyers = [
+        {"buyer_id": f"name:{n}", "name": name, "locality": town, "awards": awards}
+        for n, (name, town, awards) in enumerate(rows)
+    ]
+    body = get(publish(buyer=buyers), "/zamawiajacy", urlencode({"q": query}))[1]
+    # Then names before towns, as in every other search; the office of Olsztynek is not its own.
+    assert _found(body) == [f"name:{n}" for n in (4, 3, 0, 1, 2)]
+
+
+def test_a_word_that_is_no_town_does_not_prefer_offices(publish):
+    buyers = [
+        {"buyer_id": "name:1", "name": "Szkoła Gminy Purda", "locality": "Purda", "awards": 1},
+        {"buyer_id": "name:2", "name": "Szkoła Testowa", "locality": "Purda", "awards": 9},
+    ]
+    body = get(publish(buyer=buyers), "/zamawiajacy", urlencode({"q": "szkoła"}))[1]
+    assert _found(body) == ["name:2", "name:1"]
+
+
 def test_a_number_after_the_office_is_not_called_a_name_or_a_town(publish):
     buyer = {"buyer_id": "nip:0000000001", "name": "Gmina Purda", "nip": "0000000001", "awards": 1}
     query = urlencode({"q": "Urząd Gminy 0000000001"})
@@ -405,7 +447,7 @@ def test_the_repeated_search_is_said_on_each_of_its_pages(publish):
     assert "<b>" not in last
 
 
-def test_an_entry_without_a_number_links_the_same_name_with_a_nip(publish):
+def test_entries_of_one_name_link_each_other(publish):
     def numbered(n: int, name: str = "GMINA ŁĄKA", **extra) -> dict:
         nip = f"00000000{n:02}"
         return {"buyer_id": f"nip:{nip}", "name": name, "nip": nip, "awards": n} | extra
@@ -420,17 +462,113 @@ def test_an_entry_without_a_number_links_the_same_name_with_a_nip(publish):
         numbered(4, "Gmina Laka"),
         numbered(5, "Gmina Łąka Wielka"),
         {"buyer_id": "name:ef", "name": "Muzeum", "awards": 1},
+        *({"buyer_id": f"name:{n}", "name": MASKED, "awards": 99} for n in (1, 2)),
     ]
     app = publish(buyer=buyers)
-    line = get(app, "/zamawiajacy/name:ab")[1].split("Ten sam zapis nazwy ma też: ")[1]
-    assert re.findall(r'<a href="/zamawiajacy/([^"]+)">(.*?)</a>', line.split("</p>")[0]) == [
-        ("nip:0000000004", "Gmina Laka, NIP 0000000004"),
-        ("nip:0000000003", "GMINA ŁĄKA, Łąka &lt;i&gt;, woj. śląskie"),
-        ("nip:0000000002", "GMINA ŁĄKA, NIP 0000000002"),
-    ]
-    assert "To nie musi być ten sam urząd." in line
-    for other in ("regon:990000000", "nip:0000000001", "name:ef"):
+
+    def linked(buyer_id: str) -> list[tuple[str, str, str]]:
+        line = get(app, f"/zamawiajacy/{buyer_id}")[1].split("Ten sam zapis nazwy ma też: ")[1]
+        line, rest = line.split("</p>")[0], ". To nie musi być ten sam urząd."
+        assert line.endswith(rest)
+        return re.findall(r'<a href="/zamawiajacy/([^"]+)">(.*?)</a> \((.*?)\)', line)
+
+    without = ("name:cd", "gmina laka, bez numeru", "50 zamówień")
+    regon = ("regon:990000000", "Gmina Łąka, REGON 990000000", "60 zamówień")
+    fourth = ("nip:0000000004", "Gmina Laka, NIP 0000000004", "4 zamówienia")
+    third = "GMINA ŁĄKA, Łąka &lt;i&gt;, woj. śląskie, NIP 0000000003"
+    assert linked("name:ab") == linked("nip:0000000001") == [regon, without, fourth]
+    # Never itself, and the next one takes its place.
+    last = ("nip:0000000003", third, "3 zamówienia")
+    assert linked("name:cd") == [regon, fourth, last]
+    assert linked("regon:990000000") == [without, fourth, last]
+    for other in ("name:ef", "nip:0000000005", "name:1"):
         assert "Ten sam zapis" not in get(app, f"/zamawiajacy/{other}")[1]
+
+
+@pytest.mark.parametrize(
+    ("over", "words"),
+    [
+        (0, None),
+        (1, "bez 1 zamówienia powyżej limitu"),
+        (2, "bez 2 zamówień powyżej limitu"),
+        (22, "bez 22 zamówień powyżej limitu"),
+    ],
+)
+def test_the_card_says_what_the_limit_left_out_right_at_its_sum(publish, over, words):
+    status = {"value_status": "out_of_range"}
+    huge = [_award(n, 2 * 10**9, None, **status) for n in range(10, 10 + over)]
+    other = _award(2, 100, 100, source="bzp")
+    body = get(publish(award=[_award(1, 100, 100), other, *huge]), PAGE)[1]
+    cards = body.split('<div class="total ')[1:]
+    assert len(cards) == 2 and "powyżej limitu" not in cards[1].split("</div>")[0]
+    if words is None:
+        assert "powyżej limitu" not in body
+    else:
+        assert f'<p class="figure">100,00 zł</p><p class="detail">{words}</p>' in cards[0]
+
+
+def test_a_source_with_amounts_above_the_limit_only_says_so(publish):
+    award = _award(1, 2 * 10**9, None, value_status="out_of_range")
+    body = get(publish(award=[award]), PAGE)[1]
+    assert "brak kwoty do sumy. Zamówienia: 1, w tym powyżej limitu: 1.</p>" in body
+
+
+@pytest.mark.parametrize(
+    ("counted", "left_out", "words"),
+    [
+        (1, 0, "1 zamówienie"),
+        (2, 0, "2 zamówienia"),
+        (5, 0, "5 zamówień"),
+        (2, 1, "2 z 3 zamówień"),
+    ],
+)
+def test_a_card_names_all_rows_only_when_some_are_not_in_its_sum(publish, counted, left_out, words):
+    awards = [_award(n, 100, 100) for n in range(counted)]
+    awards += [_award(10 + n, 9, None, value_status="framework") for n in range(left_out)]
+    # In the list and in the sentence below, but in no card.
+    awards.append(_award(20, 9, None, value_status="no_value", currency=None))
+    body = get(publish(award=awards), PAGE)[1]
+    assert f'<p class="detail">W sumie: {words}</p>' in body
+    assert f"Zamówienia na liście: {len(awards)}. W sumach: {counted}." in body
+
+
+def test_an_amount_can_wrap_before_its_unit_and_never_inside_a_word(publish):
+    app = publish(award=[_award(1, 37094, 37094, currency="EUR")])
+    raw = b"".join(
+        app({"REQUEST_METHOD": "GET", "PATH_INFO": PAGE}, lambda status, headers: None)
+    ).decode()
+    for kind in ("figure", "amount"):
+        assert f'<p class="{kind}">37{text.NBSP}094,00 EUR</p>' in raw
+    assert ".figure, .amount, .charts li { overflow-wrap: normal; }" in CSS
+
+
+@pytest.mark.parametrize("known", [{}, {"locality": "Łąka"}, {"regon": "990000000"}])
+def test_a_buyer_without_seat_and_number_is_told_so(publish, known):
+    buyers = [{"buyer_id": "name:ab", "name": "Gmina Łąka", "awards": 0} | known]
+    body = get(publish(buyer=buyers), "/zamawiajacy/name:ab")[1]
+    assert ("Ogłoszenia nie podają numeru ani siedziby." in body) != bool(known)
+    assert '<dl class="register"></dl>' not in body
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_lots_of_a_notice_follow_their_numbers_over_the_pages(tmp_path, contractors):
+    def lot(number: int, notice: str, lot_number: int | None, **extra) -> dict:
+        return _award(number, 5, 5, notice_number=notice, lot_number=lot_number, **extra)
+
+    # Identifiers run against the numbers of the lots.
+    awards = [lot(100 - n, "7-2026", n) for n in range(1, 31)]
+    awards += [lot(200, "7-2026", None), lot(201, "7-2026", 3)]
+    awards.append(lot(1, "9-2026", 1, published_on=date(2026, 1, 6)))
+    awards += [lot(2, "8-2026", 1), lot(3, None, 2), lot(4, None, 1)]
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS | {"award": awards})
+    app = Portal(path, today=lambda: TODAY, contractors=contractors)
+    first, second = (get(app, PAGE, f"u={n}")[1] for n in (1, 2))
+    lots = [re.findall(r"<span>część (\d+)</span>", body) for body in (first, second)]
+    numbers = [1, 1, 2, 3, *range(3, 31), 1, 2, 1]
+    assert [int(n) for n in lots[0] + lots[1]] == numbers
+    assert first.count('class="record ted"') == 25 and second.count('class="record ted"') == 11
+    assert "Ogłoszenie TED 9-2026" in first and "liczone do sumy" not in first + second
 
 
 @pytest.mark.parametrize("contractors", [False, True])
@@ -457,7 +595,7 @@ def test_the_counts_of_the_awards_add_up_with_rows_of_every_kind(tmp_path, contr
     _publish(path, ROWS | {"award": counted + uncounted})
     body = get(Portal(path, today=lambda: TODAY, contractors=contractors), PAGE)[1]
     awards = body.split("Udzielone zamówienia</h2>")[1]
-    sums = [int(n) for n in re.findall(r"W sumie: (\d+) z \d+ zamówie", awards)]
+    sums = [int(n) for n in re.findall(r"W sumie: (\d+) (?:z \d+ )?zamówie", awards)]
     total, summed, missing = map(
         int,
         re.search(r"na liście: (\d+)\. W sumach: (\d+)\. Poza sumami: (\d+) \(", awards).groups(),

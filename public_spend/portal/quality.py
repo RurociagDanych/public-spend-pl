@@ -139,13 +139,13 @@ def _years(rows: list[dict], contractors: bool) -> list[Html]:
 def quality(reader: Reader, contractors: bool) -> Html:
     """The body of ``/jakosc``."""
     if contractors:
-        sources = tuple(text.SOURCES)
+        sources, masked = tuple(text.SOURCES), ", bez wierszy z nazwą ukrytą"
         dates = (
             "Miesiąc to data ogłoszenia (TED, BZP), data listy (Fundusze Europejskie) albo "
             "biuletynu lub pobrania (KRS)."
         )
     else:
-        sources = text.TENDER_SOURCES
+        sources, masked = text.TENDER_SOURCES, ""
         dates = "Miesiąc to data ogłoszenia."
     found = reader.rows("select * from quality order by month desc")
     rows = [row for row in found if row["source"] in sources]
@@ -182,6 +182,13 @@ def quality(reader: Reader, contractors: bool) -> Html:
             "Wiersz to jeden wpis odczytany ze źródła, w TED i BZP zwykle jedna część u jednego "
             "wykonawcy. "
             "Jedno ogłoszenie może dać kilka wierszy, więc wierszy bywa więcej niż ogłoszeń.",
+            "Kontrola miesiąca: sprawdzamy, czy pobrany miesiąc jest kompletny i podobny do "
+            "wcześniejszego; „wstrzymany” to problem, „opublikowany mimo zastrzeżeń” każe uważać, "
+            "a brak tej pozycji znaczy, że kontroli nie było.",
+            f"Wiersze zachowane: wszystko, co zapisaliśmy po filtrze danych osób{masked}; "
+            "liczba większa niż „Opublikowane” to nic złego, bo nie każdy wiersz publikujemy.",
+            "Pliki ze starszym filtrem: pobrane przed ostatnią zmianą reguł, które chronią dane "
+            "osób; to nie błąd, ale nowe reguły obejmą je dopiero po ponownym pobraniu.",
             *([] if contractors else [text.CONTRACTORS_LEFT_OUT]),
         ),
         tag("div", sections, class_="sources"),

@@ -17,8 +17,12 @@ def notice_link(source: str, notice_number: str | None) -> object:
 
 
 def award(row: dict, heading: object, *, company: bool, probable: bool = False) -> Html:
-    """One award row; ``company`` words the status for a company total."""
-    status = text.VALUE_STATUS[text.value_status(row)]
+    """One award row, with a status only when its amount is not counted.
+
+    ``company`` words the status for a company total.
+    """
+    key = text.value_status(row)
+    status = None if key == "counted" else text.VALUE_STATUS[key]
     if probable:
         status = PROBABLE_STATUS
     elif company and row["joint_bid"] and row["value_status"] in ("counted", "joint_partner"):

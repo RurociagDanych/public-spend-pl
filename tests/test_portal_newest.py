@@ -13,6 +13,7 @@ from public_spend.portal.app import MAX_QUERY_STRING, Portal
 from public_spend.portal.branches import BRANCHES
 from public_spend.portal.cpv import cpv_name
 from public_spend.portal.regions import REGIONS, region
+from public_spend.portal.style import CSS
 from public_spend.privacy import MASKED
 from public_spend.privacy.values import voivodeship
 
@@ -347,6 +348,85 @@ def test_a_later_award_under_the_same_code_is_marked_and_stands_last(page, path)
     assert body.count("udzielił już potem") == 1 and MARK.format("06.12.2025") in body
 
 
+@pytest.mark.parametrize("path", [PATH, f"/zamawiajacy/{BUYER}"])
+def test_what_may_be_bought_already_has_a_heading_on_each_of_its_pages(page, path):
+    heading = '<h3 class="list">Ten zakup mógł się już odbyć</h3>'
+    name = "s" if path == PATH else "p"
+
+    def pages(waiting: int, bought: int) -> list[str]:
+        returns = [_open(n, cpv=DESIGN) for n in range(waiting)]
+        returns += [_open(100 + n) for n in range(bought)]
+        award = _lot(1, 1, 5, published_on=date(2025, 12, 9))
+        tables = {"award": [award], "open_return": returns}
+        return [page(f"widok=wroci&{name}={n}", path=path, **tables) for n in (1, 2)]
+
+    first, second = pages(24, 27)
+    assert first.count(heading) == second.count(heading) == 1
+    # The last row of the first page is the first one of the group.
+    assert len(_returned(first.split(heading)[1])) == 1 and len(_returned(first)) == 25
+    assert _returned(second.split(heading)[0]) == [] and len(_returned(second)) == 25
+    first, second = pages(25, 1)
+    assert heading not in first and _returned(second.split(heading)[1]) == [100]
+
+
+def test_entries_without_a_voivodeship_are_counted_and_linked(page):
+    awards = [*REGIONAL, *(_lot(n, 1, 5, DESIGN) for n in range(5, 9))]
+    body = page("w=slaskie&dni=30", award=awards)
+    link = f'<a href="{PATH}?dni=30&w=slaskie&w=brak">Pokaż także te</a>'
+    assert f"Kolejne 5 ogłoszeń nie ma województwa. {link}</p>" in body
+    assert body.index("2 ogłoszenia</h2>") < body.index("Kolejne 5") < body.index("<h3")
+    # The other filters apply, also when nothing else is left.
+    one = page("w=slaskie&b=71&od=100000", award=[*awards, _lot(9, 1, 100_000, DESIGN)])
+    assert "Kolejne 1 ogłoszenie nie ma województwa. " in one and "Pokaż także to</a>" in one
+    assert "Nic nie pasuje do tych filtrów." in one
+    for query in ("", "b=71", "w=slaskie&w=brak", "w=slaskie&b=15"):
+        assert "Pokaż także" not in page(query, award=awards)
+
+
+@pytest.mark.parametrize(
+    ("count", "words"),
+    [
+        (1, "Kolejny 1 unieważniony przetarg nie ma województwa. "),
+        (2, "Kolejne 2 unieważnione przetargi nie mają województwa. "),
+        (5, "Kolejne 5 unieważnionych przetargów nie ma województwa. "),
+    ],
+)
+def test_returns_without_a_voivodeship_are_counted_too(page, count, words):
+    body = page("widok=wroci&w=slaskie", open_return=[_open(n) for n in range(count)])
+    shown = "ten" if count == 1 else "te"
+    link = f'<a href="{PATH}?widok=wroci&w=slaskie&w=brak">Pokaż także {shown}</a>'
+    assert words + link in body
+
+
+def test_the_other_view_carries_the_filters_without_using_them(page):
+    tables = {"award": [_lot(1, 1, 5)], "open_return": [_open(1)]}
+    awards = page("dni=30&od=100000&powod=no_offers", **tables)
+    there = f"{PATH}?widok=wroci&dni=30&od=100000&powod=no_offers"
+    assert f'<a href="{there}">Może wrócić</a>' in awards
+    assert '<input type="hidden" name="powod" value="no_offers">' in awards
+    assert "Nic nie pasuje" in awards
+    returns = page("widok=wroci&dni=30&od=100000", **tables)
+    assert _returned(returns) == [1] and 'class="chips"' not in returns
+    assert f'<a href="{PATH}?dni=30&od=100000">Udzielone zamówienia</a>' in returns
+    # The form keeps them as well.
+    for name, value in (("widok", "wroci"), ("dni", "30"), ("od", "100000")):
+        assert returns.count(f'<input type="hidden" name="{name}" value="{value}">') == 1
+    assert _numbers(page("powod=no_offers", **tables)) == [1]
+
+
+def test_clearing_drops_the_carried_filters_and_keeps_the_visible_ones(page):
+    query = "b=45&w=slaskie&dni=30&od=100000&powod=no_offers"
+    assert f'<a href="{PATH}?dni=30&od=100000">wyczyść</a>' in page(query)
+    returns = page(f"widok=wroci&{query}")
+    assert f'<a href="{PATH}?widok=wroci&powod=no_offers">wyczyść</a>' in returns
+
+
+def test_the_town_follows_the_name_of_its_buyer_as_one_text():
+    # An inline block of two lines would push the comma and the town to a line of their own.
+    rules = re.findall(r"\.facts a \{([^}]*)\}", CSS)
+    assert rules and not any("inline-block" in rule for rule in rules)
+
+
 def test_paging_keeps_every_filter(page):
     awards = [_lot(n, 1, 200_000 + n, (ROADS, FOOD)[n % 2]) for n in range(1, 31)]
     first = page("w=brak&w=slaskie&b=45&b=15&dni=30&od=100000", award=awards)
@@ -375,7 +455,7 @@ def test_malformed_parameters_fall_back_to_the_defaults(page, query):
 
 def test_every_choice_fits_in_one_address(page):
     ticked = [f"{c.parameter}={value}" for c in (BRANCHES, REGIONS) for value in c.names]
-    query = "&".join(["widok=udzielone&dni=30&od=10000000", *ticked])
+    query = "&".join(["widok=udzielone&dni=30&od=10000000&powod=over_budget", *ticked])
     assert len(query) + len("&s=100000") < MAX_QUERY_STRING
     body = page(query, award=[_lot(1, 1, 5)])
     assert "wybrane: 45" in body and "wybrane: 17" in body
@@ -419,3 +499,6 @@ def test_the_nouns_of_a_sum_are_in_the_genitive():
 def test_the_ranking_of_the_overview_agrees_with_its_numbers(page):
     front = page(path="/", buyer=[BUYERS[0] | {"awards": 9203}, BUYERS[1] | {"awards": 1}])
     assert "<span>9 203 zamówienia</span>" in front and "<span>1 zamówienie</span>" in front
+    note = "Lista liczy wpisy, a jedna instytucja może mieć ich kilka."
+    assert front.index("</ol>") < front.index(note)
+    assert "jak często wpływa tam tylko jedna oferta" in front and "ile firm" not in front

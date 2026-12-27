@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
+from itertools import groupby
 from urllib.parse import quote
 
 from public_spend.portal import layout, records, text
@@ -22,6 +24,7 @@ REASONS = {
     "no_offers": "nikt nie złożył oferty",
     "over_budget": "oferty przekroczyły budżet",
 }
+_MAYBE_DONE = "Ten zakup mógł się już odbyć"
 NO_CODE = "bez kodu branży (CPV) nie da się sprawdzić, czy już wrócił"
 
 
@@ -58,6 +61,14 @@ def awarded_since(row: dict) -> str | None:
         "ten urząd udzielił już potem zamówienia pod tym samym kodem "
         f"({text.day(row['awarded_since'])}), więc ten zakup mógł się już odbyć"
     )
+
+
+def listing(rows: list[dict], record: Callable[[dict], Html]) -> list[object]:
+    """One page of ``waiting``, with a heading before the rows that have a later award."""
+    return [
+        [later and tag("h3", _MAYBE_DONE, class_="list"), records.listing([*map(record, group)])]
+        for later, group in groupby(rows, key=lambda row: row["awarded_since"] is not None)
+    ]
 
 
 def _own_count(failed: int, returned: int) -> Html:
@@ -141,7 +152,7 @@ def _open(reader: Reader, buyer_id: str, parameters: dict, today: date) -> list[
     current, limit, offset = layout.page_slice(parameters["p"], len(rows))
     path = f"/zamawiajacy/{quote(buyer_id, safe=':')}"
     return [
-        records.listing([_record(row) for row in rows[offset : offset + limit]]),
+        listing(rows[offset : offset + limit], _record),
         layout.pages(path, parameters, "p", current, len(rows)),
     ]
 

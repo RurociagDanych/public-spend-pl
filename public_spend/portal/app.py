@@ -21,6 +21,7 @@ from public_spend.portal.profiles import buyer, company
 from public_spend.portal.quality import quality
 from public_spend.portal.search import MAX_PAGE, search, search_buyers
 from public_spend.portal.style import CSS
+from public_spend.privacy import MASKED
 
 MAX_QUERY_STRING = 1000
 _LIST_PAGES = 100_000
@@ -57,6 +58,12 @@ def _page_number(parameters: dict[str, list[str]], name: str, last: int) -> int:
 def _sources(reader: Reader, column: str, value: str) -> set[str]:
     query = f"select distinct source from award where {column} = ?"
     return {row["source"] for row in reader.rows(query, value)}
+
+
+def _name(reader: Reader, table: str, key: str, value: str) -> str | None:
+    """The name of a company or buyer for the title; None when there is none or it is masked."""
+    row = reader.one(f"select name from {table} where {key} = ? and name <> ?", value, MASKED)
+    return row and row["name"]
 
 
 class Portal:
@@ -157,11 +164,12 @@ class Portal:
                 title, section = "Jakość danych", "/jakosc"
                 body = quality(reader, self.contractors)
             elif company_id:
-                title, section = "Spółka", ""
+                title, section = _name(reader, "company", "krs", company_id[1]) or "Spółka", ""
                 body = company(reader, company_id[1], lists)
                 shown = {"krs"} | _sources(reader, "winner_krs", company_id[1])
             else:
-                title, section = "Zamawiający", "/zamawiajacy"
+                title = _name(reader, "buyer", "buyer_id", buyer_id[1]) or "Zamawiający"
+                section = "/zamawiajacy"
                 body = buyer(reader, buyer_id[1], lists, self.today(), self.contractors)
                 # How procedures end is always about BZP, also when there is nothing to show.
                 shown = {"bzp"} | _sources(reader, "buyer_id", buyer_id[1])

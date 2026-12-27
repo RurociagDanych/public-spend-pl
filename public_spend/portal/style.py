@@ -115,7 +115,10 @@ h3.list { margin-top: 1.2rem; }
   color: var(--soft); width: 100%; }
 /* A flex or grid item is as wide as its longest word unless the word may break anywhere. */
 .record h3, .facts, .ranking a, .register dd { overflow-wrap: anywhere; }
-.facts a { display: inline-block; padding: .1rem 0; }
+/* An amount wraps at a space or not at all, never inside its number or currency. */
+.figure, .amount, .charts li { overflow-wrap: normal; }
+/* Inline, so that the text after a link of two lines goes on in its last line. */
+.facts a { padding: .25rem 0; }
 dl { margin: 0; }
 .register { display: grid; gap: .8rem 1.5rem;
   grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }

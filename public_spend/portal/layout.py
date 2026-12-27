@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from urllib.parse import urlencode
 
@@ -166,12 +167,20 @@ def sum_notes() -> Html:
     return notes(*text.SUM_NOTES, method_link("sumy"))
 
 
+def _breakable(amount: str) -> str:
+    """``amount`` with an ordinary space before its unit, where a narrow box can wrap it.
+
+    With non-breaking spaces only it is one long word, which ``overflow-wrap`` cuts anywhere.
+    """
+    return re.sub(rf"(?<=\d){text.NBSP}(?=[^\d\s])", " ", amount)
+
+
 def total(source: str, amount: str, *detail: object) -> Html:
     """One headline figure, marked with the colour of its source."""
     return tag(
         "div",
         tag("h3", text.SOURCES[source]),
-        tag("p", amount, class_="figure"),
+        tag("p", _breakable(amount), class_="figure"),
         [tag("p", line, class_="detail") for line in detail if line],
         class_=f"total {source}",
     )
@@ -188,7 +197,7 @@ def record(source: str, heading: object, amount: str, status: str | None, *facts
         ),
         tag(
             "div",
-            tag("p", amount, class_="amount"),
+            tag("p", _breakable(amount), class_="amount"),
             status and tag("p", status, class_="status"),
         ),
         class_=f"record {source}",

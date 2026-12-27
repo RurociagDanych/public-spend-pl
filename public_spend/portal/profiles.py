@@ -12,7 +12,11 @@ from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
 
-_ORDER = " order by published_on desc, award_id"
+# The lots of a notice stand together in their order; the identifier makes the order total.
+_ORDER = (
+    " order by published_on desc, source, coalesce(notice_number, award_id), "
+    "lot_number nulls last, award_id"
+)
 
 
 def _awards(reader: Reader, column: str, value: str, limit: int, offset: int = 0) -> list[dict]:
@@ -52,8 +56,10 @@ def _uncounted(totals: list[dict]) -> Html | None:
         rows = [r for r in totals if r["source"] == source]
         records_count = sum(r["records"] for r in rows)
         joint = sum(r.get("joint", 0) for r in rows)
+        over = sum(r.get("over_limit", 0) for r in rows)
         line = f"{text.SOURCES[source]}: brak kwoty do sumy. Zamówienia: {records_count}"
-        lines.append(line + (f", w tym z ofert wspólnych: {joint}." if joint else "."))
+        line += f", w tym z ofert wspólnych: {joint}" if joint else ""
+        lines.append(line + (f", w tym powyżej limitu: {over}." if over else "."))
     return tag("div", [tag("p", line) for line in lines], class_="empty") if lines else None
 
 
@@ -271,14 +277,35 @@ def _contents(outlook: bool) -> Html:
     return tag("nav", tag("ul", items), aria_label="Na tej stronie")
 
 
+def _orders(count: int) -> str:
+    noun = text.plural(count, "zamówienie", "zamówienia", "zamówień")
+    return f"{text.number(count)} {noun}"
+
+
+def _card(row: dict) -> Html:
+    """The sum of a buyer in one source and currency."""
+    counted, over = row["counted"], row["over_limit"]
+    if counted == row["records"]:
+        # "282 z 282" would read as the whole list, which can hold rows that are in no card.
+        in_sum = f"W sumie: {_orders(counted)}"
+    else:
+        in_sum = text.in_sum(counted, row["records"])
+    noun = "zamówienia" if over == 1 else "zamówień"
+    return layout.total(
+        row["source"],
+        text.short_money(row["value"], row["currency"]),
+        over and f"bez {text.number(over)} {noun} powyżej limitu",
+        in_sum,
+        f"Ogłoszenia: {text.day(row['first'])} - {text.day(row['last'])}",
+    )
+
+
 def _same_name(reader: Reader, found: dict) -> Html | None:
-    """Links from an entry without a number to buyers with a NIP under the very same name."""
-    if found["nip"] or found["regon"]:
-        return None
+    """Links to the largest other entries under the very same name, whatever number they have."""
     rows = reader.rows(
         "select b.* from buyer_name as own join buyer_name as same using (folded) "
         "join buyer as b on b.buyer_id = same.buyer_id "
-        "where own.buyer_id = ? and b.nip is not null and b.name <> ? "
+        "where own.buyer_id = ? and b.buyer_id <> own.buyer_id and b.name <> ? "
         "order by b.awards desc, b.buyer_id limit 3",
         found["buyer_id"],
         MASKED,
@@ -287,9 +314,17 @@ def _same_name(reader: Reader, found: dict) -> Html | None:
         return None
     links = []
     for row in rows:
-        place = text.seat(row["locality"], row["voivodeship"]) or f"NIP {row['nip']}"
+        if row["nip"]:
+            number = f"NIP {row['nip']}"
+        else:
+            number = f"REGON {row['regon']}" if row["regon"] else "bez numeru"
+        facts = [row["name"], text.seat(row["locality"], row["voivodeship"]), number]
         href = f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}"
-        links += ["; " if links else "", tag("a", f"{row['name']}, {place}", href=href)]
+        links += [
+            "; " if links else "",
+            tag("a", ", ".join(filter(None, facts)), href=href),
+            f" ({_orders(row['awards'])})",
+        ]
     return tag("p", "Ten sam zapis nazwy ma też: ", links, ". To nie musi być ten sam urząd.")
 
 
@@ -324,6 +359,7 @@ def buyer(
     totals = reader.rows(
         "select source, currency, count(*) as records, sum(summable_value) as value, "
         "count(summable_value) as counted, "
+        "count(*) filter (value_status = 'out_of_range') as over_limit, "
         "min(published_on) filter (summable_value is not null) as first, "
         "max(published_on) filter (summable_value is not null) as last "
         "from award where buyer_id = ? "
@@ -331,16 +367,7 @@ def buyer(
         buyer_id,
     )
     count = sum(row["records"] for row in totals)
-    figures = [
-        layout.total(
-            row["source"],
-            text.short_money(row["value"], row["currency"]),
-            text.in_sum(row["counted"], row["records"]),
-            f"Ogłoszenia: {text.day(row['first'])} - {text.day(row['last'])}",
-        )
-        for row in totals
-        if row["counted"]
-    ]
+    figures = [_card(row) for row in totals if row["counted"]]
     current, limit, offset = layout.page_slice(parameters["u"], count)
     if contractors:
         rows = _awards(reader, "buyer_id", buyer_id, limit, offset)
@@ -360,12 +387,15 @@ def buyer(
         masked = []
         note = f"{text.CONTRACTORS_LEFT_OUT} "
     no_outlook = _no_outlook(reader, buyer_id)
+    seat = text.seat(found["locality"], found["voivodeship"])
+    unknown = not (seat or found["nip"] or found["regon"])
     return join(
         tag("p", "Zamawiający", class_="kicker"),
         _title(found["name"]),
         _facts(
             [
-                ("Siedziba", text.seat(found["locality"], found["voivodeship"])),
+                ("Siedziba i numer", unknown and "Ogłoszenia nie podają numeru ani siedziby."),
+                ("Siedziba", seat),
                 ("NIP", found["nip"]),
                 ("REGON", found["regon"]),
                 (

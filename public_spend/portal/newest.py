@@ -13,7 +13,7 @@ from public_spend.portal.branches import BRANCHES
 from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
-from public_spend.portal.regions import REGIONS, region
+from public_spend.portal.regions import REGIONS, UNKNOWN, region
 from public_spend.privacy import MASKED
 
 PATH = "/najnowsze"
@@ -28,6 +28,8 @@ _MINIMUM = {
     "10000000": "od 10 mln zł",
 }
 _REASONS = {"": "dowolny", "no_offers": "brak ofert", "over_budget": "oferty ponad budżet"}
+_AWARD_FORMS = ("ogłoszenie", "ogłoszenia", "ogłoszeń")
+_RETURN_FORMS = ("unieważniony przetarg", "unieważnione przetargi", "unieważnionych przetargów")
 # Each is a field of ``Filters`` with the chosen values and one of a row with its own values.
 _CHOICES = {"branches": BRANCHES, "regions": REGIONS}
 
@@ -86,7 +88,11 @@ order by max(p.published_on) desc, t.amount is null, t.currency is distinct from
 
 @dataclass(frozen=True)
 class Filters:
-    """What the address asks for; anything unknown in it became the default."""
+    """What the address asks for; anything unknown in it became the default.
+
+    ``days`` and ``minimum`` filter the awards only, ``reason`` the returns only. The other view
+    carries them in its address, so that they are still set on the way back.
+    """
 
     view: str = AWARDS
     days: str = "7"
@@ -112,13 +118,15 @@ class Filters:
         )
 
     def parameters(self) -> dict[str, object]:
-        """The parameters that lead back here, without defaults and filters of the other view."""
-        if self.view == AWARDS:
-            own = {"dni": self.days if self.days != "7" else "", "od": self.minimum}
-        else:
-            own = {"widok": RETURNS, "powod": self.reason}
-        own |= {choice.parameter: getattr(self, field) for field, choice in _CHOICES.items()}
-        return {name: value for name, value in own.items() if value}
+        """The parameters that lead back here, without defaults."""
+        chosen = {
+            "widok": self.view if self.view != AWARDS else "",
+            "dni": self.days if self.days != "7" else "",
+            "od": self.minimum,
+            "powod": self.reason,
+        }
+        chosen |= {choice.parameter: getattr(self, field) for field, choice in _CHOICES.items()}
+        return {name: value for name, value in chosen.items() if value}
 
     def address(self) -> str:
         """The address of the first page with these filters."""
@@ -173,7 +181,7 @@ def newest(reader: Reader, parameters: dict[str, list[str]], current: int, today
         _tabs(filters),
         _form(filters, counts),
         _chosen(filters),
-        _results(filters, listed, current),
+        _results(filters, listed, current, counts["regions"][UNKNOWN]),
         _notes(filters),
     )
 
@@ -191,9 +199,7 @@ def _tabs(filters: Filters) -> Html:
             tag(
                 "a",
                 label,
-                href=Filters(
-                    view=view, branches=filters.branches, regions=filters.regions
-                ).address(),
+                href=replace(filters, view=view).address(),
                 aria_current="page" if view == filters.view else None,
             ),
         )
@@ -219,18 +225,23 @@ def _select(label: str, name: str, options: dict[str, str], chosen: str) -> Html
 
 def _form(filters: Filters, counts: dict[str, Counter]) -> Html:
     if filters.view == RETURNS:
-        own = [
-            tag("input", type="hidden", name="widok", value=RETURNS),
-            _select("Powód unieważnienia", "powod", _REASONS, filters.reason),
-        ]
+        own = [_select("Powód unieważnienia", "powod", _REASONS, filters.reason)]
+        carried = ("widok", "dni", "od")
     else:
         ordered = {days: _DAYS[days] for days in sorted(_DAYS, key=int)}
         own = [
             _select("Ostatnie", "dni", ordered, filters.days),
             _select("Kwota", "od", _MINIMUM, filters.minimum),
         ]
+        carried = ("powod",)
+    parameters = filters.parameters()
     return tag(
         "form",
+        [
+            tag("input", type="hidden", name=name, value=parameters[name])
+            for name in carried
+            if name in parameters
+        ],
         tag("div", own, class_="row"),
         [
             choice.field(getattr(filters, field), counts[field])
@@ -252,7 +263,10 @@ def _chosen(filters: Filters) -> Html | None:
             links.append(choice.removal_link(value, replace(filters, **{field: rest}).address()))
     if not links:
         return None
-    links.append(tag("a", "wyczyść", href=replace(filters, branches=(), regions=()).address()))
+    # The filters of the other view are not seen here, so none of them may stay behind.
+    unseen = {"days": "7", "minimum": ""} if filters.view == RETURNS else {"reason": ""}
+    cleared = replace(filters, branches=(), regions=(), **unseen)
+    links.append(tag("a", "wyczyść", href=cleared.address()))
     return tag(
         "nav",
         tag("ul", [tag("li", link) for link in links]),
@@ -261,21 +275,42 @@ def _chosen(filters: Filters) -> Html | None:
     )
 
 
-def _results(filters: Filters, rows: list[dict], current: int) -> Html:
+def _without_region(filters: Filters, count: int) -> Html | None:
+    """How many entries the chosen voivodeships leave out only because theirs is not known."""
+    if not count or not filters.regions or UNKNOWN in filters.regions:
+        return None
+    if filters.view == RETURNS:
+        forms, first, one = _RETURN_FORMS, "Kolejny", "ten"
+    else:
+        forms, first, one = _AWARD_FORMS, "Kolejne", "to"
+    link = replace(filters, regions=(*filters.regions, UNKNOWN)).address()
+    return tag(
+        "p",
+        f"{first if count == 1 else 'Kolejne'} {text.number(count)} {text.plural(count, *forms)} "
+        f"{text.plural(count, 'nie ma', 'nie mają', 'nie ma')} województwa. ",
+        tag("a", f"Pokaż także {one if count == 1 else 'te'}", href=link),
+    )
+
+
+def _results(filters: Filters, rows: list[dict], current: int, unknown: int) -> Html:
+    without_region = _without_region(filters, unknown)
     if not rows:
         others = "i powodu" if filters.view == RETURNS else "lub kwoty albo z dłuższym okresem"
-        return layout.empty(
-            "Nic nie pasuje do tych filtrów.",
-            f"Spróbuj z mniejszą liczbą filtrów, na przykład bez branży, województwa {others}.",
+        return join(
+            layout.empty(
+                "Nic nie pasuje do tych filtrów.",
+                f"Spróbuj z mniejszą liczbą filtrów, na przykład bez branży, województwa {others}.",
+            ),
+            without_region,
         )
     count = len(rows)
     current, limit, offset = layout.page_slice(current, count)
     page = rows[offset : offset + limit]
     if filters.view == RETURNS:
-        forms = ("unieważniony przetarg", "unieważnione przetargi", "unieważnionych przetargów")
-        lists = [records.listing([_return(row) for row in page])]
+        forms = _RETURN_FORMS
+        lists = returns.listing(page, _return)
     else:
-        forms = ("ogłoszenie", "ogłoszenia", "ogłoszeń")
+        forms = _AWARD_FORMS
         lists = [
             [
                 tag("h3", text.day_in_words(day), class_="list"),
@@ -286,6 +321,7 @@ def _results(filters: Filters, rows: list[dict], current: int) -> Html:
     return tag(
         "section",
         tag("h2", f"{text.number(count)} {text.plural(count, *forms)}", id="s"),
+        without_region,
         lists,
         layout.pages(PATH, filters.parameters(), "s", current, count),
     )

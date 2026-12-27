@@ -33,8 +33,8 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
     else:
         sources = text.TENDER_SOURCES
         lead = (
-            "Sprawdź urząd, zanim złożysz ofertę: ile firm tam startuje, co unieważnia i kiedy "
-            "zwykle kupuje. Dla firm, dziennikarzy i mieszkańców."
+            "Sprawdź urząd, zanim złożysz ofertę: jak często wpływa tam tylko jedna oferta, co "
+            "urząd unieważnia i kiedy zwykle kupuje. Dla firm, dziennikarzy i mieszkańców."
         )
         form = layout.buyer_search_form()
     totals = {
@@ -183,4 +183,5 @@ def _buyers(reader: Reader) -> Html | None:
             class_="detail",
         ),
         tag("ol", items, class_="ranking"),
+        tag("p", "Lista liczy wpisy, a jedna instytucja może mieć ich kilka.", class_="detail"),
     )

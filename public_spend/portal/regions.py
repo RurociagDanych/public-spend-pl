@@ -5,7 +5,7 @@ from __future__ import annotations
 from public_spend.portal.choices import Choice, alphabetical
 from public_spend.privacy.text import fold
 
-_UNKNOWN = "brak"
+UNKNOWN = "brak"
 _NAMES = (
     "dolnośląskie kujawsko-pomorskie lubelskie lubuskie łódzkie małopolskie mazowieckie opolskie "
     "podkarpackie podlaskie pomorskie śląskie świętokrzyskie warmińsko-mazurskie wielkopolskie "
@@ -17,11 +17,11 @@ REGIONS = Choice(
     parameter="w",
     label="Województwo",
     removal="Usuń województwo",
-    names=alphabetical({fold(name): name for name in _NAMES}) | {_UNKNOWN: "nieznane"},
+    names=alphabetical({fold(name): name for name in _NAMES}) | {UNKNOWN: "nieznane"},
     prefix="woj. ",
 )
 
 
 def region(voivodeship: str | None) -> str:
     """The value of ``REGIONS`` for a voivodeship of the marts."""
-    return fold(voivodeship) if voivodeship else _UNKNOWN
+    return fold(voivodeship) if voivodeship else UNKNOWN

@@ -208,6 +208,11 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         ),
         tag("h2", "Źródła, świeżość i pokrycie"),
         tag("div", [_source(s, status.get(s), contractors) for s in sources], class_="sources"),
+        layout.notes(
+            "Odrzucone przez filtr: wiersze, których nie zapisaliśmy, bo brakowało w nich ważnego "
+            "pola, na przykład nazwy, albo nie przepuścił ich filtr danych osób; kilka to nic "
+            "złego, ale może ich brakować w sumach.",
+        ),
         contractors and _links(reader),
         _heading("slowniczek"),
         layout.notes(*(join(tag("strong", term), f": {words}") for term, words in _GLOSSARY)),
