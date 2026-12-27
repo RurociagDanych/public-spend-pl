@@ -168,8 +168,8 @@ def _company_grants(reader: Reader, krs: str, parameters: dict) -> Html:
     count = sum(row["records"] for row in totals)
     if not count:
         return layout.empty(
-            "Fundusze Europejskie: brak projektów powiązanych z tą spółką.",
-            "Listy projektów nie podają NIP, więc zwykle nie da się ich przypisać.",
+            "Fundusze Europejskie: nie wiadomo, czy ta spółka ma projekty UE.",
+            "Listy projektów nie podają NIP, więc nie da się tego ustalić.",
         )
     figures = [
         layout.total(

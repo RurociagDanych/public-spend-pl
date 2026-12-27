@@ -152,7 +152,7 @@ def test_caveats_appear_once_and_nothing_to_add_up_is_said_in_words(tmp_path):
     _, body, _ = get(Portal(path), f"/firmy/{KRS}")
     assert "brak kwoty do sumy" in body and 'class="figure"' not in body
     assert body.count(text.AWARD_LIMIT_NOTE) == 1
-    assert body.index("Zamówienia publiczne</h2>") < body.index("Fundusze Europejskie: brak")
+    assert body.index("Zamówienia publiczne</h2>") < body.index("Fundusze Europejskie: nie wiadomo")
 
 
 def test_company_totals_leave_out_joint_bids_frameworks_and_links_by_name(portal):
@@ -216,6 +216,20 @@ def test_search_folds_polish_letters_and_takes_input_as_text(portal, query, foun
     assert status == 200
     assert (f"/firmy/{KRS}" in body) == found
     assert ("Brak wyników" in body) != found
+
+
+def test_no_linked_grant_is_unknown_and_never_shown_as_zero(portal):
+    _, found, _ = get(portal, "/firmy", f"q={KRS}")
+    assert f"/firmy/{KRS}" in found and "projekty UE" not in found
+    _, company, _ = get(portal, f"/firmy/{KRS}")
+    assert "nie wiadomo, czy ta spółka ma projekty UE" in company
+    assert "Listy projektów nie podają NIP" in company
+
+
+def test_the_list_shows_the_count_of_linked_grants(tmp_path):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS | {"company": [ROWS["company"][0] | {"grants_received": 1}]})
+    assert "projekty UE: 1" in get(Portal(path), "/firmy", f"q={KRS}")[1]
 
 
 def test_search_is_bounded(portal):

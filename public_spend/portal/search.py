@@ -75,7 +75,8 @@ def search(reader: Reader, query: str, current: int) -> Html:
                 tag("span", f"KRS {row['krs']}"),
                 row["nip"] and tag("span", f"NIP {row['nip']}"),
                 tag("span", f"udzielenia: {row['awards_won']}"),
-                tag("span", f"projekty UE: {row['grants_received']}"),
+                row["grants_received"] > 0
+                and tag("span", f"projekty UE: {row['grants_received']}"),
                 class_="facts",
             ),
             class_="record",
