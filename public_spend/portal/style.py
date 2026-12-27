@@ -41,6 +41,25 @@ input { flex: 1; min-width: 0; border: 1px solid #77807d; background: #fff; colo
 button { border: 0; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
 .ted { --tone: var(--ted); } .bzp { --tone: var(--bzp); } .eu_funds { --tone: var(--eu); }
 .krs { --tone: var(--accent); }
+select { display: block; width: 100%; font: inherit; padding: .65rem .8rem; border-radius: 6px;
+  border: 1px solid #77807d; background: #fff; color: var(--ink); }
+.tabs { margin: 1.25rem 0 1rem; border-bottom: 1px solid var(--line); }
+.tabs a { padding: .6rem 0; text-decoration: none; }
+.tabs a[aria-current] { border-bottom: 3px solid var(--accent); font-weight: 700; }
+.filters .row { display: flex; flex-wrap: wrap; gap: .75rem 1rem; max-width: 36rem; }
+.filters .row label { flex: 1 1 9rem; font-weight: 600; }
+.filters details { margin: .75rem 0; }
+.filters summary { padding: .6rem 0; }
+.filters details ul { display: grid; gap: 0 1.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); }
+.filters li label { display: flex; flex: 1; align-items: center; gap: .6rem; min-height: 2.4rem;
+  cursor: pointer; }
+.filters li input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; }
+.filters li span { margin-left: auto; color: var(--soft); }
+.chips { margin-top: 1rem; }
+.chips ul { gap: .5rem; }
+.chips a { padding: .45rem .8rem; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--card); }
 .totals, .charts, .sources { display: grid; gap: 1rem;
   grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); }
 .total, .chart, .source, .register, .empty { min-width: 0; background: var(--card);

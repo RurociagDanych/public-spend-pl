@@ -14,6 +14,8 @@ from public_spend.portal import layout
 from public_spend.portal.data import Database, Reader, Unavailable
 from public_spend.portal.html import Html, join, tag
 from public_spend.portal.method import method
+from public_spend.portal.newest import PATH as NEWEST
+from public_spend.portal.newest import newest
 from public_spend.portal.overview import overview
 from public_spend.portal.profiles import buyer, company
 from public_spend.portal.quality import quality
@@ -118,7 +120,7 @@ class Portal:
             return self._error(400, "Zbyt długie zapytanie", "Skróć wyszukiwane hasło.")
         parameters = parse_qs(query)
         company_id, buyer_id = _COMPANY.fullmatch(path), _BUYER.fullmatch(path)
-        fixed = ("/", "/firmy", "/zamawiajacy", "/dane", "/jakosc")
+        fixed = ("/", NEWEST, "/firmy", "/zamawiajacy", "/dane", "/jakosc")
         if not (path in fixed or company_id or buyer_id):
             return self._not_found()
         if not self.contractors and (path == "/firmy" or company_id):
@@ -133,6 +135,10 @@ class Portal:
                 shown = {"ted", "bzp"} | ({"eu_funds"} if self.contractors else set())
                 title, section = "Przegląd", "/"
                 body = overview(reader, self.today(), self.contractors)
+            elif path == NEWEST:
+                title, section, shown = "Najnowsze", NEWEST, {"ted", "bzp"}
+                current = _page_number(parameters, "s", _LIST_PAGES)
+                body = newest(reader, parameters, current, self.today())
             elif path in ("/firmy", "/zamawiajacy"):
                 if path == "/firmy":
                     title, shown, find = "Spółki", {"krs"}, search

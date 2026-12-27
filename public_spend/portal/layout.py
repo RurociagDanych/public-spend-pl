@@ -12,6 +12,7 @@ from public_spend.portal.html import Html, join, tag
 PAGE_SIZE = 25
 _NAV = (
     ("/", "Przegląd"),
+    ("/najnowsze", "Najnowsze"),
     ("/firmy", "Spółki"),
     ("/zamawiajacy", "Zamawiający"),
     ("/dane", "Dane i metoda"),
@@ -134,7 +135,7 @@ def empty(heading: str, *explanation: object) -> Html:
     return tag("div", tag("p", tag("strong", heading)), tag("p", explanation), class_="empty")
 
 
-def notes(*lines: str) -> Html:
+def notes(*lines: object) -> Html:
     """The caveats printed beside totals."""
     return tag("ul", [tag("li", line) for line in lines], class_="notes")
 
@@ -179,13 +180,13 @@ def page_slice(current: int, count: int) -> tuple[int, int, int]:
 
 
 def pages(path: str, parameters: dict, name: str, current: int, count: int) -> Html | None:
-    """Previous and next links of a list of ``count`` rows."""
+    """Previous and next links of a list of ``count`` rows; a sequence repeats its parameter."""
     last = max(1, -(-count // PAGE_SIZE))
     if last == 1:
         return None
 
     def link(number: int, label: str) -> Html:
-        query = urlencode({**parameters, name: number})
+        query = urlencode({**parameters, name: number}, doseq=True)
         return tag("a", label, href=f"{path}?{query}#{name}")
 
     return tag(

@@ -131,7 +131,7 @@ def _walk(app: Portal) -> dict[tuple[str, str], tuple[int, str]]:
 def test_no_page_names_a_contractor_while_they_are_hidden(hidden):
     pages = _walk(hidden)
     assert {path for (path, _), (status, _) in pages.items() if status == 200} == {
-        *("/", "/zamawiajacy", "/dane", "/jakosc"),
+        *("/", "/najnowsze", "/zamawiajacy", "/dane", "/jakosc"),
         *(PAGE, "/zamawiajacy/regon:990000000", "/zamawiajacy/name:ab"),
     }
     assert (PAGE, "u=2&d=1&p=1") in pages

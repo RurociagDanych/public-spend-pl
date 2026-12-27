@@ -1,0 +1,336 @@
+"""The page of the newest awards and failed tenders of all buyers."""
+
+import re
+from datetime import date, timedelta
+from html import unescape
+
+import pytest
+from test_portal import BUYER, KRS, ROWS, TODAY, _award, _publish, get
+from test_portal_forecasts import _open
+
+from public_spend.portal import text
+from public_spend.portal.app import MAX_QUERY_STRING, Portal
+from public_spend.portal.branches import BRANCHES, branch_name
+from public_spend.portal.cpv import cpv_name
+from public_spend.privacy import MASKED
+
+PATH = "/najnowsze"
+OTHER = "nip:0000000001"
+LAST = date(2026, 1, 5)
+ROADS, DESIGN, FOOD = "45233120-6", "71320000-7", "15000000-8"
+BUYERS = [
+    {"buyer_id": BUYER, "name": "Gmina Testowa", "awards": 5},
+    {"buyer_id": OTHER, "name": "Szpital <Testowy>", "awards": 2},
+    {"buyer_id": "masked", "name": MASKED, "awards": 9},
+]
+MARK = "ten urząd udzielił już potem zamówienia pod tym samym kodem ({}), więc ten zakup mógł się"
+
+
+@pytest.fixture
+def page(tmp_path):
+    published = []
+
+    def build(query: str = "", contractors: bool = False, path: str = PATH, **tables) -> str:
+        # Writing a file is the slow part, so requests over the same tables share one.
+        if tables not in published:
+            published.append(tables)
+            _publish(tmp_path / f"{len(published)}.duckdb", ROWS | {"buyer": BUYERS} | tables)
+        database = tmp_path / f"{published.index(tables) + 1}.duckdb"
+        app = Portal(database, today=lambda: TODAY, contractors=contractors)
+        status, body, _ = get(app, path, query)
+        assert status == 200
+        return unescape(body)
+
+    return build
+
+
+def _lot(notice: int, lot: int, value: int, cpv: str | None = ROADS, **extra) -> dict:
+    row = {"notice_number": f"{notice}-2026", "lot_number": lot, "cpv": cpv}
+    return _award(notice * 100 + lot, value, value, **row) | extra
+
+
+def _uncounted(notice: int, lot: int, status: str, value: int | None = 900) -> dict:
+    changed = {"value": value, "summable_value": None, "value_status": status}
+    return _lot(notice, lot, 0) | changed
+
+
+def _numbers(body: str) -> list[int]:
+    return [int(n) for n in re.findall(r"Ogłoszenie TED (\d+)-2026<", body)]
+
+
+def _returned(body: str) -> list[int]:
+    return [int(n) for n in re.findall(r"Ogłoszenie BZP 2025/BZP (\d+)/01<", body)]
+
+
+def _headings(body: str) -> list[str]:
+    return re.findall(r'<li class="record \w+"><div><h3>(.*?)</h3>', body)
+
+
+def _amounts(body: str) -> list[str]:
+    return re.findall(r'<p class="amount">(.*?)</p>', body)
+
+
+def _counts(body: str) -> dict[str, int]:
+    found = re.findall(r'name="b" value="(\d\d)"[^>]*>[^<]*<span>(\d+)</span>', body)
+    return {division: int(count) for division, count in found if count != "0"}
+
+
+def test_an_entry_is_a_whole_notice_of_a_buyer(page):
+    awards = [
+        _lot(1, 1, 100),
+        _lot(1, 2, 250, DESIGN),
+        _uncounted(1, 2, "joint_partner", None) | {"cpv": DESIGN},
+        _lot(2, 1, 70, FOOD, buyer_id=OTHER, source="bzp"),
+    ]
+    body = page(award=awards)
+    assert _headings(body) == [f"{cpv_name(DESIGN)} i inne", cpv_name(FOOD)]
+    assert _amounts(body) == ["350,00 zł", "70,00 zł"]
+    assert "<span>2 części</span>" in body and "1 część" not in body
+    assert f'<a href="/zamawiajacy/{BUYER}">Gmina Testowa</a>' in body
+    assert "TED, duże przetargi ogłaszane w całej UE" in body and "BZP, przetargi krajowe" in body
+    assert "https://ted.europa.eu/pl/notice/-/detail/1-2026" in body
+    assert "2 ogłoszenia</h2>" in body and "poza sumą</p>" not in body
+    assert "Najnowszy dzień w danych: 05.01.2026" in body
+
+
+def test_amounts_outside_the_totals_are_marked(page):
+    awards = [
+        _lot(1, 1, 100),
+        _uncounted(1, 2, "framework"),
+        _uncounted(2, 1, "no_value", None),
+        _uncounted(3, 1, "framework"),
+    ]
+    body = page(award=awards)
+    assert _numbers(body) == [1, 2, 3]
+    assert _amounts(body) == ["100,00 zł", "bez kwoty", "bez kwoty"]
+    assert re.findall(r'<p class="status">(.*?)</p>', body) == [
+        "część kwot poza sumą",
+        "kwota z ogłoszenia nie wchodzi do sum",
+    ]
+
+
+def test_currencies_are_never_added(page):
+    awards = [
+        _lot(1, 1, 100),
+        _lot(1, 2, 9000, DESIGN, currency="EUR"),
+        _lot(2, 1, 2_000_000, currency="EUR"),
+        _lot(2, 2, 1, currency="EUR"),
+    ]
+    body = page(award=awards)
+    assert _amounts(body) == ["100,00 zł", "2 000 001,00 EUR"]
+    assert _headings(body)[0] == f"{cpv_name(ROADS)} i inne"
+    assert body.count("część kwot poza sumą") == 1
+    assert "Nic nie pasuje" in page("od=100000", award=awards)
+
+
+def test_every_amount_enters_exactly_one_entry(page):
+    awards = [
+        # Two buyers of one notice, then lots without a number, then rows without a notice number.
+        *(_lot(1, 1, 100), _lot(1, 2, 50, buyer_id=OTHER)),
+        *(_lot(2, 1, 30, lot_number=None), _lot(2, 2, 40, lot_number=None)),
+        *(_lot(3, 1, 20, notice_number=None), _lot(4, 1, 10, notice_number=None)),
+    ]
+    body = page(award=awards)
+    assert _amounts(body) == ["100,00 zł", "70,00 zł", "50,00 zł", "20,00 zł", "10,00 zł"]
+    assert _numbers(body) == [1, 2, 1] and body.count("Ogłoszenie bez numeru") == 2
+    assert " części</span>" not in body
+
+
+def test_days_have_headings_and_the_largest_amount_first(page):
+    earlier = LAST - timedelta(days=1)
+    awards = [_lot(1, 1, 5, published_on=earlier), _lot(2, 1, 10), _lot(3, 1, 20), _lot(4, 1, 10)]
+    body = page(award=awards)
+    assert _numbers(body) == [3, 2, 4, 1]
+    days = re.findall(r'<h3 class="list">(.*?)</h3>', body)
+    assert days == ["5 stycznia 2026, poniedziałek", "4 stycznia 2026, niedziela"]
+
+
+@pytest.mark.parametrize(
+    ("query", "found"), [("dni=3", [1, 2]), ("", [1, 2, 3, 4]), ("dni=30", [1, 2, 3, 4, 5, 6])]
+)
+def test_the_period_counts_back_from_the_newest_day_of_the_data(page, query, found):
+    # The data ended long before the day of the visit.
+    last = date(2025, 3, 10)
+    ages = enumerate((0, 2, 3, 6, 7, 29, 30), start=1)
+    awards = [_lot(n, 1, 10, published_on=last - timedelta(days=age)) for n, age in ages]
+    assert _numbers(page(query, award=awards)) == found
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [("", [4, 3, 2, 1]), ("od=100000", [4, 3, 2]), ("od=1000000", [4, 3]), ("od=10000000", [4])],
+)
+def test_the_minimum_applies_to_the_whole_notice(page, query, found):
+    awards = [
+        _lot(1, 1, 99_999),
+        *(_lot(2, lot, 50_000) for lot in (1, 2)),
+        _lot(3, 1, 1_000_000),
+        _lot(4, 1, 10_000_000),
+    ]
+    assert _numbers(page(query, award=awards)) == found
+
+
+def test_several_categories_find_a_notice_by_any_with_its_whole_amount(page):
+    awards = [
+        *(_lot(1, 1, 100), _lot(1, 2, 250, DESIGN)),
+        *(_lot(2, 1, 70, FOOD), _lot(3, 1, 60, "33000000-0"), _lot(4, 1, 50, None)),
+    ]
+    assert _numbers(page(award=awards)) == [1, 2, 3, 4]
+    body = page("b=45&b=15", award=awards)
+    assert _numbers(body) == [1, 2] and _amounts(body) == ["350,00 zł", "70,00 zł"]
+    # The counts ignore the chosen categories, and only them.
+    assert _counts(body) == {"45": 1, "71": 1, "15": 1, "33": 1}
+    assert _counts(page("b=45&od=100000", award=awards)) == {}
+    assert "</strong>Roboty budowlane i Żywność</summary>" in body and "<details>" in body
+    assert f'<a href="{PATH}?b=15" aria-label="Usuń branżę: Roboty budowlane">' in body
+    assert f'<a href="{PATH}">wyczyść</a>' in body
+    assert f'<a href="{PATH}?widok=wroci&b=45&b=15">Może wrócić</a>' in body
+    assert "</strong>wybrane: 3</summary>" in page("b=45&b=15&b=71", award=awards)
+    plain = page(award=awards)
+    assert "</strong>wszystkie</summary>" in plain and "wyczyść" not in plain
+
+
+def test_a_category_without_entries_can_still_be_chosen(page):
+    # The same form can change the period or the amount, and then the category may have entries.
+    body = page("b=03", award=[_lot(1, 1, 5)])
+    assert 'value="03" checked="">' in body and 'value="45">' in body
+    assert 'value="15">Żywność<span>0</span>' in body and "disabled" not in body
+    assert "Nic nie pasuje do tych filtrów." in body and "mniejszą liczbą filtrów" in body
+
+
+def test_categories_follow_the_polish_alphabet():
+    names = [branch_name(division) for division in BRANCHES]
+    assert len(names) == 45 and names[0] == "Administracja publiczna"
+    assert names[-2:] == ["Zieleń i usługi leśne", "Żywność"]
+    assert names.index("Sprzęt telekomunikacyjny") < names.index("Szkolenia i edukacja")
+    assert branch_name("99") is None and branch_name("٤٥") is None
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+@pytest.mark.parametrize("view", ["udzielone", "wroci"])
+def test_neither_contractors_nor_masked_buyers_are_shown(page, contractors, view):
+    awards = [
+        _lot(1, 1, 5, winner_name="Alfa Zwycięska"),
+        _lot(2, 1, 6, FOOD, buyer_id="masked"),
+        _lot(3, 1, 7, winner_name=MASKED, winner_krs=None),
+    ]
+    returns = [_open(1), _open(2, buyer_id="masked", cpv=FOOD)]
+    body = page(f"widok={view}", contractors, award=awards, open_return=returns)
+    assert (_numbers(body), _returned(body)) == (([3, 1], []) if view == "udzielone" else ([], [1]))
+    for word in ("Alfa", KRS, MASKED, text.MASKED_NAME, "/zamawiajacy/masked"):
+        assert word not in body
+    assert _counts(body) == {"45": 2 if view == "udzielone" else 1}
+    links = re.findall(r'<a href="([^"]+)"', body.split("<nav")[1])
+    assert links[:2] == ["/", PATH]
+
+
+def test_open_returns_of_all_buyers_newest_first(page):
+    rows = [
+        _open(1, date(2025, 12, 1)),
+        _open(2, date(2025, 12, 3), reason="no_offers", buyer_id=OTHER),
+        _open(3, date(2025, 12, 2), cpv=None),
+        _open(4, return_until=TODAY - timedelta(days=1)),
+        _open(5, date(2025, 11, 1), return_until=TODAY),
+    ]
+    body = page("widok=wroci", award=[], open_return=rows)
+    assert _returned(body) == [2, 3, 1, 5]
+    assert _headings(body)[:2] == [cpv_name(ROADS), "Przedmiot nieznany"]
+    assert "unieważniony 03.12.2025" in body and "4 unieważnione przetargi</h2>" in body
+    assert "Może wrócić do 03.03.2026" in body and "zwykle" not in body
+    assert "Szpital <Testowy>" in body and "nikt nie złożył oferty" in body
+    one = page("widok=wroci&powod=no_offers", open_return=rows)
+    assert _returned(one) == [2] and "1 unieważniony przetarg</h2>" in one
+    many = page("widok=wroci", open_return=[_open(n) for n in range(1, 6)])
+    assert "5 unieważnionych przetargów</h2>" in many
+    assert _returned(page("widok=wroci&powod=over_budget", open_return=rows)) == [3, 1, 5]
+    assert _returned(page("widok=wroci&b=45", open_return=rows)) == [2, 1, 5]
+
+
+@pytest.mark.parametrize("path", [PATH, f"/zamawiajacy/{BUYER}"])
+def test_a_later_award_under_the_same_code_is_marked_and_stands_last(page, path):
+    day = date(2025, 12, 2)
+    returns = [
+        _open(1, date(2025, 12, 4)),
+        *(_open(2, day, cpv=DESIGN), _open(3, day, cpv=FOOD), _open(4, day, cpv="33000000-0")),
+        _open(5, day, cpv=None),
+    ]
+    awards = [
+        # The code without its check digit is the same code; the first later day is named.
+        _lot(1, 1, 5, "45233120", published_on=date(2025, 12, 9)),
+        _lot(2, 1, 5, published_on=date(2025, 12, 6)),
+        _lot(3, 1, 5, published_on=date(2025, 12, 1)),
+        # The same day, an earlier day, another code, another buyer and no code.
+        _lot(4, 1, 5, DESIGN, published_on=day),
+        _lot(5, 1, 5, FOOD, published_on=day - timedelta(days=1)),
+        _lot(6, 1, 5, "33100000-1", published_on=date(2025, 12, 9)),
+        _lot(7, 1, 5, "33000000-0", published_on=date(2025, 12, 9), buyer_id=OTHER),
+        _lot(8, 1, 5, None, published_on=date(2025, 12, 9)),
+    ]
+    body = page("widok=wroci", path=path, award=awards, open_return=returns)
+    assert _returned(body) == [2, 3, 4, 5, 1]
+    assert body.count("udzielił już potem") == 1 and MARK.format("06.12.2025") in body
+
+
+def test_paging_keeps_every_filter(page):
+    awards = [_lot(n, 1, 200_000 + n, (ROADS, FOOD)[n % 2]) for n in range(1, 31)]
+    first = page("b=45&b=15&dni=30&od=100000", award=awards)
+    assert "30 ogłoszeń</h2>" in first and "Strona 1 z 2" in first
+    link = re.search(r'<a href="/najnowsze\?([^"#]+)#s">Następna', first)[1]
+    assert link == "dni=30&od=100000&b=45&b=15&s=2" and 'id="s"' in first
+    second = page(link, award=awards)
+    assert _numbers(first) + _numbers(second) == list(range(30, 0, -1))
+    assert "Strona 2 z 2" in page(link.replace("s=2", "s=999"), award=awards)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "widok=x&dni=8&od=5&powod=y&b=99&s=0",
+        "dni=-3&od=1e9&b=4&b=455&b=ab&s=-1",
+        "dni=%00&od=%27+or+1%3D1+--&b=%27&b=%D9%A4%D9%A5&s=x",
+        "dni=&od=&b=&widok=&s=&%FF=%FF&&&=",
+    ],
+)
+def test_malformed_parameters_fall_back_to_the_defaults(page, query):
+    awards = [_lot(1, 1, 5), _lot(2, 1, 9, published_on=LAST - timedelta(days=8))]
+    assert page(query, award=awards) == page(award=awards)
+
+
+def test_every_category_fits_in_one_address(page):
+    query = "widok=udzielone&dni=30&od=10000000&" + "&".join(f"b={d}" for d in BRANCHES)
+    assert len(query) + len("&s=100000") < MAX_QUERY_STRING
+    assert "wybrane: 45" in page(query, award=[_lot(1, 1, 5)])
+
+
+@pytest.mark.parametrize("query", ["", "widok=wroci"])
+def test_an_empty_file_has_an_empty_page(tmp_path, query):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, {})
+    status, body, _ = get(Portal(path, today=lambda: TODAY), PATH, query)
+    assert status == 200 and "Nic nie pasuje do tych filtrów." in body
+
+
+def test_the_page_is_plain_warned_and_linked_from_the_overview(page):
+    body = page("b=45")
+    assert body.count("<h1") == 1 and "<script" not in body and " style=" not in body
+    assert "BZP (zamówienia krajowe): dane tylko do 01.12.2025" in body
+    assert f'<a href="{PATH}" aria-current="page">Najnowsze</a>' in body
+    front = page(path="/")
+    assert re.search(r'</form><p><a href="/najnowsze">', front)
+
+
+@pytest.mark.parametrize(
+    ("count", "word"),
+    [
+        *((0, "udzieleń"), (1, "udzielenie"), (2, "udzielenia"), (4, "udzielenia")),
+        *((5, "udzieleń"), (12, "udzieleń"), (14, "udzieleń"), (21, "udzieleń")),
+        *((22, "udzielenia"), (112, "udzieleń"), (9203, "udzielenia")),
+    ],
+)
+def test_nouns_agree_with_their_number(count, word):
+    assert text.plural(count, "udzielenie", "udzielenia", "udzieleń") == word
+
+
+def test_the_ranking_of_the_overview_agrees_with_its_numbers(page):
+    front = page(path="/", buyer=[BUYERS[0] | {"awards": 9203}, BUYERS[1] | {"awards": 1}])
+    assert "<span>9 203 udzielenia</span>" in front and "<span>1 udzielenie</span>" in front

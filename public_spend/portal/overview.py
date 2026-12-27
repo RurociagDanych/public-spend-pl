@@ -9,6 +9,7 @@ from public_spend.portal import layout, text
 from public_spend.portal.chart import AMOUNTS, amounts, bars
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
+from public_spend.portal.newest import PATH
 from public_spend.privacy import MASKED
 
 
@@ -40,6 +41,10 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
         tag("h1", "Jak publiczni zamawiający prowadzą przetargi"),
         tag("p", lead, "Każde udzielenie prowadzi do oficjalnego ogłoszenia.", class_="lead"),
         form,
+        tag(
+            "p",
+            tag("a", "Zobacz najnowsze zamówienia i przetargi, które mogą wrócić", href=PATH),
+        ),
     )
     if not totals:
         return join(
@@ -155,7 +160,11 @@ def _buyers(reader: Reader) -> Html | None:
         tag(
             "li",
             tag("a", row["name"], href=f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}"),
-            tag("span", f"{text.number(row['awards'])} udzieleń"),
+            tag(
+                "span",
+                f"{text.number(row['awards'])} "
+                + text.plural(row["awards"], "udzielenie", "udzielenia", "udzieleń"),
+            ),
         )
         for row in rows
     ]

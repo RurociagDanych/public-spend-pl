@@ -76,6 +76,7 @@ _MONTHS_OF_DAYS = (
     "stycznia lutego marca kwietnia maja czerwca lipca sierpnia września października listopada "
     "grudnia"
 ).split()
+_WEEKDAYS = "poniedziałek wtorek środa czwartek piątek sobota niedziela".split()
 
 
 def party(name: str | None, missing: str) -> str:
@@ -126,6 +127,18 @@ def month(value: date) -> str:
 def day_and_month(value: date) -> str:
     """A day of the year in words, as in ``9 stycznia``."""
     return f"{value.day}{NBSP}{_MONTHS_OF_DAYS[value.month - 1]}"
+
+
+def day_in_words(value: date) -> str:
+    """A whole date with its weekday, as in ``5 stycznia 2026, poniedziałek``."""
+    return f"{day_and_month(value)} {value.year}, {_WEEKDAYS[value.weekday()]}"
+
+
+def plural(count: int, one: str, few: str, many: str) -> str:
+    """The form that agrees with ``count``: 1 udzielenie, 2 udzielenia, 5 or 12 udzieleń."""
+    if count == 1:
+        return one
+    return few if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14) else many
 
 
 def notice_url(source: str, notice_number: str | None) -> str | None:

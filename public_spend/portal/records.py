@@ -8,9 +8,16 @@ from public_spend.portal.html import Html, tag
 PROBABLE_STATUS = "powiązanie po nazwie, poza sumą"
 
 
+def notice_link(source: str, notice_number: str | None) -> object:
+    """The link to the official notice, or words when it has no number."""
+    url = text.notice_url(source, notice_number)
+    if url is None:
+        return "Ogłoszenie bez numeru"
+    return tag("a", f"Ogłoszenie {source.upper()} {notice_number}", href=url, rel="noreferrer")
+
+
 def award(row: dict, heading: object, *, company: bool, probable: bool = False) -> Html:
     """One award row; ``company`` words the status for a company total."""
-    url = text.notice_url(row["source"], row["notice_number"])
     status = text.VALUE_STATUS[row["value_status"]]
     if probable:
         status = PROBABLE_STATUS
@@ -18,7 +25,6 @@ def award(row: dict, heading: object, *, company: bool, probable: bool = False) 
         status = "oferta wspólna, poza sumą spółki"
     elif company and row["value_status"] == "counted" and row["summable_company_value"] is None:
         status = "kwota wspólna dla kilku wykonawców, poza sumą spółki"
-    label = f"Ogłoszenie {row['source'].upper()} {row['notice_number']}"
     return layout.record(
         row["source"],
         heading,
@@ -28,7 +34,7 @@ def award(row: dict, heading: object, *, company: bool, probable: bool = False) 
         row["lot_number"] is not None and f"część {row['lot_number']}",
         row["cpv"] and f"CPV {row['cpv']}",
         row["joint_bid"] and "oferta wspólna",
-        tag("a", label, href=url, rel="noreferrer") if url else "Ogłoszenie bez numeru",
+        notice_link(row["source"], row["notice_number"]),
     )
 
 
