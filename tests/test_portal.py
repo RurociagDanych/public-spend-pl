@@ -26,8 +26,11 @@ _TYPED = {
     "masked_records dropped_by_filter unreadable out_of_range_values older_filter_files "
     "procedures lots awarded_lots offer_lots single_offer_lots cancelled_lots no_offer_lots "
     "over_budget_lots without_notice_number notice_not_found without_buyer buyer_without_award "
-    "used returned_30 returned_90 failed_procedures test_year forecasts hit_30 returned",
-    "double": "single_offer_share similar_single_offer_share cancelled_share "
+    "used returned_30 returned_90 failed_procedures test_year forecasts hit_30 returned "
+    "listed parsed kept masked dropped_malformed dropped_pesel dropped_mixed "
+    "dropped_no_legal_form dropped_other errors uncounted_files unreconciled_files out_of_range",
+    "double": "value_empty_share party_empty_share cpv_empty_share date_empty_share linked_share "
+    "single_offer_share similar_single_offer_share cancelled_share "
     "similar_cancelled_share no_offer_share similar_no_offer_share over_budget_share "
     "similar_over_budget_share median_days similar_median_days used_single_offer_share "
     "unused_single_offer_share",
@@ -114,7 +117,7 @@ def _publish(path: Path, rows: dict) -> None:
 def portal(tmp_path_factory) -> Portal:
     path = tmp_path_factory.mktemp("portal") / "portal.duckdb"
     _publish(path, ROWS)
-    return Portal(path, today=lambda: TODAY)
+    return Portal(path, today=lambda: TODAY, contractors=True)
 
 
 def get(app: Portal, path: str, query: str = "", method: str = "GET") -> tuple[int, str, dict]:
@@ -159,7 +162,7 @@ def test_caveats_appear_once_and_nothing_to_add_up_is_said_in_words(tmp_path):
     path = tmp_path / "portal.duckdb"
     joint = _award(1, 90, 90, joint_bid=True, summable_company_value=None)
     _publish(path, ROWS | {"award": [joint]})
-    _, body, _ = get(Portal(path), f"/firmy/{KRS}")
+    _, body, _ = get(Portal(path, contractors=True), f"/firmy/{KRS}")
     assert "brak kwoty do sumy" in body and 'class="figure"' not in body
     assert body.count(text.AWARD_LIMIT_NOTE) == 1
     assert body.index("Zamówienia publiczne</h2>") < body.index("Fundusze Europejskie: nie wiadomo")
@@ -180,7 +183,7 @@ def test_probable_links_are_labelled_apart_and_absent_without_data(portal, tmp_p
     assert "30-2026" in probable and "30-2026" not in confirmed and "niewliczane" in probable
     path = tmp_path / "portal.duckdb"
     _publish(path, ROWS | {"award": ROWS["award"][:1]})
-    assert "Prawdopodobne" not in get(Portal(path), f"/firmy/{KRS}")[1]
+    assert "Prawdopodobne" not in get(Portal(path, contractors=True), f"/firmy/{KRS}")[1]
 
 
 def test_figures_say_what_they_cover_and_never_invent_a_zero(portal):
@@ -197,7 +200,7 @@ def test_charts_share_their_months_and_have_an_axis(tmp_path):
     month = ROWS["monthly_summary"][0]
     early = month | {"source": "bzp", "month": date(2025, 11, 1)}
     _publish(path, ROWS | {"monthly_summary": [month, early]})
-    _, front, _ = get(Portal(path, today=lambda: TODAY), "/")
+    _, front, _ = get(Portal(path, today=lambda: TODAY, contractors=True), "/")
     assert front.count('class="yaxis"') == 2 and "brak danych" in front
     # Each chart: first and last month on the axis and in its list.
     assert front.count("lis 2025</span>") == 4 and front.count("sty 2026</span>") == 4
@@ -239,7 +242,7 @@ def test_no_linked_grant_is_unknown_and_never_shown_as_zero(portal):
 def test_the_list_shows_the_count_of_linked_grants(tmp_path):
     path = tmp_path / "portal.duckdb"
     _publish(path, ROWS | {"company": [ROWS["company"][0] | {"grants_received": 1}]})
-    assert "projekty UE: 1" in get(Portal(path), "/firmy", f"q={KRS}")[1]
+    assert "projekty UE: 1" in get(Portal(path, contractors=True), "/firmy", f"q={KRS}")[1]
 
 
 def test_search_is_bounded(portal):
@@ -270,7 +273,7 @@ def test_a_missing_broken_or_old_file_is_a_designed_503(tmp_path, content):
             connection.execute("create table company (krs varchar)")
     elif content:
         path.write_text(content)
-    status, body, _ = get(Portal(path), "/")
+    status, body, _ = get(Portal(path, contractors=True), "/")
     assert status == 503 and "Dane chwilowo niedostępne" in body
 
 
@@ -283,7 +286,7 @@ def test_masked_parties_are_one_group_without_a_page_or_a_rank(tmp_path):
     ]
     buyers = [*ROWS["buyer"], {"buyer_id": "masked", "name": MASKED, "awards": 99}]
     _publish(path, ROWS | {"award": awards, "buyer": buyers})
-    app = Portal(path, today=lambda: TODAY)
+    app = Portal(path, today=lambda: TODAY, contractors=True)
     group = "Podmioty z nazwą ukrytą, razem w tych sumach: TED (zamówienia unijne): 200,00 zł"
     for page in ("/", f"/zamawiajacy/{BUYER}"):
         assert get(app, page)[1].count(group + " (pozycje: 2)") == 1
@@ -300,7 +303,7 @@ def test_masked_parties_are_one_group_without_a_page_or_a_rank(tmp_path):
 def test_an_empty_file_has_empty_states_and_a_rebuild_is_picked_up(tmp_path):
     path = tmp_path / "portal.duckdb"
     _publish(path, {})
-    app = Portal(path)
+    app = Portal(path, contractors=True)
     assert "Nie ma jeszcze danych" in get(app, "/")[1]
     assert "Rejestr spółek jest jeszcze pusty" in get(app, "/firmy")[1]
     assert "brak danych w tym wydaniu" in get(app, "/dane")[1]

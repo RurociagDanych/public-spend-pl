@@ -258,10 +258,18 @@ file is not written, so a restart after the fix asks for its numbers again.
 PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.portal [--port 8000]
 ```
 
-A read-only web app in Polish over `portal.duckdb`: overview, company search, company, buyer search,
+A read-only web app in Polish, named "Przetargi", over `portal.duckdb`: overview, buyer search,
 buyer, data and method, and [data quality](#quality-report). No JavaScript, cookies or outside
-assets, and no access log. Set `PUBLIC_SPEND_CONTACT_URL` to the address for error reports shown on
-the data page. A rebuild of the marts is picked up without a restart; a file of an older version
+assets, and no access log.
+
+| Variable | Effect |
+|---|---|
+| `PUBLIC_SPEND_CONTRACTORS` | `show` adds company search, company pages, contractor names, KRS and EU Funds. Any other value, or none, hides them, and `/firmy` answers 404 |
+| `PUBLIC_SPEND_CONTACT_URL` | an `https:` or `mailto:` address on the data page, for errors and requests to remove data. Any other value stops the start with exit 2 |
+
+Contractors are hidden by default because the name of a person can pass the
+[privacy filter](DATA_MODEL.md#remaining-risk), and the company register is only partly loaded. The
+switch changes the pages only: `portal.duckdb` still holds the contractors. A rebuild of the marts is picked up without a restart; a file of an older version
 answers 503.
 
 It listens on `127.0.0.1`. To publish it, put a reverse proxy in front for TLS, HSTS and rate

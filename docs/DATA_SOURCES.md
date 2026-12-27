@@ -25,12 +25,12 @@ Check the official source before relying on a record.
 
 ## Attribution
 
-The portal footer reuses this text:
+The data page of the portal reuses this text, without KRS and EU Funds while contractors are hidden:
 
 ```text
 Sources: National Court Register (KRS) API, Ministry of Justice; lists of EU Funds projects,
 Ministry of Funds and Regional Policy; Biuletyn Zamowien Publicznych, Public Procurement Office;
-TED, (c) European Union. The data has been processed by Public Spend PL and is not an official
+TED, (c) European Union. The data has been processed by Przetargi and is not an official
 register. None of these publishers endorses this project.
 ```
 

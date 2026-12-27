@@ -47,15 +47,6 @@ _STATUS = {
 _HTML = "text/html; charset=utf-8"
 
 
-def _error(status: int, heading: str, explanation: str) -> tuple[int, str, str]:
-    body = join(
-        tag("h1", heading),
-        layout.empty(explanation),
-        tag("p", tag("a", "Wróć na stronę główną", href="/")),
-    )
-    return status, _HTML, layout.page(heading, "", body)
-
-
 def _page_number(parameters: dict[str, list[str]], name: str, last: int) -> int:
     value = parameters.get(name, ["1"])[0]
     return min(max(int(value), 1), last) if re.fullmatch(r"\d{1,7}", value) else 1
@@ -74,17 +65,20 @@ class Portal:
         database: Path,
         contact_url: str | None = None,
         today: Callable[[], date] = date.today,
+        *,
+        contractors: bool = False,
     ) -> None:
         self.database = Database(database)
         self.contact_url = contact_url
         self.today = today
+        self.contractors = contractors
 
     def __call__(self, environ: dict, start_response: Callable) -> Iterable[bytes]:
         """Answer one request. Nothing about the visitor or the query is logged."""
         try:
             status, kind, text = self._answer(environ)
         except Unavailable:
-            status, kind, text = _error(
+            status, kind, text = self._error(
                 503,
                 "Dane chwilowo niedostępne",
                 "Nie możemy teraz odczytać bazy. Spróbuj ponownie za kilka minut.",
@@ -96,7 +90,7 @@ class Portal:
                 f"portal: {type(error).__name__} at {Path(frame.filename).name}:{frame.lineno}",
                 file=sys.stderr,
             )
-            status, kind, text = _error(
+            status, kind, text = self._error(
                 500, "Coś poszło nie tak", "Nie udało się przygotować tej strony."
             )
         body = text.encode()
@@ -114,18 +108,20 @@ class Portal:
 
     def _answer(self, environ: dict) -> tuple[int, str, str]:
         if environ["REQUEST_METHOD"] not in ("GET", "HEAD"):
-            return _error(405, "Tylko odczyt", "Ten serwis przyjmuje wyłącznie odczyty.")
+            return self._error(405, "Tylko odczyt", "Ten serwis przyjmuje wyłącznie odczyty.")
         # PEP 3333 hands the path over as latin-1.
         path = environ.get("PATH_INFO", "/").encode("latin-1").decode("utf-8", "replace")
         if path == "/style.css":
             return 200, "text/css; charset=utf-8", CSS
         query = environ.get("QUERY_STRING", "")
         if len(query) > MAX_QUERY_STRING:
-            return _error(400, "Zbyt długie zapytanie", "Skróć wyszukiwane hasło.")
+            return self._error(400, "Zbyt długie zapytanie", "Skróć wyszukiwane hasło.")
         parameters = parse_qs(query)
         company_id, buyer_id = _COMPANY.fullmatch(path), _BUYER.fullmatch(path)
         fixed = ("/", "/firmy", "/zamawiajacy", "/dane", "/jakosc")
         if not (path in fixed or company_id or buyer_id):
+            return self._not_found()
+        if not self.contractors and (path == "/firmy" or company_id):
             return self._not_found()
         lists = {name: _page_number(parameters, name, _LIST_PAGES) for name in ("u", "d", "p")}
         with self.database.read() as reader:
@@ -134,8 +130,9 @@ class Portal:
             # The sources whose age matters here; the data page lists every date itself.
             shown: set[str] = set()
             if path == "/":
-                shown = {"ted", "bzp", "eu_funds"}
-                title, section, body = "Przegląd", "/", overview(reader, self.today())
+                shown = {"ted", "bzp"} | ({"eu_funds"} if self.contractors else set())
+                title, section = "Przegląd", "/"
+                body = overview(reader, self.today(), self.contractors)
             elif path in ("/firmy", "/zamawiajacy"):
                 if path == "/firmy":
                     title, shown, find = "Spółki", {"krs"}, search
@@ -148,26 +145,38 @@ class Portal:
                     _page_number(parameters, "s", MAX_PAGE),
                 )
             elif path == "/dane":
-                title, section, body = "Dane i metoda", "/dane", method(reader, self.contact_url)
+                title, section = "Dane i metoda", "/dane"
+                body = method(reader, self.contact_url, self.contractors)
             elif path == "/jakosc":
-                title, section, body = "Jakość danych", "/jakosc", quality(reader)
+                title, section = "Jakość danych", "/jakosc"
+                body = quality(reader, self.contractors)
             elif company_id:
                 title, section = "Spółka", ""
                 body = company(reader, company_id[1], lists)
                 shown = {"krs"} | _sources(reader, "winner_krs", company_id[1])
             else:
                 title, section = "Zamawiający", "/zamawiajacy"
-                body = buyer(reader, buyer_id[1], lists, self.today())
+                body = buyer(reader, buyer_id[1], lists, self.today(), self.contractors)
                 # How procedures end is always about BZP, also when there is nothing to show.
                 shown = {"bzp"} | _sources(reader, "buyer_id", buyer_id[1])
         if body is None:
             return self._not_found()
         stale = layout.stale_sources(status, self.today(), shown)
-        return 200, _HTML, layout.page(title, section, body, stale=stale)
+        document = layout.page(title, section, body, contractors=self.contractors, stale=stale)
+        return 200, _HTML, document
+
+    def _error(self, status: int, heading: str, explanation: str) -> tuple[int, str, str]:
+        body = join(
+            tag("h1", heading),
+            layout.empty(explanation),
+            tag("p", tag("a", "Wróć na stronę główną", href="/")),
+        )
+        return status, _HTML, layout.page(heading, "", body, contractors=self.contractors)
 
     def _not_found(self) -> tuple[int, str, str]:
-        return _error(
+        missing = "tej spółki lub zamawiającego" if self.contractors else "tego zamawiającego"
+        return self._error(
             404,
             "Nie ma takiej strony",
-            "Adres jest błędny albo tej spółki lub zamawiającego nie ma w bieżącym wydaniu danych.",
+            f"Adres jest błędny albo {missing} nie ma w bieżącym wydaniu danych.",
         )

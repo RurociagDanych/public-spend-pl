@@ -911,7 +911,7 @@ def test_quality_shows_months_and_days_without_data(data_dir):
 
 
 def test_quality_page_and_command_show_the_same_months(data_dir, monkeypatch, capsys):
-    status, body, _ = get(Portal(data_dir / PUBLISHED), "/jakosc")
+    status, body, _ = get(Portal(data_dir / PUBLISHED, contractors=True), "/jakosc")
     monkeypatch.setenv("PUBLIC_SPEND_DATA_DIR", str(data_dir))
 
     assert status == 200 and body.count("<details") == len(_quality(data_dir))

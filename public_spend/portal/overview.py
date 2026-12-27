@@ -12,8 +12,19 @@ from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
 
 
-def overview(reader: Reader, today: date) -> Html:
+def overview(reader: Reader, today: date, contractors: bool) -> Html:
     """The body of ``/``."""
+    if contractors:
+        sources = (*text.TENDER_SOURCES, "eu_funds")
+        lead = "Zamówienia publiczne i projekty unijne, powiązane ze spółkami z KRS. "
+        form = layout.search_form()
+    else:
+        sources = text.TENDER_SOURCES
+        lead = (
+            "Ile ofert wpływa, dlaczego przetargi są unieważniane, co wraca i kiedy urząd zwykle "
+            "kupuje. "
+        )
+        form = layout.buyer_search_form()
     totals = {
         row["source"]: row
         for row in reader.rows(
@@ -23,16 +34,12 @@ def overview(reader: Reader, today: date) -> Html:
             "coalesce(sum(counted_records) filter (currency = 'PLN'), 0) as counted "
             "from monthly_summary group by source"
         )
+        if row["source"] in sources
     }
     intro = join(
-        tag("h1", "Na co idą publiczne pieniądze"),
-        tag(
-            "p",
-            "Zamówienia publiczne i projekty unijne, powiązane ze spółkami z KRS. "
-            "Każde udzielenie prowadzi do oficjalnego ogłoszenia.",
-            class_="lead",
-        ),
-        layout.search_form(),
+        tag("h1", "Jak publiczni zamawiający prowadzą przetargi"),
+        tag("p", lead, "Każde udzielenie prowadzi do oficjalnego ogłoszenia.", class_="lead"),
+        form,
     )
     if not totals:
         return join(
@@ -48,7 +55,7 @@ def overview(reader: Reader, today: date) -> Html:
             f"{text.number(row['counted'])} pozycji w sumie z {text.number(row['records'])}",
             source == "eu_funds" and f"w tym z UE: {text.short_money(row['eu'])}",
         )
-        for source in ("ted", "bzp", "eu_funds")
+        for source in sources
         if (row := totals.get(source))
     ]
     return join(
@@ -57,7 +64,8 @@ def overview(reader: Reader, today: date) -> Html:
             "section",
             tag("h2", "Sumy w złotych"),
             tag("div", figures, class_="totals"),
-            layout.masked_group(
+            contractors
+            and layout.masked_group(
                 reader.rows(
                     f"select {layout.MASKED_SUMS} from award "
                     "where winner_name = ? and currency = 'PLN' group by all union all "
@@ -70,9 +78,9 @@ def overview(reader: Reader, today: date) -> Html:
             ),
             layout.notes(
                 "TED i BZP: " + text.AWARD_LIMIT_NOTE,
-                "Fundusze Europejskie: " + text.GRANT_LIMIT_NOTE,
+                *(["Fundusze Europejskie: " + text.GRANT_LIMIT_NOTE] if contractors else []),
                 "Źródeł nie należy dodawać: ta sama umowa może być w TED i BZP z innymi danymi.",
-                text.PRIVACY_NOTE,
+                *([text.PRIVACY_NOTE] if contractors else []),
                 "Kwot w innych walutach nie przeliczamy i nie ma ich w tych sumach.",
             ),
         ),

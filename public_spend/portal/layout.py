@@ -48,12 +48,14 @@ def masked_group(rows: list[dict]) -> Html | None:
     return tag("p", f"{text.MASKED_GROUP}, razem w tych sumach: ", "; ".join(parts), ".")
 
 
-def page(title: str, path: str, *body: object, stale: list[str] = ()) -> str:
+def page(title: str, path: str, *body: object, contractors: bool, stale: list[str] = ()) -> str:
     """A whole document; ``path`` marks the current section."""
     links = [
         tag("li", tag("a", label, href=href, aria_current="page" if href == path else None))
         for href, label in _NAV
+        if contractors or href != "/firmy"
     ]
+    registers = "KRS, list projektów Funduszy Europejskich, " if contractors else ""
     banner = stale and tag("p", "Uwaga. ", "; ".join(stale), ".", class_="banner")
     document = tag(
         "html",
@@ -61,7 +63,7 @@ def page(title: str, path: str, *body: object, stale: list[str] = ()) -> str:
             "head",
             tag("meta", charset="utf-8"),
             tag("meta", name="viewport", content="width=device-width, initial-scale=1"),
-            tag("title", f"{title} | Public Spend PL"),
+            tag("title", f"{title} | {text.SITE}"),
             tag("link", rel="icon", href="data:,"),
             tag("link", rel="stylesheet", href="/style.css"),
         ),
@@ -72,7 +74,7 @@ def page(title: str, path: str, *body: object, stale: list[str] = ()) -> str:
                 "header",
                 tag(
                     "div",
-                    tag("a", "Public Spend ", tag("span", "PL"), href="/", class_="brand"),
+                    tag("a", text.SITE, href="/", class_="brand"),
                     tag("nav", tag("ul", links), aria_label="Główna"),
                     class_="wrap",
                 ),
@@ -84,7 +86,7 @@ def page(title: str, path: str, *body: object, stale: list[str] = ()) -> str:
                     "div",
                     tag(
                         "p",
-                        "Dane przetworzone z KRS, list projektów Funduszy Europejskich, BZP "
+                        f"Dane przetworzone z {registers}BZP "
                         "i TED (© Unia Europejska). To nie jest urzędowy rejestr; przed "
                         "wykorzystaniem sprawdź źródło. Żaden z wydawców nie firmuje projektu.",
                     ),
@@ -120,6 +122,11 @@ def search_form(
         role="search",
         class_="search",
     )
+
+
+def buyer_search_form(query: str = "") -> Html:
+    """The search form of buyers."""
+    return search_form(query, "/zamawiajacy", "Nazwa urzędu, szkoły lub szpitala, NIP albo REGON")
 
 
 def empty(heading: str, *explanation: object) -> Html:

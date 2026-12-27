@@ -9,6 +9,7 @@ import sys
 import threading
 from pathlib import Path
 from socketserver import ThreadingMixIn
+from urllib.parse import urlsplit
 from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer, make_server
 
 from public_spend.marts.publish import PUBLISHED
@@ -112,6 +113,20 @@ def serve(app: Portal, host: str, port: int, *, max_workers: int = MAX_WORKERS) 
     return server
 
 
+def _contact(address: str) -> str | None:
+    """The configured address, None when unset; raises ``ValueError`` when it is no contact."""
+    if not address:
+        return None
+    parts = urlsplit(address)
+    # urlsplit drops line breaks and outer spaces, so the address itself is checked for them.
+    clean = address.isprintable() and " " not in address
+    web = parts.scheme == "https" and parts.hostname
+    mail = parts.scheme == "mailto" and "@" in parts.path
+    if clean and (web or mail):
+        return address
+    raise ValueError("not a contact address")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run until interrupted and return the exit status."""
     parser = argparse.ArgumentParser(prog="public_spend.portal")
@@ -122,7 +137,13 @@ def main(argv: list[str] | None = None) -> int:
     if not data_dir:
         print("set PUBLIC_SPEND_DATA_DIR", file=sys.stderr)
         return 2
-    app = Portal(Path(data_dir) / PUBLISHED, os.environ.get("PUBLIC_SPEND_CONTACT_URL"))
+    try:
+        contact_url = _contact(os.environ.get("PUBLIC_SPEND_CONTACT_URL", ""))
+    except ValueError:
+        print("PUBLIC_SPEND_CONTACT_URL must be an https: or mailto: address", file=sys.stderr)
+        return 2
+    contractors = os.environ.get("PUBLIC_SPEND_CONTRACTORS") == "show"
+    app = Portal(Path(data_dir) / PUBLISHED, contact_url, contractors=contractors)
     with serve(app, args.host, args.port) as server:
         print(f"portal: http://{args.host}:{args.port}/")
         try:

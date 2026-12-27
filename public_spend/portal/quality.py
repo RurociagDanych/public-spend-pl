@@ -18,6 +18,7 @@ _DROPPED = (
     ("dropped_no_legal_form", "brak formy prawnej"),
     ("dropped_other", "inne powody (starsze reguły)"),
 )
+_ON_CONTRACTORS = ("Z nazwą ukrytą", "Bez nazwy wykonawcy", "Powiązane ze spółką")
 
 
 def _percent(share: float | None) -> str | None:
@@ -28,15 +29,20 @@ def _count(value: int | None) -> str | None:
     return None if value is None else text.number(value)
 
 
-def _facts(row: dict) -> list[tuple[str, str | None]]:
+def _facts(row: dict, contractors: bool) -> list[tuple[str, str | None]]:
+    kept = row["kept"]
     dropped = ", ".join(f"{label}: {text.number(row[key])}" for key, label in _DROPPED if row[key])
-    return [
+    if not contractors:
+        # Rows with a masked party are kept too; without their own line they belong to this sum.
+        kept = None if kept is None else kept + (row["masked"] or 0)
+        dropped = text.number(sum(row[key] or 0 for key, _ in _DROPPED))
+    facts = [
         ("Kontrola miesiąca", _CHECKS.get(row["month_check"])),
         ("Pliki", text.number(row["files"])),
         ("Brakujące dni", _count(row["missing_days"])),
         ("W źródle", _count(row["listed"])),
         ("Odczytane", _count(row["parsed"])),
-        ("Wiersze zachowane", _count(row["kept"])),
+        ("Wiersze zachowane", _count(kept)),
         ("Z nazwą ukrytą", _count(row["masked"])),
         ("Odrzucone", None if row["kept"] is None else dropped or "0"),
         ("Nieczytelne", _count(row["errors"])),
@@ -57,6 +63,7 @@ def _facts(row: dict) -> list[tuple[str, str | None]]:
         ("Powiązane ze spółką", _percent(row["linked_share"])),
         ("Kwoty poza limitem", _count(row["out_of_range"])),
     ]
+    return [fact for fact in facts if contractors or fact[0] not in _ON_CONTRACTORS]
 
 
 def _summary(row: dict) -> list[str]:
@@ -76,9 +83,9 @@ def _summary(row: dict) -> list[str]:
     return parts
 
 
-def _month(row: dict) -> Html:
+def _month(row: dict, contractors: bool) -> Html:
     bad = row["files"] == 0 or row["missing_days"] or row["month_check"] == "held"
-    facts = [(name, value) for name, value in _facts(row) if value is not None]
+    facts = [(name, value) for name, value in _facts(row, contractors) if value is not None]
     return tag(
         "details",
         tag(
@@ -92,17 +99,27 @@ def _month(row: dict) -> Html:
     )
 
 
-def quality(reader: Reader) -> Html:
+def quality(reader: Reader, contractors: bool) -> Html:
     """The body of ``/jakosc``."""
-    rows = reader.rows("select * from quality order by month desc")
+    if contractors:
+        sources = tuple(text.SOURCES)
+        dates = (
+            "Miesiąc to data ogłoszenia (TED, BZP), data listy (Fundusze Europejskie) albo "
+            "biuletynu lub pobrania (KRS)."
+        )
+    else:
+        sources = text.TENDER_SOURCES
+        dates = "Miesiąc to data ogłoszenia."
+    found = reader.rows("select * from quality order by month desc")
+    rows = [row for row in found if row["source"] in sources]
     held = [row for row in rows if row["month_check"] == "held"]
     sections = []
-    for source, name in text.SOURCES.items():
-        months = [_month(row) for row in rows if row["source"] == source]
+    for source in sources:
+        months = [_month(row, contractors) for row in rows if row["source"] == source]
         sections.append(
             tag(
                 "section",
-                tag("h2", name),
+                tag("h2", text.SOURCES[source]),
                 months or layout.empty("Brak danych w tym wydaniu."),
                 class_=f"quality {source}",
             )
@@ -124,9 +141,9 @@ def quality(reader: Reader) -> Html:
         ),
         warning or None,
         layout.notes(
-            "Miesiąc to data ogłoszenia (TED, BZP), data listy (Fundusze Europejskie) albo "
-            "biuletynu lub pobrania (KRS).",
+            dates,
             "Jedno ogłoszenie może dać kilka wierszy, więc wierszy bywa więcej niż ogłoszeń.",
+            *([] if contractors else [text.CONTRACTORS_LEFT_OUT]),
         ),
         sections,
     )

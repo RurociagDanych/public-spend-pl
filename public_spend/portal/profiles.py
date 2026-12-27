@@ -6,6 +6,7 @@ from datetime import date
 from urllib.parse import quote
 
 from public_spend.portal import layout, outcomes, purchases, records, returns, text
+from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
@@ -21,6 +22,17 @@ def _awards(reader: Reader, column: str, value: str, limit: int, offset: int = 0
         f"from (select * from award where {column} = ?{_ORDER} limit ? offset ?) as a "
         f"join buyer as b using (buyer_id) left join company as c on c.krs = a.winner_krs{_ORDER}",
         value,
+        limit,
+        offset,
+    )
+
+
+def _purchases(reader: Reader, buyer_id: str, limit: int, offset: int) -> list[dict]:
+    """One page of the awards of a buyer, newest first, without a column on the contractor."""
+    return reader.rows(
+        "select source, notice_number, lot_number, cpv, published_on, joint_bid, value, currency, "
+        f"value_status from award where buyer_id = ?{_ORDER} limit ? offset ?",
+        buyer_id,
         limit,
         offset,
     )
@@ -247,7 +259,9 @@ def _outlook(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Ht
     )
 
 
-def buyer(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Html | None:
+def buyer(
+    reader: Reader, buyer_id: str, parameters: dict, today: date, contractors: bool
+) -> Html | None:
     """The body of ``/zamawiajacy/<id>``, or None when there is no such buyer."""
     found = reader.one("select * from buyer where buyer_id = ?", buyer_id)
     if found is None:
@@ -270,7 +284,23 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Html 
         if row["counted"]
     ]
     current, limit, offset = layout.page_slice(parameters["u"], count)
-    rows = _awards(reader, "buyer_id", buyer_id, limit, offset)
+    if contractors:
+        rows = _awards(reader, "buyer_id", buyer_id, limit, offset)
+        items = [records.award(row, _winner(row), company=False) for row in rows]
+        masked = reader.rows(
+            f"select {layout.MASKED_SUMS} from award "
+            "where winner_name = ? and buyer_id = ? group by all order by all",
+            MASKED,
+            buyer_id,
+        )
+        note = text.PRIVACY_NOTE
+    else:
+        items = [
+            records.award(row, cpv_name(row["cpv"]) or "Przedmiot nieznany", company=False)
+            for row in _purchases(reader, buyer_id, limit, offset)
+        ]
+        masked = []
+        note = f"{text.CONTRACTORS_LEFT_OUT} Jedna część zamówienia może mieć kilka pozycji."
     return join(
         tag("p", "Zamawiający", class_="kicker"),
         _title(found["name"]),
@@ -280,7 +310,9 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Html 
                 ("REGON", found["regon"]),
                 (
                     "Spółka w KRS",
-                    found["krs"] and tag("a", found["krs"], href=f"/firmy/{found['krs']}"),
+                    contractors
+                    and found["krs"]
+                    and tag("a", found["krs"], href=f"/firmy/{found['krs']}"),
                 ),
                 *outcomes.facts(outcome),
             ]
@@ -292,21 +324,14 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Html 
             tag("h2", "Udzielone zamówienia", id="u"),
             figures and tag("div", figures, class_="totals"),
             _uncounted(totals),
-            layout.masked_group(
-                reader.rows(
-                    f"select {layout.MASKED_SUMS} from award "
-                    "where winner_name = ? and buyer_id = ? group by all order by all",
-                    MASKED,
-                    buyer_id,
-                )
-            ),
+            layout.masked_group(masked),
             layout.notes(
                 text.AWARD_LIMIT_NOTE,
-                text.PRIVACY_NOTE,
+                note,
                 "Oferta wspólna liczy się tu raz. TED i BZP pokazujemy osobno.",
             ),
-            records.listing([records.award(r, _winner(r), company=False) for r in rows])
-            if rows
+            records.listing(items)
+            if items
             else layout.empty("Brak udzieleń w tym wydaniu danych."),
             layout.pages(
                 f"/zamawiajacy/{quote(buyer_id, safe=':')}", parameters, "u", current, count

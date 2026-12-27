@@ -35,13 +35,17 @@ PRIVACY_NOTE = (
 MASKED_NAME = "Osoba fizyczna lub jej firma (nazwa ukryta)"
 MASKED_GROUP = "Podmioty z nazwą ukrytą"
 JOINT_NOTE = "Oferty wspólne nie są wliczane do sum spółek: ogłoszenia nie podają udziałów."
+CONTRACTORS_LEFT_OUT = "Na razie celowo nie pokazujemy, kto wykonuje zamówienia."
 
+SITE = "Przetargi"
 SOURCES = {
     "ted": "TED (zamówienia unijne)",
     "bzp": "BZP (zamówienia krajowe)",
     "eu_funds": "Fundusze Europejskie",
     "krs": "Rejestr KRS",
 }
+# All that is shown while contractors are hidden.
+TENDER_SOURCES = ("ted", "bzp")
 VALUE_STATUS = {
     "counted": "liczone do sumy",
     "framework": "umowa ramowa (pułap), poza sumą",

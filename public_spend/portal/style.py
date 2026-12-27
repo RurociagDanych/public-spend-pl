@@ -21,7 +21,6 @@ header { border-top: 6px solid var(--accent); border-bottom: 1px solid var(--lin
 header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: .25rem 1.5rem; padding-top: .6rem; padding-bottom: .6rem; }
 .brand { font: 700 1.25rem var(--serif); color: var(--ink); text-decoration: none; }
-.brand span { background: var(--accent); color: #fff; padding: .05rem .35rem; border-radius: 3px; }
 nav ul { display: flex; flex-wrap: wrap; gap: 0 1.1rem; list-style: none; margin: 0; padding: 0; }
 nav a { display: inline-block; padding: .4rem 0; }
 header nav a { color: var(--ink); text-decoration: none; }

@@ -6,6 +6,7 @@ services:
     command: ["python", "-m", "public_spend.portal", "--host", "0.0.0.0"]
     environment:
       PUBLIC_SPEND_CONTACT_URL: ${PUBLIC_SPEND_CONTACT_URL:-}
+      PUBLIC_SPEND_CONTRACTORS: ${PUBLIC_SPEND_CONTRACTORS:-}
     # Reachable from the machine itself only; put a reverse proxy in front to publish it.
     ports: ["127.0.0.1:${PORTAL_PORT:-8000}:8000"]
     volumes: ["data:/data:ro"]

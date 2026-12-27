@@ -90,11 +90,14 @@ and notices. It sends no request to any data source (uv itself downloads Python 
 
 ```sh
 export PUBLIC_SPEND_DATA_DIR="$PWD/data/demo"
+export PUBLIC_SPEND_CONTRACTORS=show
 uv run python -m public_spend.demo
 uv run python -m public_spend.portal
 ```
 
-Open <http://127.0.0.1:8000/> and search for `Testowa`. For real data use another data directory
+Open <http://127.0.0.1:8000/> and search for `Testowa`. Without the second variable the portal, which
+calls itself "Przetargi", leaves out [everything about contractors](docs/OPERATIONS.md#portal). For real
+data use another data directory
 ([daily run](docs/OPERATIONS.md#daily-run), the first takes hours; [containers](docs/OPERATIONS.md#containers)).
 The daily run is scheduled; the portal has no public address yet.
 

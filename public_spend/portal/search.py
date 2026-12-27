@@ -122,9 +122,7 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
     query = _clean(query)
     head = join(
         tag("h1", "Zamawiający"),
-        layout.search_form(
-            query, "/zamawiajacy", "Nazwa urzędu, szkoły lub szpitala, NIP albo REGON"
-        ),
+        layout.buyer_search_form(query),
     )
     condition = _condition(query, "buyer_id", "buyer_name", ("nip", "regon"))
     if condition is None:
