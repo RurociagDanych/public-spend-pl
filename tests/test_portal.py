@@ -2,6 +2,7 @@
 
 import re
 import threading
+import time
 import urllib.request
 from datetime import date
 from decimal import Decimal
@@ -357,6 +358,18 @@ def test_server_returns_503_when_worker_limit_is_reached_and_releases_slots():
         start_response("200 OK", [("Content-Type", "text/plain; charset=utf-8")])
         return [b"ok"]
 
+    def freed() -> bool:
+        # The client has its answer a moment before the worker gives its slot back.
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            try:
+                with urllib.request.urlopen(f"{base}/ok", timeout=2) as response:
+                    return response.status == 200
+            except urllib.error.HTTPError as error:
+                assert error.code == 503
+                time.sleep(0.01)
+        return False
+
     with serve(app, "127.0.0.1", 0, max_workers=1) as server:
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         base = f"http://127.0.0.1:{server.server_port}"
@@ -373,12 +386,10 @@ def test_server_returns_503_when_worker_limit_is_reached_and_releases_slots():
         release.set()
         holder.join(timeout=5)
 
-        with urllib.request.urlopen(f"{base}/ok", timeout=2) as response:
-            assert response.status == 200
+        assert freed()
 
         with pytest.raises((urllib.error.URLError, http.client.HTTPException)):
             urllib.request.urlopen(f"{base}/boom", timeout=2)
 
-        with urllib.request.urlopen(f"{base}/ok", timeout=2) as response:
-            assert response.status == 200
+        assert freed()
         server.shutdown()
