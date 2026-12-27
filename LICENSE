@@ -35,3 +35,11 @@ Modifications made: extracted one-word names longer than two letters not present
 `public_spend/privacy/first_names.py`, folded case and diacritics, filtered common trade
 words, removed bearer counts, and delta/zlib/base85-packed the sorted list. RejestrImion.pl
 does not endorse this project or its use of the data.
+
+`public_spend/portal/cpv.py` contains the Polish names of the CPV codes from
+`translations/code_pl.xml` of the eForms SDK 1.16.1 of the Publications Office of the
+European Union (https://github.com/OP-TED/eForms-SDK), licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).
+
+Modifications made: extracted only the 9,454 CPV names, sorted and zlib/base85-packed them.
+The Publications Office does not endorse this project or its use of the data.

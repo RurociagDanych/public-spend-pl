@@ -15,6 +15,11 @@ AWARD_LIMITS = (1_000_000_000, 250_000_000)
 GRANT_LIMITS = (10_000_000_000, 2_500_000_000)
 OUTCOME_MONTHS = 36
 OUTCOME_MIN_PROCEDURES = 20
+RETURN_DAYS_BEFORE = 7
+RETURN_DAYS = 90
+STEADY_DAYS_APART = 45
+STEADY_MAX_NOTICES = 6
+FORECAST_DAYS = 30
 
 AWARD_LIMIT_NOTE = (
     "Bez zamówień powyżej 1 mld zł (250 mln w innej walucie). W TED także bez umów ramowych, "
@@ -54,6 +59,10 @@ COMPANY_STATUS = {
     "bankrupt": "w upadłości",
 }
 _MONTHS = "sty lut mar kwi maj cze lip sie wrz paź lis gru".split()
+_MONTHS_OF_DAYS = (
+    "stycznia lutego marca kwietnia maja czerwca lipca sierpnia września października listopada "
+    "grudnia"
+).split()
 
 
 def party(name: str | None, missing: str) -> str:
@@ -99,6 +108,11 @@ def day(value: date | None) -> str:
 def month(value: date) -> str:
     """A short month name with its year."""
     return f"{_MONTHS[value.month - 1]}{NBSP}{value.year}"
+
+
+def day_and_month(value: date) -> str:
+    """A day of the year in words, as in ``9 stycznia``."""
+    return f"{value.day}{NBSP}{_MONTHS_OF_DAYS[value.month - 1]}"
 
 
 def notice_url(source: str, notice_number: str | None) -> str | None:

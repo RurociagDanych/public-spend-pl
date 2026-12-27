@@ -328,6 +328,12 @@ def test_the_printed_limits_and_the_switch_are_those_of_the_marts():
     outcomes = dict(re.findall(r"(outcome_\w+): (\d+)", project))
     assert text.OUTCOME_MONTHS == int(outcomes["outcome_months"])
     assert text.OUTCOME_MIN_PROCEDURES == int(outcomes["outcome_min_procedures"])
+    rules = dict(re.findall(r"((?:return|steady|forecast)_\w+): (\d+)", project))
+    assert text.RETURN_DAYS_BEFORE == int(rules["return_days_before"])
+    assert text.RETURN_DAYS == int(rules["return_days"])
+    assert text.STEADY_DAYS_APART == int(rules["steady_max_days_apart"])
+    assert text.STEADY_MAX_NOTICES == int(rules["steady_max_notices"])
+    assert text.FORECAST_DAYS == int(rules["forecast_tolerance_days"])
     assert text.number(Decimal("1234.5"), 2) == f"1{text.NBSP}234,50"
     assert "show_probable_links: false" in project
     match = re.search(r"^\s*filter_version:\s*(\d+)\s*$", project, re.MULTILINE)

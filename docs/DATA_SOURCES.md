@@ -12,6 +12,7 @@
 - [BZP](#bzp)
 - [TED](#ted)
 - [First names](#first-names)
+- [CPV names](#cpv-names)
 
 The code is under the [MIT licence](../LICENSE). That licence does not cover the data: each source
 below keeps its own terms. Quotes keep the language of the page they come from.
@@ -167,3 +168,18 @@ Used by the privacy filter to recognise a person's name; not published by the po
   of a surname. RejestrImion.pl does not endorse this project or its use of the data.
 - Update: yearly at the source; a new list is not fetched automatically.
 - Date checked: 2026-12-23.
+
+## CPV names
+
+Used by the portal to name what a procedure buys.
+
+- Publisher: Publications Office of the European Union.
+- Primary link: [eForms SDK](https://github.com/OP-TED/eForms-SDK), version 1.16.1, file
+  `translations/code_pl.xml`.
+- Terms: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Attribution: on the data page of the portal, here, in `LICENSE` and in
+  `public_spend/portal/cpv.py`.
+- Modifications: extracted only the 9,454 Polish CPV names, sorted and packed with zlib and base85.
+  The Publications Office does not endorse this project or its use of the data.
+- Update: a new version is not fetched automatically.
+- Date checked: 2026-12-27.

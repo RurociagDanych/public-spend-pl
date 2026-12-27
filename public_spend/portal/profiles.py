@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import date
 from urllib.parse import quote
 
-from public_spend.portal import layout, outcomes, records, text
+from public_spend.portal import layout, outcomes, purchases, records, returns, text
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
@@ -54,12 +55,6 @@ def _facts(pairs: list[tuple[str, object]]) -> Html:
         ],
         class_="register",
     )
-
-
-def _slice(current: int, count: int) -> tuple[int, int, int]:
-    """The page inside the list, then its limit and offset."""
-    current = min(current, max(1, -(-count // layout.PAGE_SIZE)))
-    return current, layout.PAGE_SIZE, (current - 1) * layout.PAGE_SIZE
 
 
 def _buyer_link(row: dict) -> object:
@@ -145,7 +140,7 @@ def _company_awards(reader: Reader, krs: str, parameters: dict) -> Html:
         for row in totals
         if row["counted"]
     ]
-    current, limit, offset = _slice(parameters["u"], count)
+    current, limit, offset = layout.page_slice(parameters["u"], count)
     rows = _awards(reader, "winner_krs", krs, limit, offset)
     return tag(
         "section",
@@ -181,7 +176,7 @@ def _company_grants(reader: Reader, krs: str, parameters: dict) -> Html:
         for row in totals
         if row["counted"]
     ]
-    current, limit, offset = _slice(parameters["d"], count)
+    current, limit, offset = layout.page_slice(parameters["d"], count)
     rows = reader.rows(
         'select * from "grant" where beneficiary_krs = ? '
         "order by started_on desc nulls last, grant_id limit ? offset ?",
@@ -228,7 +223,31 @@ def _probable(reader: Reader, krs: str) -> Html | None:
     )
 
 
-def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
+def _outlook(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Html:
+    """What may come back and what is bought every year; both are known by NIP only."""
+    if not buyer_id.startswith("nip:"):
+        return tag(
+            "p",
+            "Ogłoszenia nie podają numeru NIP tego zamawiającego, więc nie da się sprawdzić, "
+            "czy jego nieudane przetargi wracają ani kiedy zwykle kupuje.",
+            class_="empty",
+        )
+    tables = ("buyer_return", "open_return", "purchase_calendar")
+    if not any(reader.one(f"select 1 from {name} where buyer_id = ?", buyer_id) for name in tables):
+        return tag(
+            "p",
+            "Dane krajowe (BZP) nie wystarczają, żeby pokazać, czy nieudane przetargi tego "
+            "zamawiającego wracają ani kiedy zwykle kupuje, co nie znaczy, że takich przetargów "
+            "lub zakupów nie było.",
+            class_="empty",
+        )
+    return join(
+        returns.section(reader, buyer_id, parameters, today),
+        purchases.section(reader, buyer_id, today),
+    )
+
+
+def buyer(reader: Reader, buyer_id: str, parameters: dict, today: date) -> Html | None:
     """The body of ``/zamawiajacy/<id>``, or None when there is no such buyer."""
     found = reader.one("select * from buyer where buyer_id = ?", buyer_id)
     if found is None:
@@ -250,7 +269,7 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
         for row in totals
         if row["counted"]
     ]
-    current, limit, offset = _slice(parameters["u"], count)
+    current, limit, offset = layout.page_slice(parameters["u"], count)
     rows = _awards(reader, "buyer_id", buyer_id, limit, offset)
     return join(
         tag("p", "Zamawiający", class_="kicker"),
@@ -267,6 +286,7 @@ def buyer(reader: Reader, buyer_id: str, parameters: dict) -> Html | None:
             ]
         ),
         outcomes.section(reader, outcome),
+        _outlook(reader, buyer_id, parameters, today),
         tag(
             "section",
             tag("h2", "Udzielone zamówienia", id="u"),

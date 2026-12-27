@@ -127,7 +127,7 @@ class Portal:
         fixed = ("/", "/firmy", "/zamawiajacy", "/dane", "/jakosc")
         if not (path in fixed or company_id or buyer_id):
             return self._not_found()
-        lists = {name: _page_number(parameters, name, _LIST_PAGES) for name in ("u", "d")}
+        lists = {name: _page_number(parameters, name, _LIST_PAGES) for name in ("u", "d", "p")}
         with self.database.read() as reader:
             status = reader.rows("select source, last_date from source_status")
             body: Html | None
@@ -157,7 +157,7 @@ class Portal:
                 shown = {"krs"} | _sources(reader, "winner_krs", company_id[1])
             else:
                 title, section = "Zamawiający", "/zamawiajacy"
-                body = buyer(reader, buyer_id[1], lists)
+                body = buyer(reader, buyer_id[1], lists, self.today())
                 # How procedures end is always about BZP, also when there is nothing to show.
                 shown = {"bzp"} | _sources(reader, "buyer_id", buyer_id[1])
         if body is None:

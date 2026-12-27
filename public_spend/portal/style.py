@@ -71,6 +71,7 @@ details li, .ranking li { display: flex; justify-content: space-between; gap: 1r
 .ranking { padding: 0; list-style: none; }
 .ranking span { white-space: nowrap; color: var(--soft); }
 .said { max-width: 46rem; }
+h3.list { margin-top: 1.2rem; }
 .cmp { width: 100%; border-collapse: collapse; background: var(--card);
   border: 1px solid var(--line); }
 .cmp th, .cmp td { padding: .6rem .8rem; border-bottom: 1px solid var(--line); text-align: left;

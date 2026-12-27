@@ -132,6 +132,24 @@ def method(reader: Reader, contact_url: str | None) -> Html:
             "osobno dla każdej miary. ",
             outcomes.left_out(reader),
         ),
+        tag("h2", "Jak szukamy powtórek i stałych zakupów"),
+        tag(
+            "p",
+            "Powtórka to nowe ogłoszenie BZP tego samego zamawiającego (po NIP) z tym samym kodem "
+            f"CPV, od {text.RETURN_DAYS_BEFORE} dni przed wynikiem do {text.RETURN_DAYS} dni po "
+            "nim. Nie dowodzi to, że chodzi o ten sam zakup, dlatego obok pokazujemy, jak często "
+            "takie ogłoszenie pojawia się po zwykłym rozstrzygnięciu. Stały zakup to klasa CPV "
+            "(5 pierwszych cyfr kodu) ogłaszana przez zamawiającego w każdym z trzech kolejnych "
+            f"lat, łącznie najwyżej {text.STEADY_MAX_NOTICES} razy, z pierwszymi ogłoszeniami "
+            f"roku odległymi o najwyżej {text.STEADY_DAYS_APART} dni. Przewidywany dzień to "
+            f"środkowy z trzech, z zapasem {text.FORECAST_DAYS} dni w obie strony.",
+        ),
+        tag(
+            "p",
+            "Te progi wybraliśmy, patrząc na te same dane, na których mierzymy wyniki, więc "
+            "podane odsetki mogą być trochę za dobre. Nie znajdziemy powtórki pod innym kodem CPV "
+            "ani zakupu ogłaszanego raz pod koniec grudnia, a raz na początku stycznia.",
+        ),
         tag("h2", "Znane braki i skrzywienia"),
         layout.notes(
             "Podmiot bez formy prawnej w nazwie, którego źródło nie wskazuje jako publiczny, "
@@ -168,4 +186,21 @@ def method(reader: Reader, contact_url: str | None) -> Html:
         ),
         tag("h2", "Atrybucja"),
         tag("blockquote", _ATTRIBUTION, lang="en"),
+        tag(
+            "p",
+            tag(
+                "a",
+                "Nazwy kodów CPV: Urząd Publikacji Unii Europejskiej, eForms SDK, CC BY 4.0",
+                href="https://github.com/OP-TED/eForms-SDK",
+                rel="noreferrer",
+            ),
+            " (",
+            tag(
+                "a",
+                "treść licencji",
+                href="https://creativecommons.org/licenses/by/4.0/",
+                rel="noreferrer",
+            ),
+            "). Wybraliśmy same polskie nazwy kodów. Wydawca nie firmuje tego projektu.",
+        ),
     )

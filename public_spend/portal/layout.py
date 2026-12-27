@@ -143,8 +143,8 @@ def total(source: str, amount: str, *detail: object) -> Html:
     )
 
 
-def record(source: str, heading: object, amount: str, status: str, *facts: object) -> Html:
-    """One award or grant."""
+def record(source: str, heading: object, amount: str, status: str | None, *facts: object) -> Html:
+    """One row of a list: an award, a grant or a day to expect."""
     return tag(
         "li",
         tag(
@@ -152,13 +152,23 @@ def record(source: str, heading: object, amount: str, status: str, *facts: objec
             tag("h3", heading),
             tag("p", _facts(facts), class_="facts"),
         ),
-        tag("div", tag("p", amount, class_="amount"), tag("p", status, class_="status")),
+        tag(
+            "div",
+            tag("p", amount, class_="amount"),
+            status and tag("p", status, class_="status"),
+        ),
         class_=f"record {source}",
     )
 
 
 def _facts(facts: tuple[object, ...]) -> Html:
     return join([tag("span", fact) for fact in facts if fact])
+
+
+def page_slice(current: int, count: int) -> tuple[int, int, int]:
+    """The page inside a list of ``count`` rows, then its limit and offset."""
+    current = min(current, max(1, -(-count // PAGE_SIZE)))
+    return current, PAGE_SIZE, (current - 1) * PAGE_SIZE
 
 
 def pages(path: str, parameters: dict, name: str, current: int, count: int) -> Html | None:
