@@ -26,10 +26,39 @@ GENERIC = {
 }
 DENYLIST_ENV = "PUBLIC_SPEND_DENYLIST"
 DENYLIST_KEY = "gates.denylist"
+_TOKEN_START = r"(?<![^\W_])"
+_TOKEN_END = r"(?![^\W_])"
+# An allowed name is exact: it is no part of a longer host name on either side.
+_NAME_START = r"(?<![\w.-])"
+_NAME_END = r"(?![\w-]|\.[\w-])"
 
 
 class DenylistError(Exception):
     """Raised when the private denylist is required but cannot be used."""
+
+
+def _spelled(name: str) -> str:
+    # Names are written with hyphens, underscores or spaces depending on where they appear.
+    return re.sub(r"\\[- ]|_", "[-_ ]", re.escape(name))
+
+
+def _denylist(entries: list[str], allowed: list[str]) -> re.Pattern[str]:
+    # An entry matches everywhere except as the ending of a longer name that is allowed.
+    guards = dict.fromkeys(entries, "")
+    for name in allowed:
+        covered = False
+        for entry in guards:
+            ending = re.search(rf"{_TOKEN_START}{_spelled(entry)}\Z", name, re.IGNORECASE)
+            # Separators alone in front would allow the entry itself after a space.
+            if ending and re.search(r"[^\W_]", name[: ending.start()]):
+                covered = True
+                before = _NAME_START + _spelled(name[: ending.start()])
+                guards[entry] += rf"(?!(?<={before}){_spelled(entry)}{_NAME_END})"
+        if not covered:
+            raise DenylistError("denylist allows a name (a line with !) that no entry forbids")
+    # An entry matches only as a whole token, so a short one does not hit inside longer words.
+    joined = "|".join(guard + _spelled(entry) for entry, guard in guards.items())
+    return re.compile(rf"{_TOKEN_START}(?:{joined}){_TOKEN_END}", re.IGNORECASE)
 
 
 def load_patterns(root: Path) -> dict[str, re.Pattern[str]]:
@@ -46,10 +75,9 @@ def load_patterns(root: Path) -> dict[str, re.Pattern[str]]:
         lines = Path(configured).expanduser().read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError):
         raise DenylistError("denylist is missing or unreadable") from None
-    entries = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+    names = [name for line in lines if (name := line.strip()) and not name.startswith("#")]
+    entries = [name for name in names if not name.startswith("!")]
     if not entries:
         raise DenylistError("denylist is empty")
-    # An entry matches only as a whole token, so a short one does not hit inside longer words.
-    # Names are written with hyphens, underscores or spaces depending on where they appear.
-    joined = "|".join(re.sub(r"\\[- ]|_", "[-_ ]", re.escape(entry)) for entry in entries)
-    return GENERIC | {"denylist": re.compile(rf"(?<![^\W_])(?:{joined})(?![^\W_])", re.IGNORECASE)}
+    allowed = [name[1:].strip() for name in names if name.startswith("!")]
+    return GENERIC | {"denylist": _denylist(entries, allowed)}

@@ -914,7 +914,7 @@ def test_quality_page_and_command_show_the_same_months(data_dir, monkeypatch, ca
     status, body, _ = get(Portal(data_dir / PUBLISHED, contractors=True), "/jakosc")
     monkeypatch.setenv("PUBLIC_SPEND_DATA_DIR", str(data_dir))
 
-    assert status == 200 and body.count("<details") == len(_quality(data_dir))
+    assert status == 200 and body.count('<details class="month') == len(_quality(data_dir))
     assert "Wstrzymane miesiące" in body and "brak danych" in body
     assert "Pliki ze starszym filtrem" in body
     assert main(["quality", "--source", "bzp"]) == 0

@@ -64,6 +64,7 @@ line { stroke: var(--line); }
 .axis { grid-column: 2; display: flex; justify-content: space-between; margin: .25rem 0 .5rem;
   font-size: .8rem; color: var(--soft); }
 summary { cursor: pointer; padding: .3rem 0; }
+.charts + details { margin-top: .5rem; }
 details ul { list-style: none; padding: 0; margin: 0; font-variant-numeric: tabular-nums; }
 details li, .ranking li { display: flex; justify-content: space-between; gap: 1rem;
   padding: .3rem 0; border-bottom: 1px solid var(--line); }
@@ -106,8 +107,9 @@ dd { margin: 0; font-weight: 600; }
 .month { background: var(--card); border: 1px solid var(--line);
   border-left: 4px solid var(--tone); border-radius: 6px; padding: .2rem .8rem;
   margin-bottom: .35rem; }
-.month.bad { background: #fff1cc; }
-.month summary span { margin-left: .9rem; font-size: .875rem; color: var(--soft);
+.year > summary { padding: .3rem .8rem; }
+.month.bad, .year.bad > summary { background: #fff1cc; }
+.quality summary span { margin-left: .9rem; font-size: .875rem; color: var(--soft);
   display: inline-block; }
 .month dl { display: grid; gap: 0 1.5rem; margin: .25rem 0 .5rem;
   grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); }

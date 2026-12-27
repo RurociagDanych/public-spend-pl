@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/RurociagDanych/public-spend-pl/actions/workflows/ci.yml/badge.svg)](https://github.com/RurociagDanych/public-spend-pl/actions/workflows/ci.yml)
 
+**Live portal (in Polish): <https://przetargownik.cytr.us>**
+
 How do Polish public buyers run their tenders: how many offers they get, why tenders are cancelled,
 what comes back, and when they buy again?
 
@@ -96,10 +98,10 @@ uv run python -m public_spend.portal
 ```
 
 Open <http://127.0.0.1:8000/> and search for `Testowa`. Without the second variable the portal, which
-calls itself "Przetargi", leaves out [everything about contractors](docs/OPERATIONS.md#portal). For real
+calls itself "Przetargownik", leaves out [everything about contractors](docs/OPERATIONS.md#portal). For real
 data use another data directory
 ([daily run](docs/OPERATIONS.md#daily-run), the first takes hours; [containers](docs/OPERATIONS.md#containers)).
-The daily run is scheduled; the portal has no public address yet.
+The daily run is scheduled, and the public portal runs without the second variable.
 
 Tests use small artificial data: `uv run pytest` and `uv run ruff check .`. CI is set up to run
 `uv run python -m gates check` on pull requests ([contributing](CONTRIBUTING.md)).

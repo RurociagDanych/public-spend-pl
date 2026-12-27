@@ -159,7 +159,7 @@ def _company_awards(reader: Reader, krs: str, parameters: dict) -> Html:
         tag("h2", "Zamówienia publiczne", id="u"),
         figures and tag("div", figures, class_="totals"),
         _uncounted(totals),
-        layout.notes(text.AWARD_LIMIT_NOTE, text.JOINT_NOTE),
+        layout.notes(*text.AWARD_NOTES, text.JOINT_NOTE),
         records.listing([records.award(r, _buyer_link(r), company=True) for r in rows]),
         layout.pages(f"/firmy/{krs}", parameters, "u", current, count),
     )
@@ -326,7 +326,7 @@ def buyer(
             _uncounted(totals),
             layout.masked_group(masked),
             layout.notes(
-                text.AWARD_LIMIT_NOTE,
+                *text.AWARD_NOTES,
                 note,
                 "Oferta wspólna liczy się tu raz. TED i BZP pokazujemy osobno.",
             ),

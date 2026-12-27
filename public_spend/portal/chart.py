@@ -1,4 +1,4 @@
-"""Monthly bars as inline SVG, with the same figures as a list."""
+"""Monthly bars as inline SVG, and the same figures as a list."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from decimal import Decimal
 from public_spend.portal import text
 from public_spend.portal.html import Html, tag
 
+# The label of each chart sends the reader to this heading.
+AMOUNTS = "Kwoty miesięczne"
 _HEIGHT = 120
 _STEP = 30
 
@@ -35,14 +37,6 @@ def bars(source: str, months: list[date], values: dict[date, Decimal | None]) ->
                 tag("rect", x=index * _STEP + 3, y=_HEIGHT - height, width=_STEP - 6, height=height)
             )
     title = text.SOURCES[source]
-    items = [
-        tag(
-            "li",
-            tag("span", text.month(month)),
-            tag("span", text.short_money(values[month]) if month in values else "brak danych"),
-        )
-        for month in months
-    ]
     return tag(
         "figure",
         tag("figcaption", title),
@@ -61,7 +55,7 @@ def bars(source: str, months: list[date], values: dict[date, Decimal | None]) ->
                 viewBox=f"0 0 {width} {_HEIGHT}",
                 preserveAspectRatio="none",
                 role="img",
-                aria_label=f"{title}, kwoty miesięczne. Liczby w liście poniżej.",
+                aria_label=f"{title}, kwoty miesięczne. Liczby niżej, w części „{AMOUNTS}”.",
             ),
             tag(
                 "p",
@@ -71,6 +65,18 @@ def bars(source: str, months: list[date], values: dict[date, Decimal | None]) ->
             ),
             class_="plot",
         ),
-        tag("details", tag("summary", "Kwoty miesięczne"), tag("ul", items)),
         class_=f"chart {source}",
     )
+
+
+def amounts(source: str, months: list[date], values: dict[date, Decimal | None]) -> Html:
+    """The figures behind ``bars``, headed by the name of the source."""
+    items = [
+        tag(
+            "li",
+            tag("span", text.month(month)),
+            tag("span", text.short_money(values[month]) if month in values else "brak danych"),
+        )
+        for month in months
+    ]
+    return tag("div", tag("h3", text.SOURCES[source]), tag("ul", items), class_=f"chart {source}")

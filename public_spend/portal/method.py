@@ -179,10 +179,9 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         contractors and _links(reader),
         tag("h2", "Jak liczymy sumy"),
         layout.notes(
-            "Zamówienia: " + text.AWARD_LIMIT_NOTE,
+            *text.AWARD_NOTES,
             *(["Projekty UE: " + text.GRANT_LIMIT_NOTE] if contractors else []),
-            "Wiele kwot powyżej limitu to błędy w źródle, ale część jest prawdziwa. Błędne "
-            "kwoty poniżej limitu pozostają w sumach.",
+            "Błędne kwoty poniżej limitu pozostają w sumach.",
             joint,
             "Umowa ramowa podaje pułap, nie wydatek.",
             "Ta sama umowa w TED i BZP liczy się w TED, o ile zgadzają się zamawiający, "

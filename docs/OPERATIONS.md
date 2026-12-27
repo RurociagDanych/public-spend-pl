@@ -258,7 +258,7 @@ file is not written, so a restart after the fix asks for its numbers again.
 PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.portal [--port 8000]
 ```
 
-A read-only web app in Polish, named "Przetargi", over `portal.duckdb`: overview, buyer search,
+A read-only web app in Polish, named "Przetargownik", over `portal.duckdb`: overview, buyer search,
 buyer, data and method, and [data quality](#quality-report). No JavaScript, cookies or outside
 assets, and no access log.
 

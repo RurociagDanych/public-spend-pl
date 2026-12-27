@@ -198,12 +198,42 @@ def test_figures_say_what_they_cover_and_never_invent_a_zero(portal):
 def test_charts_share_their_months_and_have_an_axis(tmp_path):
     path = tmp_path / "portal.duckdb"
     month = ROWS["monthly_summary"][0]
-    early = month | {"source": "bzp", "month": date(2025, 11, 1)}
+    early = month | {"source": "bzp", "month": date(2025, 11, 1), "total_value": 250}
     _publish(path, ROWS | {"monthly_summary": [month, early]})
     _, front, _ = get(Portal(path, today=lambda: TODAY, contractors=True), "/")
     assert front.count('class="yaxis"') == 2 and "brak danych" in front
     # Each chart: first and last month on the axis and in its list.
     assert front.count("lis 2025</span>") == 4 and front.count("sty 2026</span>") == 4
+    # One switch opens both lists, each under the name of its source.
+    assert front.count("<details") == 1
+    charts, lists = front.split("<details><summary>Kwoty miesięczne</summary>")
+    lists = lists.split("</details>")[0]
+    assert charts.count("Liczby niżej, w części „Kwoty miesięczne”.") == 2
+    assert lists.startswith('<div class="charts">') and lists.count("<ul>") == 2
+    for source in ("ted", "bzp"):
+        assert f'<div class="chart {source}"><h3>{text.SOURCES[source]}</h3><ul>' in lists
+    # Each list holds the figures of its own source.
+    ted, bzp = lists.split('<div class="chart bzp">')
+    for own, month_name, value in ((ted, "sty 2026", 16700), (bzp, "lis 2025", 250)):
+        amount = text.short_money(Decimal(value)).replace(text.NBSP, " ")
+        assert f"<span>{month_name}</span><span>{amount}</span>" in own
+        assert own.count("<span>brak danych</span>") == own.count("<li>") - 1
+
+
+@pytest.mark.parametrize("path", ["/", "/dane", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"])
+def test_each_rule_of_the_sums_is_its_own_note(portal, path):
+    _, body, _ = get(portal, path)
+    assert [body.count(f"<li>{note}</li>") for note in text.AWARD_NOTES] == [1] * 4
+
+
+def test_an_amount_above_the_limit_is_shown_at_the_award_and_not_in_the_sum(tmp_path):
+    path = tmp_path / "portal.duckdb"
+    huge = _award(2, 2 * 10**9, None, value_status="out_of_range", summable_company_value=None)
+    _publish(path, ROWS | {"award": [_award(1, 100, 100), huge]})
+    _, body, _ = get(Portal(path), f"/zamawiajacy/{BUYER}")
+    amount = text.money(Decimal(2 * 10**9)).replace(text.NBSP, " ")
+    assert amount in body and "powyżej limitu, poza sumą" in body
+    assert '<p class="figure">100,00 zł</p>' in body and "W sumie: 1 z 2 pozycji" in body
 
 
 def test_buyer_counts_a_joint_bid_once_and_pages_the_list(portal):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import groupby
+
 from public_spend.portal import layout, text
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
@@ -83,8 +85,16 @@ def _summary(row: dict) -> list[str]:
     return parts
 
 
+def _has_gaps(row: dict) -> bool:
+    return row["files"] == 0 or bool(row["missing_days"])
+
+
+def _is_held(row: dict) -> bool:
+    return row["month_check"] == "held"
+
+
 def _month(row: dict, contractors: bool) -> Html:
-    bad = row["files"] == 0 or row["missing_days"] or row["month_check"] == "held"
+    bad = _has_gaps(row) or _is_held(row)
     facts = [(name, value) for name, value in _facts(row, contractors) if value is not None]
     return tag(
         "details",
@@ -97,6 +107,33 @@ def _month(row: dict, contractors: bool) -> Html:
         tag("dl", [tag("div", tag("dt", name), tag("dd", value)) for name, value in facts]),
         class_="month bad" if bad else "month",
     )
+
+
+def _year(year: int, rows: list[dict], contractors: bool, newest: bool) -> Html:
+    # The summary names what a closed year would hide.
+    gaps = sum(map(_has_gaps, rows))
+    held = sum(map(_is_held, rows))
+    return tag(
+        "details",
+        tag(
+            "summary",
+            tag("strong", year),
+            tag("span", f"miesiące: {len(rows)}"),
+            tag("span", f"z brakami danych: {gaps}") if gaps else None,
+            tag("span", f"wstrzymane: {held}") if held else None,
+        ),
+        [_month(row, contractors) for row in rows],
+        class_="year bad" if gaps or held else "year",
+        open="" if newest else None,
+    )
+
+
+def _years(rows: list[dict], contractors: bool) -> list[Html]:
+    # The rows of one source come newest first.
+    return [
+        _year(year, list(months), contractors, newest=year == rows[0]["month"].year)
+        for year, months in groupby(rows, key=lambda row: row["month"].year)
+    ]
 
 
 def quality(reader: Reader, contractors: bool) -> Html:
@@ -112,15 +149,15 @@ def quality(reader: Reader, contractors: bool) -> Html:
         dates = "Miesiąc to data ogłoszenia."
     found = reader.rows("select * from quality order by month desc")
     rows = [row for row in found if row["source"] in sources]
-    held = [row for row in rows if row["month_check"] == "held"]
+    held = [row for row in rows if _is_held(row)]
     sections = []
     for source in sources:
-        months = [_month(row, contractors) for row in rows if row["source"] == source]
+        years = _years([row for row in rows if row["source"] == source], contractors)
         sections.append(
             tag(
                 "section",
                 tag("h2", text.SOURCES[source]),
-                months or layout.empty("Brak danych w tym wydaniu."),
+                years or layout.empty("Brak danych w tym wydaniu."),
                 class_=f"quality {source}",
             )
         )
@@ -145,5 +182,5 @@ def quality(reader: Reader, contractors: bool) -> Html:
             "Jedno ogłoszenie może dać kilka wierszy, więc wierszy bywa więcej niż ogłoszeń.",
             *([] if contractors else [text.CONTRACTORS_LEFT_OUT]),
         ),
-        sections,
+        tag("div", sections, class_="sources"),
     )

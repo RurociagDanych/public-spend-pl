@@ -30,7 +30,7 @@ The data page of the portal reuses this text, without KRS and EU Funds while con
 ```text
 Sources: National Court Register (KRS) API, Ministry of Justice; lists of EU Funds projects,
 Ministry of Funds and Regional Policy; Biuletyn Zamowien Publicznych, Public Procurement Office;
-TED, (c) European Union. The data has been processed by Przetargi and is not an official
+TED, (c) European Union. The data has been processed by Przetargownik and is not an official
 register. None of these publishers endorses this project.
 ```
 

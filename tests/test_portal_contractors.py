@@ -198,6 +198,37 @@ def test_quality_counts_still_add_up_without_the_masked_line(hidden, shown):
 
 
 @pytest.mark.parametrize("contractors", [False, True])
+def test_quality_opens_the_newest_year_and_marks_a_closed_one(tmp_path, contractors):
+    clean = {"month_check": "passed"}
+    months = [
+        _quality("ted", month=date(2026, 1, 1), **clean),
+        _quality("ted", month=date(2025, 12, 1), **clean),
+        _quality("ted", month=date(2025, 11, 1), **clean, missing_days=2),
+        _quality("ted", month=date(2025, 10, 1)),
+        _quality("ted", month=date(2024, 5, 1), **clean, files=0),
+        _quality("ted", month=date(2023, 5, 1), **clean),
+        # The newest year of a source counts, not the newest of the page.
+        _quality("bzp", month=date(2025, 3, 1), **clean),
+    ]
+    path = tmp_path / "portal.duckdb"
+    _publish(path, TABLES | {"quality": months})
+    _, body, _ = get(Portal(path, contractors=contractors), "/jakosc")
+    assert '<div class="sources"><section class="quality ted">' in body
+    assert body.count('<section class="quality ') == (4 if contractors else 2)
+    years = re.findall(
+        r'<details class="(year[ a-z]*)"( open="")?><summary><strong>(\d+)</strong>(.*?)</summary>',
+        body,
+    )
+    assert [(*found[:3], re.findall("<span>(.*?)</span>", found[3])) for found in years] == [
+        ("year", ' open=""', "2026", ["miesiące: 1"]),
+        ("year bad", "", "2025", ["miesiące: 3", "z brakami danych: 1", "wstrzymane: 1"]),
+        ("year bad", "", "2024", ["miesiące: 1", "z brakami danych: 1"]),
+        ("year", "", "2023", ["miesiące: 1"]),
+        ("year", ' open=""', "2025", ["miesiące: 1"]),
+    ]
+
+
+@pytest.mark.parametrize("contractors", [False, True])
 def test_every_kind_of_page_carries_the_name(database, tmp_path, contractors):
     app = Portal(database, contractors=contractors)
     missing = Portal(tmp_path / "none", contractors=contractors)
@@ -209,7 +240,8 @@ def test_every_kind_of_page_carries_the_name(database, tmp_path, contractors):
     ]
     assert [status for status, *_ in answers] == [200] * 5 + [404, 405, 400, 503]
     for _, body, _ in answers:
-        assert " | Przetargi</title>" in body and 'class="brand">Przetargi</a>' in body
+        assert " | Przetargownik</title>" in body
+        assert 'class="brand">Przetargownik</a>' in body
         assert "Public Spend" not in body
         assert ('href="/firmy"' in body) == contractors
 

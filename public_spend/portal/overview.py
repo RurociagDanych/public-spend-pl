@@ -6,7 +6,7 @@ from datetime import date
 from urllib.parse import quote
 
 from public_spend.portal import layout, text
-from public_spend.portal.chart import bars
+from public_spend.portal.chart import AMOUNTS, amounts, bars
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
@@ -77,7 +77,7 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
                 )
             ),
             layout.notes(
-                "TED i BZP: " + text.AWARD_LIMIT_NOTE,
+                *text.AWARD_NOTES,
                 *(["Fundusze Europejskie: " + text.GRANT_LIMIT_NOTE] if contractors else []),
                 "Źródeł nie należy dodawać: ta sama umowa może być w TED i BZP z innymi danymi.",
                 *([text.PRIVACY_NOTE] if contractors else []),
@@ -113,11 +113,13 @@ def _months(reader: Reader, today: date) -> Html:
         values.setdefault(row["source"], {})[row["month"]] = row["total_value"]
     months = _range([month for found in values.values() for month in found])
     # A source that stopped before the range has no chart; the warning at the top names it.
-    charts = [
-        bars(source, months, values[source])
+    drawn = [
+        source
         for source in ("ted", "bzp")
         if any(month in values.get(source, {}) for month in months)
     ]
+    charts = [bars(source, months, values[source]) for source in drawn]
+    lists = [amounts(source, months, values[source]) for source in drawn]
     return tag(
         "section",
         tag("h2", "Miesiąc po miesiącu"),
@@ -128,6 +130,7 @@ def _months(reader: Reader, today: date) -> Html:
             class_="detail",
         ),
         tag("div", charts, class_="charts") if charts else layout.empty("Brak miesięcy."),
+        lists and tag("details", tag("summary", AMOUNTS), tag("div", lists, class_="charts")),
     )
 
 

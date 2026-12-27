@@ -32,6 +32,8 @@ Setup enables the versioned hooks and downloads the pinned, checksum-verified gi
 - Never bypass a hook or weaken a rule to get green.
 - The private denylist lives outside the repository (`PUBLIC_SPEND_DENYLIST` or
   `git config gates.denylist`), one entry per line, matched as a whole token. Never commit it.
+  A line `!portal.example.org` allows exactly that name although the entry `example.org` forbids its
+  ending. Other names, entries and generic patterns still apply; an `!` line no entry covers fails.
   Without it every local gate fails; CI checks the generic patterns only.
 - CI skips the owner identity, local gates do not: they refuse a history that holds a commit of
   another author or one merged in the GitHub interface.

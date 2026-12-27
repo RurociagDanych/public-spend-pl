@@ -55,6 +55,89 @@ def test_denylist_matches_any_name_separator(repo, separator):
     assert load_patterns(repo)["denylist"].search(DENIED.replace("-", separator))
 
 
+def allow(tmp_path, monkeypatch, *lines):
+    path = tmp_path / "allowing"
+    path.write_text("\n".join(lines) + "\n")
+    monkeypatch.setenv("PUBLIC_SPEND_DENYLIST", str(path))
+
+
+@pytest.mark.parametrize(
+    ("value", "refused"),
+    [
+        ("portal.example.org", False),
+        ("PORTAL.Example.org", False),
+        ("see <https://portal.example.org/dane>, or portal.example.org.", False),
+        ("https://PORTAL.example.org:8443/a/b?x=1", False),
+        ("https://portal.example.org/?next=other.example.org", True),
+        ("*.portal.example.org", True),
+        ("example.org", True),
+        ("other.example.org", True),
+        ("xportal.example.org", True),
+        ("my-portal.example.org", True),
+        ("my_portal.example.org", True),
+        ("a.portal.example.org", True),
+        ("portal.example.org.other.example.org", True),
+        ("portal.example.org.test", True),
+        ("portal.example.org-old", True),
+        ("portal.example.org_old", True),
+        ("portal-example.org", True),
+        ("portal.example.org and example.org", True),
+        ("example.org and portal.example.org", True),
+        (f"portal.example.org {DENIED}", True),
+    ],
+)
+def test_an_allowed_name_passes_only_as_it_is(repo, tmp_path, monkeypatch, value, refused):
+    allow(tmp_path, monkeypatch, "!portal.example.org", "example.org", DENIED)
+    assert bool(load_patterns(repo)["denylist"].search(value)) == refused
+
+
+@pytest.mark.parametrize("separator", ["-", "_", " "])
+def test_an_allowed_name_matches_any_name_separator(repo, tmp_path, monkeypatch, separator):
+    allow(tmp_path, monkeypatch, "my-host.org", "!the_portal.my host.org")
+    denylist = load_patterns(repo)["denylist"]
+    assert not denylist.search(f"the{separator}portal.my{separator}host.org")
+    assert denylist.search(f"a{separator}portal.my{separator}host.org")
+
+
+@pytest.mark.parametrize("other", ["portal", "example", "portal.example", "portal.example.org"])
+def test_an_allowed_name_keeps_every_other_entry(repo, tmp_path, monkeypatch, other):
+    allow(tmp_path, monkeypatch, "example.org", other, "!portal.example.org")
+    assert load_patterns(repo)["denylist"].search("portal.example.org")
+
+
+def test_every_shorter_ending_of_an_allowed_name_is_lifted(repo, tmp_path, monkeypatch):
+    allow(tmp_path, monkeypatch, "org", "example.org", "!portal.example.org", "!wiki.example.org")
+    denylist = load_patterns(repo)["denylist"]
+    assert not denylist.search("portal.example.org wiki.example.org")
+    assert denylist.search("example.org") and denylist.search("portal.org")
+
+
+def test_an_allowed_name_keeps_generic_patterns(repo, tmp_path, monkeypatch):
+    allow(tmp_path, monkeypatch, "example.org", "!portal.example.org")
+    stage(repo, "notes.md", "ssh deploy" + "@" + "portal.example.org\n")
+    problems = checks.check_staged(repo)
+    assert "notes.md:1: ssh-target" in problems and "notes.md:1: denylist" not in problems
+
+
+@pytest.mark.parametrize(
+    "allowed",
+    [
+        "!portal.example.com",
+        "!example.org",
+        "!-example.org",
+        "!*.example.org",
+        "!myexample.org",
+        "!example.org.pl",
+        "!",
+    ],
+)
+def test_an_allowed_name_without_an_entry_is_an_error(repo, tmp_path, monkeypatch, allowed):
+    allow(tmp_path, monkeypatch, "example.org", allowed)
+    with pytest.raises(DenylistError, match="no entry forbids") as error:
+        load_patterns(repo)
+    assert "example" not in str(error.value)
+
+
 @pytest.mark.parametrize("name", ["poetry.lock", "other/yarn.lock"])
 def test_only_the_uv_lock_file_is_allowed(repo, name):
     stage(repo, name, "x\n")
@@ -210,7 +293,10 @@ def test_bad_message_is_refused(repo, message, rule):
     assert rule in rules(checks.check_message(message, load_patterns(repo)))
 
 
-@pytest.mark.parametrize("content", [None, "", "# only a comment\n"])
+@pytest.mark.parametrize(
+    "content",
+    [None, "", "# only a comment\n", "  # indented\n", "!portal.example.org\n"],
+)
 def test_unusable_denylist_fails_closed(repo, tmp_path, monkeypatch, content):
     path = tmp_path / "other"
     if content is not None:

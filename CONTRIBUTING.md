@@ -22,8 +22,9 @@ own git identity.
 `uv run python -m gates setup --denylist <path>` installs the `.githooks` hooks and downloads
 gitleaks. Local hooks enforce the maintainer git identity and require a non-empty denylist file
 stored outside the repository (configured via `PUBLIC_SPEND_DENYLIST` or
-`git config gates.denylist`, one token per line). In a fork you can point it at your own private
-tokens or a one-line placeholder file outside the repository.
+`git config gates.denylist`, one token per line; a line with `!` allows one exact name, see
+[Gates](AGENTS.md#gates)). In a fork you can point it at your own private tokens or a one-line
+placeholder file outside the repository.
 
 ## Conventions
 
