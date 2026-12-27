@@ -24,6 +24,20 @@ ALLOWED: dict[str, tuple[str, ...]] = {
         *("summable_company_value", "value_status"),
     ),
     "buyer": ("buyer_id", "name", "nip", "regon", "krs", "awards"),
+    "buyer_outcome": (
+        *("buyer_id", "procedures", "lots", "awarded_lots", "offer_lots", "single_offer_lots"),
+        *("cancelled_lots", "no_offer_lots", "over_budget_lots"),
+        *("first_result_on", "last_result_on"),
+        *("single_offer_share", "similar_single_offer_share"),
+        *("cancelled_share", "similar_cancelled_share"),
+        *("no_offer_share", "similar_no_offer_share"),
+        *("over_budget_share", "similar_over_budget_share"),
+        *("median_days", "similar_median_days"),
+    ),
+    "outcome_coverage": (
+        *("lots", "without_notice_number", "notice_not_found", "without_buyer"),
+        *("buyer_without_award", "used", "used_single_offer_share", "unused_single_offer_share"),
+    ),
     "grant": (
         *("grant_id", "contract_number", "programme", "fund", "beneficiary_name"),
         *("beneficiary_krs", "beneficiary_probable_krs", "started_on", "ended_on", "value"),

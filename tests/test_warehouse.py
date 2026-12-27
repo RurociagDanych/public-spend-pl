@@ -2,7 +2,7 @@
 
 import gzip
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import duckdb
 import pytest
@@ -183,6 +183,97 @@ def _bzp_copy(number: int, **extra) -> Record:
     )
 
 
+ANNOUNCED = date(2025, 6, 1)
+AWARDED = ("awarded", 2, None)
+SINGLE = ("awarded", 1, None)
+UNRESOLVED = ("unresolved", None, None)
+NO_OFFER = ("cancelled", None, "art. 255 pkt 1 ustawy")
+OVER_BUDGET = ("cancelled", 2, "art. 255 pkt 3 ustawy")
+BUILDING = {"order_type": "Services", "cpv": "45000000-7"}
+CLEANING = {"order_type": "Services", "cpv": "90000000-5"}
+
+
+def _notice(number: int, buyer: dict, version: int = 1, **extra) -> Record:
+    return privacy.bzp_notice(
+        {
+            "notice_number": f"2025/BZP {number:08d}/{version:02d}",
+            "notice_type": "ContractNotice",
+            "published_on": ANNOUNCED,
+            "buyer": buyer,
+            **extra,
+        }
+    )
+
+
+def _lot(number: str | None, result: tuple, days: int, lot: int = 1, since=ANNOUNCED) -> Record:
+    outcome, offers, basis = result
+    return privacy.bzp_lot_outcome(
+        {
+            "notice_number": "2025/BZP 99999999/01",
+            "contract_notice_number": number,
+            "lot_number": lot,
+            "outcome": outcome,
+            "offers": offers,
+            "cancellation_basis": basis,
+            "published_on": since + timedelta(days=days),
+        }
+    )
+
+
+def _procedures(first: int, buyer: int, days: int, results: list[list], **extra) -> list[Record]:
+    """Procedures numbered from ``first`` on, each with one list of lot results."""
+    party = {"name": "Gmina Przykładowa", "nip": nip(buyer)}
+    rows = []
+    for number, lots in enumerate(results, first):
+        # Results name the notice with and without its version.
+        named = f"2025/BZP {number:08d}" + ("/01" if number % 2 else "")
+        rows.append(_notice(number, party, **extra))
+        rows += [_lot(named, result, days, lot) for lot, result in enumerate(lots, 1)]
+    return rows
+
+
+def _outcomes() -> list[Record]:
+    """Lot results of buyers 70 and 72; buyer 73 has only procedures to compare with."""
+    old = date(2022, 6, 1)
+    own = {"name": "Gmina Przykładowa", "nip": nip(70)}
+    return [
+        *_procedures(100, 70, 30, [[SINGLE]] * 5 + [[AWARDED]] * 6 + [[NO_OFFER]], **BUILDING),
+        *_procedures(112, 70, 30, [[AWARDED]] * 7, **CLEANING),
+        # The newest version decides, the first one starts the clock.
+        _notice(119, {"name": "Gmina Inna", "nip": nip(73)}, order_type="Works", cpv="09000000-3"),
+        _notice(119, own, 2, **CLEANING | {"published_on": ANNOUNCED + timedelta(days=9)}),
+        _lot("2025/BZP 00000119", AWARDED, 30),
+        # An unresolved row, earlier or later, gives way to the decision.
+        _lot("2025/BZP 00000100", UNRESOLVED, 10),
+        _lot("2025/BZP 00000101/01", UNRESOLVED, 60),
+        # Of two decisions the newest counts.
+        _lot("2025/BZP 00000102", NO_OFFER, 10),
+        # The newest result is of 2025-07-31, so one of 2022-07-31 is just outside 36 months.
+        _notice(120, own, **BUILDING | {"published_on": old}),
+        _lot("2025/BZP 00000120", OVER_BUDGET, 60, since=old),
+        *_procedures(
+            200, 73, 50, [[NO_OFFER]] * 4 + [[OVER_BUDGET]] * 2 + [[AWARDED]] * 14, **BUILDING
+        ),
+        *_procedures(220, 73, 40, [[AWARDED]] * 10, **CLEANING),
+        # No order type and no CPV code: a group of its own.
+        *_procedures(300, 72, 40, [[SINGLE, AWARDED]] * 19 + [[SINGLE] * 8]),
+        *_procedures(320, 73, 10, [[SINGLE]] * 5 + [[AWARDED]] * 15),
+        _bzp_copy(
+            20,
+            buyer={"name": "Gmina Druga", "nip": nip(72)},
+            winner={"name": "Nieznana sp. z o.o."},
+            value=None,
+        ),
+        _notice(400, {"name": "Anna Testowa", "nip": nip(74)}, **BUILDING),
+        _lot("2025/BZP 00000400", SINGLE, 30),
+        # One lot of a notice that is not landed, under both spellings of its number.
+        _lot("2025/BZP 00000500", ("awarded", None, None), 30),
+        _lot("2025/BZP 00000500/01", ("awarded", None, None), 30),
+        _lot(None, SINGLE, 30),
+        _lot(None, NO_OFFER, 30),
+    ]
+
+
 def _land(data_dir, source: Source, partition: Partition, items: list) -> None:
     assert all(type(item) is Record for item in items)
     land(data_dir, source, [partition], lambda _: items)
@@ -270,6 +361,7 @@ def data_dir(tmp_path_factory):
         Source.BZP,
         [Partition.of_day(DAY)],
         lambda _: [
+            *_outcomes(),
             *(notice, award, *copies, *masked, Drop(Source.BZP, Reason.MALFORMED)),
             # Two notices listed, one unreadable; the other files have no source count.
             *(
@@ -378,7 +470,9 @@ def test_every_source_is_staged_and_only_the_newest_list_counts(data_dir):
         "select source, record, role, state, coalesce(confirmed_krs, probable_krs) "
         "from party_link join stg_party using (party_id, source, record, role, row_id) "
         f"where source <> 'ted' and name <> '{MASKED}' and row_id not in "
-        "(select row_id from stg_bzp_award where buyer_nip is not null) order by all",
+        "(select row_id from stg_bzp_award where buyer_nip is not null) and row_id not in "
+        "(select row_id from stg_bzp_contract_notice where notice_number like '2025/%') "
+        "order by all",
     )
     assert rows == [
         ("bzp", "award", "buyer", "absent", None),
@@ -587,6 +681,74 @@ def test_a_finished_day_without_rows_is_not_missing(data_dir):
     assert _published(data_dir, query) == [(2, date(2026, 1, 6), 0)]
 
 
+def test_a_procedure_joins_notice_versions_and_keeps_one_result_per_lot(data_dir):
+    query = (
+        "select notice_key[-3:], lots, awarded_lots, unresolved_lots, buyer_id, order_type, "
+        "cpv_division, announced_on, days_to_result from int_bzp_procedure "
+        "where notice_key[-3:] in ('100', '101', '102', '119', '500') order by all"
+    )
+    buyer = f"nip:{nip(70)}"
+    assert _rows(data_dir, query) == [
+        ("100", 1, 1, 0, buyer, "Services", "45", ANNOUNCED, 30),
+        ("101", 1, 1, 0, buyer, "Services", "45", ANNOUNCED, 30),
+        ("102", 1, 1, 0, buyer, "Services", "45", ANNOUNCED, 30),
+        ("119", 1, 1, 0, buyer, "Services", "90", ANNOUNCED, 30),
+        ("500", 1, 1, 0, None, None, None, None, None),
+    ]
+
+
+def _outcome(data_dir, buyer: int, columns: str) -> tuple:
+    query = f"select {columns} from buyer_outcome where buyer_id = 'nip:{nip(buyer)}'"
+    (row,) = _published(data_dir, query)
+    return row
+
+
+def test_buyer_outcomes_count_the_window_and_only_published_buyers(data_dir):
+    query = "select buyer_id from buyer_outcome order by all"
+    assert _published(data_dir, query) == [(f"nip:{nip(n)}",) for n in (70, 72)]
+    counts = (
+        "procedures, lots, awarded_lots, offer_lots, single_offer_lots, cancelled_lots, "
+        "no_offer_lots, over_budget_lots"
+    )
+    assert _outcome(data_dir, 70, counts) == (20, 20, 19, 19, 5, 1, 1, 0)
+    assert _outcome(data_dir, 72, counts) == (20, 46, 46, 46, 27, 0, 0, 0)
+    day = ANNOUNCED + timedelta(days=30)
+    assert _outcome(data_dir, 70, "first_result_on, last_result_on") == (day, day)
+
+
+def test_a_share_needs_20_procedures_and_counts_each_once(data_dir):
+    columns = "single_offer_share, similar_single_offer_share"
+    # One of the 20 procedures of buyer 70 has no lot with offers.
+    assert _outcome(data_dir, 70, columns) == (None, None)
+    # 19 halves and one procedure with eight single-offer lots; 5 of the 20 of buyer 73.
+    assert _outcome(data_dir, 72, columns) == pytest.approx((10.5 / 20, 5 / 20))
+
+
+def test_similar_values_leave_the_buyer_out_and_fall_back_to_the_order_type(data_dir):
+    # Twelve procedures meet 20 of others in their group. The other eight meet 10 in theirs, so they
+    # take the 30 of others in the order type: 6 cancelled, 4 without offers, 2 over budget.
+    for name, own, group, order_type in (
+        ("cancelled", 1 / 20, 6 / 20, 6 / 30),
+        ("no_offer", 1 / 20, 4 / 20, 4 / 30),
+        ("over_budget", 0, 2 / 20, 2 / 30),
+    ):
+        found = _outcome(data_dir, 70, f"{name}_share, similar_{name}_share")
+        assert found == pytest.approx((own, (12 * group + 8 * order_type) / 20)), name
+    # Medians include the buyer: 12 of 30 and 20 of 50 days in the group give 50; 20 of 30, 10 of
+    # 40 and 20 of 50 over the order type give 40.
+    expected = (30, (12 * 50 + 8 * 40) / 20)
+    assert _outcome(data_dir, 70, "median_days, similar_median_days") == expected
+    assert _outcome(data_dir, 72, "median_days, similar_median_days") == (40, 25)
+
+
+def test_outcome_coverage_gives_every_lot_one_reason(data_dir):
+    ((lots, *parts, used, unused),) = _published(data_dir, "select * from outcome_coverage")
+    # No number, no notice, masked buyer, buyer 73 without an award, buyers 70 and 72.
+    assert parts == [2, 1, 1, 50, 66]
+    assert lots == sum(parts)
+    assert (used, unused) == pytest.approx((32 / 65, 7 / 46))
+
+
 def _quality(data_dir) -> dict[tuple[str, str], dict]:
     with duckdb.connect(data_dir / PUBLISHED, read_only=True) as connection:
         cursor = connection.execute("select * from quality")
@@ -756,6 +918,11 @@ def test_award_and_grant_ids_are_stable_across_reordered_and_newer_files(tmp_pat
         [*eu_filler, *eu_existing],
     )
     assert build(tmp_path, quiet=True)
+
+    # No lot result is landed here: both tables exist, one without rows and one with zeros.
+    assert _published(tmp_path, "select * from buyer_outcome") == []
+    empty = (0, 0, 0, 0, 0, 0, None, None)
+    assert _published(tmp_path, "select * from outcome_coverage") == [empty]
 
     before_awards = _published(
         tmp_path,

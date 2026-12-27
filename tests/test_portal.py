@@ -22,11 +22,18 @@ TODAY = date(2026, 1, 8)
 _TYPED = {
     "int": "awards_won grants_received awards lot_number files records counted_records "
     "out_of_range_records missing_days landed_records published_records superseded_or_repeated "
-    "masked_records dropped_by_filter unreadable out_of_range_values older_filter_files",
+    "masked_records dropped_by_filter unreadable out_of_range_values older_filter_files "
+    "procedures lots awarded_lots offer_lots single_offer_lots cancelled_lots no_offer_lots "
+    "over_budget_lots without_notice_number notice_not_found without_buyer buyer_without_award "
+    "used",
+    "double": "single_offer_share similar_single_offer_share cancelled_share "
+    "similar_cancelled_share no_offer_share similar_no_offer_share over_budget_share "
+    "similar_over_budget_share median_days similar_median_days used_single_offer_share "
+    "unused_single_offer_share",
     "decimal(20, 2)": "value eu_amount summable_value total_value total_eu_amount "
     "summable_eu_amount summable_company_value",
     "date": "registered_on published_on awarded_on concluded_on started_on ended_on month "
-    "first_date last_date",
+    "first_date last_date first_result_on last_result_on",
     "boolean": "joint_bid framework",
 }
 TYPES = {column: kind for kind, columns in _TYPED.items() for column in columns.split()}

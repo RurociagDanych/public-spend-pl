@@ -2,7 +2,7 @@
 
 > Purpose: the published tables, the links between them and what enters a total.
 > Audience: reviewers and users of the published data.
-> Last reviewed: 2026-12-24
+> Last reviewed: 2026-12-27
 
 - [Flow](#flow)
 - [Privacy rules](#privacy-rules)
@@ -10,6 +10,7 @@
 - [Published tables](#published-tables)
 - [Coverage since 2021](#coverage-since-2021)
 - [Rules for totals](#rules-for-totals)
+- [Buyer outcomes](#buyer-outcomes)
 - [Links to companies](#links-to-companies)
 
 ## Flow
@@ -25,9 +26,11 @@ erDiagram
     company |o--o{ grant : "beneficiary_krs"
     company |o--o| buyer : "krs"
     buyer ||--o{ award : "buyer_id"
+    buyer ||--o| buyer_outcome : "buyer_id"
 ```
 
-`monthly_summary`, `source_status` and `quality` are aggregates without keys into these.
+`monthly_summary`, `source_status`, `quality` and `outcome_coverage` are aggregates without keys
+into these.
 
 ## Privacy rules
 
@@ -99,6 +102,8 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 | `company` | company of the register data, with its counts of linked awards and grants |
 | `award` | notice, tender, lot and winner of TED and BZP; corrected notices are left out |
 | `buyer` | buyer of an award |
+| `buyer_outcome` | buyer with BZP lot results of the last 36 months: counts, shares and the values of similar procedures ([rules](#buyer-outcomes)) |
+| `outcome_coverage` | a single row: how many lots of those months `buyer_outcome` uses, and why not the others |
 | `grant` | project of the newest EU Funds lists |
 | `monthly_summary` | month, source and currency |
 | `source_status` | source: partition dates, missing days, published, masked and dropped rows |
@@ -201,6 +206,43 @@ would be a guess and is not made.
 - A buyer is its NIP; a REGON seen with one NIP only counts as that NIP; without a number it is
   its name. All masked buyers are one buyer, `masked`. Units that publish under one NIP are one buyer.
 - Months are those of publication for awards and of the project start for grants.
+
+## Buyer outcomes
+
+`buyer_outcome` says how the BZP procedures of a buyer ended. Lot results and procedures stay
+internal: only sums per buyer and one row of coverage are published.
+
+- A procedure is a contract notice that a lot result names, matched by the number without its
+  version. Buyer, order type and CPV division come from the newest version of the notice, the day of
+  announcement from the first.
+- A lot counts once. An award or cancellation goes before "unresolved", then the newest result
+  counts. The dates of a procedure are those of the results kept: an earlier "unresolved" does not
+  stop the clock, and a decision published again counts from its newest notice.
+- The window is the 36 months up to the newest result in the data (`outcome_months` in
+  `transform/dbt_project.yml`). A procedure is in it by its first result.
+- `offer_lots` are awarded lots with a known number of offers, `single_offer_lots` those with exactly
+  one. `no_offer_lots` were cancelled under art. 255 pkt 1, `over_budget_lots` under art. 255 pkt 3.
+- Each share is the mean over procedures of the share of lots in the procedure, so a procedure
+  counts once whatever its number of lots. `single_offer_share` is of `offer_lots`, the others are of
+  all lots. The counts of a row therefore do not divide into its shares.
+- `median_days` is the median of the days from the announcement to the first result.
+- `similar_*` is the value to expect from procedures of other buyers with the same order type and CPV
+  division, averaged over the procedures of this buyer. With fewer than 20 procedures of others in
+  that group, those of the order type in all divisions are taken, however few. A missing order type
+  or division is a group of its own. Procedures of a buyer without a NIP are not compared with.
+- `similar_median_days` uses medians that include the buyer itself, unlike the shares, so it leans
+  towards a buyer that has many of the procedures in its group.
+- A share or median and its similar value are empty when fewer than 20 procedures of the buyer enter
+  it (`outcome_min_procedures`, also the limit for a group). The counts always stay.
+
+`outcome_coverage` counts the lots of the same window by the first reason that applies:
+`without_notice_number`, `notice_not_found`, `without_buyer` (the notice gives no NIP, as for a
+masked buyer), `buyer_without_award` (no row in `buyer`) and `used`. They add up to `lots`. A lot
+without a notice number is placed by its own date, and a repeated one cannot be recognised.
+
+The gaps are not random: lots without a usable notice have one offer more often. Compare
+`used_single_offer_share` with `unused_single_offer_share`, both over lots, and show the coverage next
+to any figure of a buyer.
 
 ## Links to companies
 

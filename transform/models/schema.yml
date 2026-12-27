@@ -5,6 +5,10 @@ models:
     columns:
       - name: krs
         data_tests: [not_null, unique]
+  - name: stg_bzp_lot_outcome
+    columns:
+      - name: row_id
+        data_tests: [not_null, unique]
   - name: stg_party
     columns:
       - name: party_id

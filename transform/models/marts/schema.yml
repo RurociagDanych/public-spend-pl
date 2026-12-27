@@ -63,6 +63,22 @@ models:
               arguments:
                 to: ref('company')
                 field: krs
+  - name: int_bzp_procedure
+    columns:
+      - name: notice_key
+        data_tests: [not_null, unique]
+      - name: first_result_on
+        data_tests: [not_null]
+  - name: buyer_outcome
+    columns:
+      - name: buyer_id
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('buyer')
+                field: buyer_id
   - name: grant
     columns:
       - name: grant_id
