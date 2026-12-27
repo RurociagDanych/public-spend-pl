@@ -196,7 +196,7 @@ would be a guess and is not made.
   a company, per currency. Nothing is
   converted. `value` is the amount as published; `value_status` says why it is not summed.
 - `framework`: a framework agreement gives a ceiling, not spending, so a TED row marked as one
-  enters no total. BZP rows carry no such mark: a BZP framework cannot be told from a contract, so
+  enters no total. BZP notices have the mark too (field 2.1), but it is not read yet, so
   BZP totals can hold ceilings instead of spending, and each winner of one can carry the same ceiling.
 - `same_amount`: a TED notice can state its own total. When all rows of the notice add up to it,
   every row is summed. When they do with each value of a lot taken once, equal values of a lot are

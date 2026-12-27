@@ -154,7 +154,7 @@ def method(reader: Reader, contact_url: str | None) -> Html:
         layout.notes(
             "Podmiot bez formy prawnej w nazwie, którego źródło nie wskazuje jako publiczny, "
             "pokazujemy bez NIP i REGON, więc nie powiążemy go ze spółką.",
-            "BZP nie oznacza umów ramowych: nie da się ich wyłączyć, więc sumy BZP mogą "
+            "Nie odróżniamy jeszcze umów ramowych w BZP, więc sumy BZP mogą "
             "zawierać pułapy umów zamiast faktycznych wydatków.",
             "Nie pokazujemy tytułów zamówień ani projektów; treść jest w oficjalnym ogłoszeniu.",
         ),
