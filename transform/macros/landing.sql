@@ -1,10 +1,11 @@
 -- Rows of the landing files of one source, with their file and a number within it. The number
 -- follows the content, not the file position: a parallel read gives no stable position, and ids
 -- made of it must be the same on every build. Equal rows are interchangeable.
-{% macro landing(source) %}
-    {% set pattern = var("landing") | replace("'", "''") ~ "/" ~ source ~ "/*.jsonl.gz" %}
+{% macro landing(name) %}
+    {#- The quoted path of the files, see models/staging/sources.yml. #}
+    {% set files = source("landing", name) %}
     {#- A source that was never fetched must not stop the others: reading no file is an error. #}
-    {% if execute and not run_query("select count(*) from glob('" ~ pattern ~ "')").rows[0][0] %}
+    {% if execute and not run_query("select count(*) from glob(" ~ files ~ ")").rows[0][0] %}
     select
         null::varchar as file_stem,
         null::bigint as line,
@@ -20,7 +21,7 @@
         json_extract_string(json, '$.kind') as kind,
         json_extract(json, '$.fields') as fields,
         try_cast(json_extract_string(json, '$.count') as bigint) as drop_count
-    from read_ndjson_objects('{{ pattern }}', filename = true)
+    from read_ndjson_objects({{ files }}, filename = true)
     {% endif %}
 {% endmacro %}
 

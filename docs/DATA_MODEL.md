@@ -119,6 +119,18 @@ reordered day file or a newer quarterly EU Funds list keeps existing identifiers
 
 Changing a winner's masking status or natural key fields changes that row's identifier.
 
+Every published table and column is described in `transform/models/marts/schema.yml`: units, what null
+means and which rows are left out. Internal models have one line each there or in
+`transform/models/schema.yml`, the landing files in `transform/models/staging/sources.yml`.
+
+The [rules for totals](#rules-for-totals) and the lots of a BZP procedure have dbt unit tests on
+invented rows, in `transform/models/marts/unit_tests.yml`. They check code, not data, so a build
+leaves them out. The test suite runs them against the database of its artificial build:
+
+```sh
+uv run python -m pytest -q tests/test_warehouse.py -k dbt_unit_tests
+```
+
 ## Coverage since 2021
 
 Publication days 2021-01-01 to 2026-12-22, as of 2026-12-24; no day is missing

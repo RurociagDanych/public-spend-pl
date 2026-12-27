@@ -2,10 +2,13 @@
 
 import gzip
 import json
+import shutil
 from datetime import date, timedelta
 
 import duckdb
 import pytest
+from dbt.adapters.duckdb.connections import DuckDBConnectionManager
+from dbt.cli.main import dbtRunner
 from test_portal import get
 
 from public_spend import privacy
@@ -191,6 +194,8 @@ NO_OFFER = ("cancelled", None, "art. 255 pkt 1 ustawy")
 OVER_BUDGET = ("cancelled", 2, "art. 255 pkt 3 ustawy")
 BUILDING = {"order_type": "Services", "cpv": "45000000-7"}
 CLEANING = {"order_type": "Services", "cpv": "90000000-5"}
+TWICE = range(600, 620)
+TWO_BUYERS = (("Gmina Druga", 72), ("Gmina Inna", 73))
 
 
 def _notice(number: int, buyer: dict, version: int = 1, **extra) -> Record:
@@ -271,6 +276,12 @@ def _outcomes() -> list[Record]:
         _lot("2025/BZP 00000500/01", ("awarded", None, None), 30),
         _lot(None, SINGLE, 30),
         _lot(None, NO_OFFER, 30),
+        # Notices that one day file holds twice, with two buyers and in either order.
+        *(
+            _notice(number, {"name": name, "nip": nip(buyer)})
+            for number in TWICE
+            for name, buyer in (TWO_BUYERS if number % 2 else reversed(TWO_BUYERS))
+        ),
     ]
 
 
@@ -494,6 +505,15 @@ def test_row_ids_follow_the_content_so_every_build_gives_the_same_ids(data_dir):
     assert numbers == sorted(numbers)
 
 
+def test_of_a_notice_twice_in_one_file_the_content_decides_which_row_stays(data_dir):
+    query = (
+        "select buyer_name, count(*) from stg_bzp_contract_notice "
+        "where notice_number like '2025/BZP 000006%' group by all"
+    )
+    # The last one in the order of the content, wherever it is in the file.
+    assert _rows(data_dir, query) == [("Gmina Inna", len(TWICE))]
+
+
 def test_a_changed_notice_is_marked_superseded(data_dir):
     query = "select publication_number from stg_ted_award where superseded"
     assert _rows(data_dir, query) == [("1-2026",)]
@@ -530,6 +550,38 @@ def test_the_published_file_holds_the_allowed_columns_only(data_dir):
         "where not internal group by table_name"
     )
     assert dict(_published(data_dir, query)) == {k: list(v) for k, v in ALLOWED.items()}
+
+
+def test_every_published_column_has_a_description(data_dir):
+    dbt_manifest = json.loads((data_dir / "dbt" / "target" / "manifest.json").read_text())
+    models = {n["name"]: n for n in dbt_manifest["nodes"].values() if n["resource_type"] == "model"}
+
+    assert [name for name, model in models.items() if not model["description"].strip()] == []
+    for table, columns in ALLOWED.items():
+        described = {n for n, c in models[table]["columns"].items() if c["description"].strip()}
+        assert described == set(columns), table
+
+
+def test_the_dbt_unit_tests_pass_and_are_not_part_of_a_build(data_dir, tmp_path, monkeypatch):
+    results = json.loads((data_dir / "dbt" / "target" / "run_results.json").read_text())
+    assert not [r for r in results["results"] if r["unique_id"].startswith("unit_test.")]
+
+    # They take the column types of their inputs from a built database, so one build serves both.
+    database = shutil.copy(data_dir / DATABASE, tmp_path / DATABASE)
+    monkeypatch.setenv("PUBLIC_SPEND_DUCKDB", str(database))
+    arguments = [
+        *("--quiet", "test", "--select", "test_type:unit"),
+        *("--project-dir", str(marts_build.PROJECT), "--profiles-dir", str(marts_build.PROJECT)),
+        *("--target-path", str(tmp_path / "target"), "--log-path", str(tmp_path / "logs")),
+    ]
+    try:
+        outcome = dbtRunner().invoke(arguments)
+    finally:
+        DuckDBConnectionManager.close_all_connections()
+
+    assert outcome.result is not None, outcome.exception
+    assert outcome.result.results, "no unit test was found"
+    assert {r.node.name: r.message for r in outcome.result if r.status != "pass"} == {}
 
 
 def test_each_award_is_summed_once_or_says_why_not(data_dir):
@@ -867,6 +919,8 @@ def test_snapshot_tree_falls_back_to_copy_and_ignores_vanished_files(tmp_path, m
 
 
 def test_award_and_grant_ids_are_stable_across_reordered_and_newer_files(tmp_path):
+    # Characters that mean something in SQL or a format string. No KRS file is landed.
+    tmp_path = tmp_path / "it's {here}"
     ted_named = _contract_award(200, [("Alfa sp. z o.o.", 1)], value="100")
     ted_masked = [
         *_contract_award(201, [("Anna Testowa", 1)], value="50", tender_id="TEN-0001"),

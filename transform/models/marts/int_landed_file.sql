@@ -3,11 +3,11 @@
 -- has a file. A file without a manifest entry was landed by another run while this build was
 -- already going, and is left to the next one.
 with found as (
-    {% for source in ['bzp', 'eu_funds', 'krs', 'ted'] %}
+    {% for name in ['bzp', 'eu_funds', 'krs', 'ted'] %}
     select
-        '{{ source }}' as source,
+        '{{ name }}' as source,
         regexp_replace(parse_filename(file, false, 'system'), '\.jsonl\.gz$', '') as file_stem
-    from glob('{{ var("landing") | replace("'", "''") }}/{{ source }}/*.jsonl.gz')
+    from glob({{ source('landing', name) }})
     {% if not loop.last %}union all{% endif %}
     {% endfor %}
 ),

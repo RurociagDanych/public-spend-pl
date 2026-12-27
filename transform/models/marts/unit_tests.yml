@@ -1,0 +1,274 @@
+version: 2
+
+# The rules for totals of docs/DATA_MODEL.md, one model at a time. A row states only the columns
+# its case needs; the others are null.
+unit_tests:
+  - name: award_row_own_status
+    description: A framework or an amount out of range is not counted; the limits themselves are.
+    model: int_award_row
+    given:
+      - input: ref('stg_ted_award')
+        rows:
+          - {row_id: 'f:1', publication_number: 1-2026, superseded: false, framework: true, value: 10, currency: PLN, winner_name: Alfa}
+          - {row_id: 'f:2', publication_number: 2-2026, superseded: false, framework: false, value: 10, currency: PLN, winner_name: Alfa}
+          - {row_id: 'f:3', publication_number: 3-2026, superseded: false, value: -0.01, currency: PLN, winner_name: Alfa}
+          - {row_id: 'f:4', publication_number: 4-2026, superseded: false, value: 1000000000, currency: PLN, winner_name: Alfa}
+          - {row_id: 'f:5', publication_number: 5-2026, superseded: false, value: 1000000000.01, currency: PLN, winner_name: Alfa}
+          - {row_id: 'f:6', publication_number: 6-2026, superseded: false, value: 250000000, currency: EUR, winner_name: Alfa}
+          - {row_id: 'f:7', publication_number: 7-2026, superseded: false, value: 250000000.01, currency: EUR, winner_name: Alfa}
+          # An impossible amount says more than the mark of a framework.
+          - {row_id: 'f:8', publication_number: 8-2026, superseded: false, framework: true, value: -1, currency: PLN, winner_name: Alfa}
+          - {row_id: 'f:9', publication_number: 9-2026, superseded: false, value: 10, winner_name: Alfa}
+      - input: ref('stg_bzp_award')
+        rows: []
+      - input: ref('int_award_buyer')
+        rows: &buyers
+          - {source: ted, row_id: 'f:1', buyer_id: 'nip:1'}
+          - {source: ted, row_id: 'f:2', buyer_id: 'nip:1'}
+          - {source: ted, row_id: 'f:3', buyer_id: 'nip:1'}
+          - {source: ted, row_id: 'f:4', buyer_id: 'nip:1'}
+          - {source: ted, row_id: 'f:5', buyer_id: 'nip:1'}
+          - {source: ted, row_id: 'f:6', buyer_id: 'nip:1'}
+          - {source: ted, row_id: 'f:7', buyer_id: 'nip:1'}
+          - {source: ted, row_id: 'f:8', buyer_id: 'nip:1'}
+          - {source: ted, row_id: 'f:9', buyer_id: 'nip:1'}
+          - {source: bzp, row_id: 'f:1', buyer_id: 'nip:1'}
+          - {source: bzp, row_id: 'f:2', buyer_id: 'nip:1'}
+      - input: ref('party_link')
+        rows: []
+    expect:
+      rows:
+        - {notice_number: 1-2026, own_status: framework}
+        - {notice_number: 2-2026, own_status: counted}
+        - {notice_number: 3-2026, own_status: out_of_range}
+        - {notice_number: 4-2026, own_status: counted}
+        - {notice_number: 5-2026, own_status: out_of_range}
+        - {notice_number: 6-2026, own_status: counted}
+        - {notice_number: 7-2026, own_status: out_of_range}
+        - {notice_number: 8-2026, own_status: out_of_range}
+        - {notice_number: 9-2026, own_status: no_value}
+
+  - name: award_row_joint_bid
+    description: >
+      Of a joint bid the row without the value is a joint_partner. One company under two
+      organisation numbers is one bidder, and a bid without any value has no partner to point to.
+    model: int_award_row
+    given:
+      - input: ref('stg_ted_award')
+        rows:
+          - {row_id: 'f:1', publication_number: 1-2026, superseded: false, tender_id: TEN-0001, tenderers: 2, value: 30, currency: PLN, winner_name: Alfa}
+          - {row_id: 'f:2', publication_number: 1-2026, superseded: false, tender_id: TEN-0001, tenderers: 2, winner_name: Beta}
+          - {row_id: 'f:3', publication_number: 2-2026, superseded: false, tender_id: TEN-0001, tenderers: 2, value: 70, currency: PLN, winner_name: Alfa}
+          - {row_id: 'f:4', publication_number: 2-2026, superseded: false, tender_id: TEN-0001, tenderers: 2, winner_name: Alfa}
+          - {row_id: 'f:5', publication_number: 3-2026, superseded: false, tender_id: TEN-0001, tenderers: 2, winner_name: Alfa}
+          - {row_id: 'f:6', publication_number: 3-2026, superseded: false, tender_id: TEN-0001, tenderers: 2, winner_name: Beta}
+      - input: ref('stg_bzp_award')
+        rows:
+          - {row_id: 'f:1', notice_number: 2026/BZP 00000001, superseded: false, joint_bid: true, value: 20, currency: PLN, winner_name: Alfa}
+          - {row_id: 'f:2', notice_number: 2026/BZP 00000001, superseded: false, joint_bid: true, winner_name: Beta}
+      - input: ref('int_award_buyer')
+        rows: *buyers
+      - input: ref('party_link')
+        rows: []
+    expect:
+      rows:
+        - {notice_number: 1-2026, winner_name: Alfa, joint_bid: true, own_status: counted}
+        - {notice_number: 1-2026, winner_name: Beta, joint_bid: true, own_status: joint_partner}
+        - {notice_number: 2-2026, winner_name: Alfa, joint_bid: false, own_status: counted}
+        - {notice_number: 3-2026, winner_name: Alfa, joint_bid: true, own_status: no_value}
+        - {notice_number: 3-2026, winner_name: Beta, joint_bid: true, own_status: no_value}
+        - {notice_number: 2026/BZP 00000001, winner_name: Alfa, joint_bid: true, own_status: counted}
+        - {notice_number: 2026/BZP 00000001, winner_name: Beta, joint_bid: true, own_status: joint_partner}
+
+  - name: award_in_ted
+    description: >
+      A BZP row is in TED when buyer, winner, value, currency and contract date of a counted TED row
+      are the same.
+    model: int_award_in_ted
+    given:
+      - input: ref('int_award_row')
+        rows:
+          - {award_id: 'ted:1', source: ted, own_status: counted, buyer_id: 'nip:1', winner_nip: '0000000001', winner_canonical: alfa, value: 500, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:same_nip', source: bzp, own_status: counted, buyer_id: 'nip:1', winner_nip: '0000000001', winner_canonical: alfa oddział, value: 500, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:same_name', source: bzp, own_status: counted, buyer_id: 'nip:1', winner_canonical: alfa, value: 500, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:other_winner', source: bzp, own_status: counted, buyer_id: 'nip:1', winner_nip: '0000000002', winner_canonical: beta, value: 500, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:other_buyer', source: bzp, own_status: counted, buyer_id: 'nip:2', winner_canonical: alfa, value: 500, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:other_value', source: bzp, own_status: counted, buyer_id: 'nip:1', winner_canonical: alfa, value: 501, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:other_currency', source: bzp, own_status: counted, buyer_id: 'nip:1', winner_canonical: alfa, value: 500, currency: EUR, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:other_day', source: bzp, own_status: counted, buyer_id: 'nip:1', winner_canonical: alfa, value: 500, currency: PLN, concluded_on: 2026-01-06}
+          # Two masked winners are taken for one person, two masked buyers are not one buyer.
+          - {award_id: 'ted:2', source: ted, own_status: counted, buyer_id: 'nip:1', winner_canonical: '[masked]', value: 40, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:masked_winner', source: bzp, own_status: counted, buyer_id: 'nip:1', winner_canonical: '[masked]', value: 40, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'ted:3', source: ted, own_status: counted, buyer_id: masked, winner_canonical: alfa, value: 60, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:masked_buyer', source: bzp, own_status: counted, buyer_id: masked, winner_canonical: alfa, value: 60, currency: PLN, concluded_on: 2026-01-05}
+          # A ceiling in TED is not summed there, so the contract in BZP stays.
+          - {award_id: 'ted:4', source: ted, own_status: framework, buyer_id: 'nip:1', winner_canonical: alfa, value: 80, currency: PLN, concluded_on: 2026-01-05}
+          - {award_id: 'bzp:framework', source: bzp, own_status: counted, buyer_id: 'nip:1', winner_canonical: alfa, value: 80, currency: PLN, concluded_on: 2026-01-05}
+    expect:
+      rows:
+        - {award_id: 'bzp:same_nip'}
+        - {award_id: 'bzp:same_name'}
+        - {award_id: 'bzp:masked_winner'}
+
+  - name: award_repeated
+    description: The latest notice of a procedure keeps a contract that several of them list.
+    model: int_award_repeated
+    given:
+      - input: ref('int_award_row')
+        rows:
+          - {award_id: earlier, notice_number: 1-2026, published_on: 2026-01-05, procedure_id: P1, winner_canonical: alfa, lot_number: 1, value: 90, currency: PLN, concluded_on: 2026-01-02, own_status: counted}
+          - {award_id: latest, notice_number: 3-2026, published_on: 2026-01-07, procedure_id: P1, winner_canonical: alfa, lot_number: 1, value: 90, currency: PLN, concluded_on: 2026-01-02, own_status: counted}
+          # Equal contracts within the latest notice are not repeats of each other.
+          - {award_id: latest_twin, notice_number: 3-2026, published_on: 2026-01-07, procedure_id: P1, winner_canonical: alfa, lot_number: 1, value: 90, currency: PLN, concluded_on: 2026-01-02, own_status: counted}
+          - {award_id: other_procedure, notice_number: 1-2026, published_on: 2026-01-05, procedure_id: P2, winner_canonical: alfa, lot_number: 1, value: 90, currency: PLN, concluded_on: 2026-01-02, own_status: counted}
+          - {award_id: other_winner, notice_number: 1-2026, published_on: 2026-01-05, procedure_id: P1, winner_canonical: beta, lot_number: 1, value: 90, currency: PLN, concluded_on: 2026-01-02, own_status: counted}
+          - {award_id: other_lot, notice_number: 1-2026, published_on: 2026-01-05, procedure_id: P1, winner_canonical: alfa, lot_number: 2, value: 90, currency: PLN, concluded_on: 2026-01-02, own_status: counted}
+          - {award_id: other_value, notice_number: 1-2026, published_on: 2026-01-05, procedure_id: P1, winner_canonical: alfa, lot_number: 1, value: 91, currency: PLN, concluded_on: 2026-01-02, own_status: counted}
+          - {award_id: other_currency, notice_number: 1-2026, published_on: 2026-01-05, procedure_id: P1, winner_canonical: alfa, lot_number: 1, value: 90, currency: EUR, concluded_on: 2026-01-02, own_status: counted}
+          - {award_id: other_day, notice_number: 1-2026, published_on: 2026-01-05, procedure_id: P1, winner_canonical: alfa, lot_number: 1, value: 90, currency: PLN, concluded_on: 2026-01-03, own_status: counted}
+          # Without a procedure or a contract date nothing proves that two rows are one contract.
+          - {award_id: no_procedure, notice_number: 1-2026, published_on: 2026-01-05, winner_canonical: alfa, lot_number: 1, value: 90, currency: PLN, concluded_on: 2026-01-02, own_status: counted}
+          - {award_id: no_procedure_later, notice_number: 3-2026, published_on: 2026-01-07, winner_canonical: alfa, lot_number: 1, value: 90, currency: PLN, concluded_on: 2026-01-02, own_status: counted}
+          - {award_id: no_day, notice_number: 1-2026, published_on: 2026-01-05, procedure_id: P1, winner_canonical: alfa, lot_number: 1, value: 90, currency: PLN, own_status: counted}
+          - {award_id: no_day_later, notice_number: 3-2026, published_on: 2026-01-07, procedure_id: P1, winner_canonical: alfa, lot_number: 1, value: 90, currency: PLN, own_status: counted}
+    expect:
+      rows:
+        - {award_id: earlier}
+
+  - name: award_same_amount_without_stated_total
+    description: >
+      One amount of several named winners of a lot is one amount. Equal contracts of one winner, or
+      of masked persons, are separate ones.
+    model: int_award_same_amount
+    given:
+      - input: ref('int_award_repeated')
+        rows:
+          - {award_id: 6b}
+      - input: ref('int_award_row')
+        rows:
+          - {award_id: 1a, source: ted, own_status: counted, notice_number: 1-2026, lot_number: 1, winner_name: Alfa, winner_canonical: alfa, joint_bid: false, value: 11, currency: PLN}
+          - {award_id: 1b, source: ted, own_status: counted, notice_number: 1-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 11, currency: PLN}
+          # Another lot and another amount of the same notice are not part of it.
+          - {award_id: 1c, source: ted, own_status: counted, notice_number: 1-2026, lot_number: 2, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 11, currency: PLN}
+          - {award_id: 1d, source: ted, own_status: counted, notice_number: 1-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 12, currency: PLN}
+          - {award_id: 2a, source: ted, own_status: counted, notice_number: 2-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 12, currency: PLN}
+          - {award_id: 2b, source: ted, own_status: counted, notice_number: 2-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 12, currency: PLN}
+          - {award_id: 3a, source: ted, own_status: counted, notice_number: 3-2026, lot_number: 1, winner_name: '[masked]', winner_canonical: '[masked]', joint_bid: false, value: 13, currency: PLN}
+          - {award_id: 3b, source: ted, own_status: counted, notice_number: 3-2026, lot_number: 1, winner_name: '[masked]', winner_canonical: '[masked]', joint_bid: false, value: 13, currency: PLN}
+          # A single bidder keeps the amount before a joint bid, whatever the order of the ids.
+          - {award_id: 4a, source: ted, own_status: counted, notice_number: 4-2026, lot_number: 1, winner_name: Alfa, winner_canonical: alfa, joint_bid: true, value: 14, currency: PLN}
+          - {award_id: 4b, source: ted, own_status: counted, notice_number: 4-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 14, currency: PLN}
+          # BZP states no lot total this way: its equal amounts are contracts.
+          - {award_id: 5a, source: bzp, own_status: counted, notice_number: 2026/BZP 00000001, lot_number: 1, winner_name: Alfa, winner_canonical: alfa, joint_bid: false, value: 15, currency: PLN}
+          - {award_id: 5b, source: bzp, own_status: counted, notice_number: 2026/BZP 00000001, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 15, currency: PLN}
+          # 6b is repeated in a later notice, so 6a is the only one left.
+          - {award_id: 6a, source: ted, own_status: counted, notice_number: 6-2026, lot_number: 1, winner_name: Alfa, winner_canonical: alfa, joint_bid: false, value: 16, currency: PLN}
+          - {award_id: 6b, source: ted, own_status: counted, notice_number: 6-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 16, currency: PLN}
+    expect:
+      rows:
+        - {award_id: 1a, place: 1, several_winners: true}
+        - {award_id: 1b, place: 2, several_winners: true}
+        - {award_id: 4a, place: 2, several_winners: true}
+        - {award_id: 4b, place: 1, several_winners: true}
+
+  - name: award_same_amount_with_stated_total
+    description: The total a notice states decides, if it matches a sum in one currency.
+    model: int_award_same_amount
+    given:
+      - input: ref('int_award_repeated')
+        rows: []
+      - input: ref('int_award_row')
+        rows:
+          # Once: also for one winner, who then gets the amount.
+          - {award_id: 1a, source: ted, own_status: counted, notice_number: 1-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 14, currency: PLN, notice_value: 14, notice_currency: PLN}
+          - {award_id: 1b, source: ted, own_status: counted, notice_number: 1-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 14, currency: PLN, notice_value: 14, notice_currency: PLN}
+          # All: two winners with a contract each.
+          - {award_id: 2a, source: ted, own_status: counted, notice_number: 2-2026, lot_number: 1, winner_name: Alfa, winner_canonical: alfa, joint_bid: false, value: 15, currency: PLN, notice_value: 30, notice_currency: PLN}
+          - {award_id: 2b, source: ted, own_status: counted, notice_number: 2-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 15, currency: PLN, notice_value: 30, notice_currency: PLN}
+          # Once, for two persons: masked winners are not known to be one.
+          - {award_id: 3a, source: ted, own_status: counted, notice_number: 3-2026, lot_number: 1, winner_name: '[masked]', winner_canonical: '[masked]', joint_bid: false, value: 16, currency: PLN, notice_value: 16, notice_currency: PLN}
+          - {award_id: 3b, source: ted, own_status: counted, notice_number: 3-2026, lot_number: 1, winner_name: '[masked]', winner_canonical: '[masked]', joint_bid: false, value: 16, currency: PLN, notice_value: 16, notice_currency: PLN}
+          # A total that matches no sum decides nothing: one winner with two contracts.
+          - {award_id: 4a, source: ted, own_status: counted, notice_number: 4-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 17, currency: PLN, notice_value: 99, notice_currency: PLN}
+          - {award_id: 4b, source: ted, own_status: counted, notice_number: 4-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 17, currency: PLN, notice_value: 99, notice_currency: PLN}
+          # Nor does one in another currency, though the numbers add up.
+          - {award_id: 5a, source: ted, own_status: counted, notice_number: 5-2026, lot_number: 1, winner_name: Alfa, winner_canonical: alfa, joint_bid: false, value: 18, currency: PLN, notice_value: 36, notice_currency: EUR}
+          - {award_id: 5b, source: ted, own_status: counted, notice_number: 5-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 18, currency: PLN, notice_value: 36, notice_currency: EUR}
+    expect:
+      rows:
+        - {award_id: 1a, place: 1, several_winners: false}
+        - {award_id: 1b, place: 2, several_winners: false}
+        - {award_id: 3a, place: 1, several_winners: true}
+        - {award_id: 3b, place: 2, several_winners: true}
+        - {award_id: 5a, place: 1, several_winners: true}
+        - {award_id: 5b, place: 2, several_winners: true}
+
+  - name: award_summable_values
+    description: >
+      Only a counted row is summed. A company total also leaves out a joint bid and an amount that
+      several winners share.
+    model: int_award
+    given:
+      - input: ref('int_award_row')
+        rows:
+          - {award_id: plain, row_id: 'f:1', own_status: counted, joint_bid: false, value: 1}
+          - {award_id: joint, row_id: 'f:2', own_status: counted, joint_bid: true, value: 2}
+          - {award_id: ceiling, row_id: 'f:3', own_status: framework, joint_bid: false, value: 3}
+          - {award_id: absurd, row_id: 'f:4', own_status: out_of_range, joint_bid: false, value: -4}
+          - {award_id: copy, row_id: 'f:5', own_status: counted, joint_bid: false, value: 5}
+          - {award_id: listed_again, row_id: 'f:6', own_status: counted, joint_bid: false, value: 6}
+          - {award_id: shared_first, row_id: 'f:7', own_status: counted, joint_bid: false, value: 7}
+          - {award_id: shared_second, row_id: 'f:8', own_status: counted, joint_bid: false, value: 7}
+          - {award_id: own_first, row_id: 'f:9', own_status: counted, joint_bid: false, value: 8}
+          - {award_id: own_second, row_id: 'f:10', own_status: counted, joint_bid: false, value: 8}
+      - input: ref('int_award_in_ted')
+        rows:
+          - {award_id: copy}
+      - input: ref('int_award_repeated')
+        rows:
+          - {award_id: listed_again}
+      - input: ref('int_award_same_amount')
+        rows:
+          - {award_id: shared_first, place: 1, several_winners: true}
+          - {award_id: shared_second, place: 2, several_winners: true}
+          - {award_id: own_first, place: 1, several_winners: false}
+          - {award_id: own_second, place: 2, several_winners: false}
+    expect:
+      rows:
+        - {award_id: plain, value_status: counted, summable_value: 1, summable_company_value: 1}
+        - {award_id: joint, value_status: counted, summable_value: 2, summable_company_value: null}
+        - {award_id: ceiling, value_status: framework, summable_value: null, summable_company_value: null}
+        - {award_id: absurd, value_status: out_of_range, summable_value: null, summable_company_value: null}
+        - {award_id: copy, value_status: also_in_ted, summable_value: null, summable_company_value: null}
+        - {award_id: listed_again, value_status: repeated, summable_value: null, summable_company_value: null}
+        - {award_id: shared_first, value_status: counted, summable_value: 7, summable_company_value: null}
+        - {award_id: shared_second, value_status: same_amount, summable_value: null, summable_company_value: null}
+        - {award_id: own_first, value_status: counted, summable_value: 8, summable_company_value: 8}
+        - {award_id: own_second, value_status: same_amount, summable_value: null, summable_company_value: null}
+
+  - name: bzp_procedure_repeated_lots
+    description: >
+      A lot counts once: a decision before "unresolved", then the newest result. The first result of
+      a procedure is the earliest of the results kept.
+    model: int_bzp_procedure
+    given:
+      - input: ref('stg_bzp_lot_outcome')
+        rows:
+          # Lot 1 was unresolved before and after its decision: neither row counts.
+          - {row_id: 'f:1', contract_notice_number: 2025/BZP 00000001/01, lot_number: 1, outcome: unresolved, published_on: 2025-06-11}
+          - {row_id: 'f:2', contract_notice_number: 2025/BZP 00000001, lot_number: 1, outcome: awarded, offers: 2, published_on: 2025-07-01}
+          - {row_id: 'f:3', contract_notice_number: 2025/BZP 00000001, lot_number: 1, outcome: unresolved, published_on: 2025-07-20}
+          # Lot 2 was awarded first and then cancelled: the newest decision counts.
+          - {row_id: 'f:4', contract_notice_number: 2025/BZP 00000001, lot_number: 2, outcome: awarded, offers: 1, published_on: 2025-06-21}
+          - {row_id: 'f:5', contract_notice_number: 2025/BZP 00000001, lot_number: 2, outcome: cancelled, cancellation_basis: art. 255 pkt 1, published_on: 2025-07-11}
+          # A lot that nothing decided stays unresolved, by its newest row.
+          - {row_id: 'f:6', contract_notice_number: 2025/BZP 00000002, lot_number: 1, outcome: unresolved, published_on: 2025-06-11}
+          - {row_id: 'f:7', contract_notice_number: 2025/BZP 00000002, lot_number: 1, outcome: unresolved, published_on: 2025-06-16}
+      - input: ref('stg_bzp_contract_notice')
+        rows:
+          - {row_id: 'f:1', notice_number: 2025/BZP 00000001/01, published_on: 2025-06-01}
+          - {row_id: 'f:2', notice_number: 2025/BZP 00000002/01, published_on: 2025-06-01}
+    expect:
+      rows:
+        - {notice_key: 2025/BZP 00000001, lots: 2, awarded_lots: 1, cancelled_lots: 1, unresolved_lots: 0, first_result_on: 2025-07-01, last_result_on: 2025-07-11, days_to_result: 30}
+        - {notice_key: 2025/BZP 00000002, lots: 1, awarded_lots: 0, cancelled_lots: 0, unresolved_lots: 1, first_result_on: 2025-06-16, last_result_on: 2025-06-16, days_to_result: 15}

@@ -2,44 +2,138 @@ version: 2
 
 models:
   - name: int_award_buyer
+    description: One row per staged award row with the key of its buyer.
     columns:
       - name: row_key
         data_tests: [not_null, unique]
       - name: buyer_id
         data_tests: [not_null]
-  - name: company
-    columns:
-      - name: krs
-        data_tests: [not_null, unique]
+  - name: int_award_row
+    description: One row per award with its id, its links and what it says itself about its value.
+  - name: int_award_in_ted
+    description: Ids of the BZP awards whose contract a counted TED row also states.
+  - name: int_award_repeated
+    description: Ids of the TED awards that a later notice of the same procedure lists again.
+  - name: int_award_same_amount
+    description: TED awards that share one amount within a lot, and which of them keeps it.
   - name: int_award
+    description: Every published award with the landing file it came from.
     columns:
       - name: award_id
         data_tests: [not_null, unique]
       - name: file_stem
         data_tests: [not_null]
+  - name: int_bzp_procedure
+    description: One row per contract notice that a BZP lot result names, with its counted lots.
+    columns:
+      - name: notice_key
+        data_tests: [not_null, unique]
+      - name: first_result_on
+        data_tests: [not_null]
+  - name: int_landed_file
+    description: One row per landing file of this build with the day it covers.
+
+  - name: company
+    description: >
+      Companies of the landed register data. A company that the register no longer returns is left
+      out, and so is one that was never fetched.
+    columns:
+      - name: krs
+        description: Register number, ten digits with leading zeros.
+        data_tests: [not_null, unique]
+      - name: nip
+        description: Tax number, ten digits; null when the register gives none.
+      - name: regon
+        description: Statistical number, 9 or 14 digits; null when the register gives none.
+      - name: name
+        description: Full name as registered.
+      - name: legal_form
+        description: Legal form in the Polish wording of the register.
+      - name: registered_on
+        description: Day of entry in the register.
+      - name: locality
+        description: Town of the registered office.
+      - name: voivodeship
+        description: Voivodeship of the registered office.
+      - name: pkd_main
+        description: Code of the main activity in the Polish classification PKD.
+      - name: status
+        description: active, suspended, restructuring, liquidation or bankrupt.
+      - name: awards_won
+        description: >
+          Awards linked to the company by NIP or REGON, also those that enter no total. Zero can
+          mean that its notices state no number.
+      - name: grants_received
+        description: >
+          Grants linked by NIP or REGON. The EU Funds lists state neither, so zero means unknown,
+          not none.
+
   - name: award
+    description: >
+      One row per notice, tender, lot and winner of TED and BZP. TED notices that a later one
+      corrects and BZP results published again under a later number are left out; rows that enter no
+      total stay, with the reason in value_status.
     columns:
       - name: award_id
+        description: Stable id, the source and a hash of the natural key.
         data_tests: [not_null, unique]
       - name: source
+        description: ted or bzp. Show totals per source, the overlap is only partly found.
         data_tests:
           - accepted_values:
               arguments:
                 values: [ted, bzp]
+      - name: notice_number
+        description: Number of the result notice at the source.
+      - name: lot_number
+        description: Lot within the notice; null when it gives no usable number.
+      - name: cpv
+        description: Code of the subject in the EU procurement vocabulary.
+      - name: published_on
+        description: Day of publication, the month in which totals count the award.
+      - name: awarded_on
+        description: Day of the decision; always null for BZP.
+      - name: concluded_on
+        description: Day the contract was signed; null when not stated.
       - name: buyer_id
+        description: Key of buyer; masked for every buyer whose name is masked.
         data_tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('buyer')
                 field: buyer_id
+      - name: winner_name
+        description: Name as published, or [masked] for a natural person.
       - name: winner_krs
+        description: Company with the NIP or REGON of the winner; null when none or several fit.
         data_tests:
           - relationships:
               arguments:
                 to: ref('company')
                 field: krs
+      - name: winner_probable_krs
+        description: >
+          Company matched by name only, never part of a total. Null in every row while
+          show_probable_links is off.
+      - name: joint_bid
+        description: The tender has several bidders, whose shares are not published.
+      - name: framework
+        description: >
+          TED marks a framework agreement, whose value is a ceiling. Always false for BZP, which
+          has no such mark.
+      - name: value
+        description: Amount as published, in currency; not to be added up.
+      - name: currency
+        description: ISO code of the amounts. Nothing is converted.
+      - name: summable_value
+        description: Amount to add up per buyer or month; null unless value_status is counted.
+      - name: summable_company_value
+        description: >
+          Amount to add up per company; also null for a joint bid and for an amount that several
+          winners share.
       - name: value_status
+        description: counted, or the reason why the value enters no total.
         data_tests:
           - not_null
           - accepted_values:
@@ -53,25 +147,41 @@ models:
                   - repeated
                   - also_in_ted
                   - same_amount
+
   - name: buyer
+    description: One row per buyer of a TED or BZP award. All masked buyers are one row, masked.
     columns:
       - name: buyer_id
+        description: The NIP, else the REGON, else a hash of the name, each with its prefix.
         data_tests: [not_null, unique]
+      - name: name
+        description: The most frequent spelling in its notices.
+      - name: nip
+        description: >
+          Tax number, stated or known through the REGON; null when neither gives one. Units that
+          publish under one NIP are one buyer.
+      - name: regon
+        description: Statistical number; the highest one when its notices give several.
       - name: krs
+        description: Linked company; null when none or more than one fits.
         data_tests:
           - relationships:
               arguments:
                 to: ref('company')
                 field: krs
-  - name: int_bzp_procedure
-    columns:
-      - name: notice_key
-        data_tests: [not_null, unique]
-      - name: first_result_on
-        data_tests: [not_null]
+      - name: awards
+        description: >
+          Rows in award, also those that enter no total. Zero when only corrected notices name the
+          buyer.
+
   - name: buyer_outcome
+    description: >
+      How the BZP procedures of a buyer ended in the 36 months up to the newest result. Buyers
+      without a NIP or without a row in buyer are left out. Shares are means over procedures, from 0
+      to 1, and null when fewer than 20 procedures enter them.
     columns:
       - name: buyer_id
+        description: Key of buyer.
         data_tests:
           - not_null
           - unique
@@ -79,45 +189,256 @@ models:
               arguments:
                 to: ref('buyer')
                 field: buyer_id
+      - name: procedures
+        description: Contract notices with a first result in the window.
+      - name: lots
+        description: Lots of those procedures, each counted once.
+      - name: awarded_lots
+        description: Lots that ended with an award.
+      - name: offer_lots
+        description: Awarded lots with a known number of offers.
+      - name: single_offer_lots
+        description: Awarded lots with exactly one offer.
+      - name: cancelled_lots
+        description: Lots cancelled for any reason.
+      - name: no_offer_lots
+        description: Lots cancelled because no offer came, art. 255 pkt 1.
+      - name: over_budget_lots
+        description: Lots cancelled because the offers exceeded the budget, art. 255 pkt 3.
+      - name: first_result_on
+        description: Earliest first result of the procedures.
+      - name: last_result_on
+        description: Latest result of the procedures.
+      - name: single_offer_share
+        description: Mean share of offer_lots with one offer.
+      - name: similar_single_offer_share
+        description: >
+          single_offer_share to expect from similar procedures of other buyers: of the same order
+          type and CPV division, or of the order type alone when those are fewer than 20.
+      - name: cancelled_share
+        description: Mean share of lots that were cancelled.
+      - name: similar_cancelled_share
+        description: cancelled_share to expect from similar procedures of other buyers.
+      - name: no_offer_share
+        description: Mean share of lots cancelled without an offer.
+      - name: similar_no_offer_share
+        description: no_offer_share to expect from similar procedures of other buyers.
+      - name: over_budget_share
+        description: Mean share of lots cancelled over the budget.
+      - name: similar_over_budget_share
+        description: over_budget_share to expect from similar procedures of other buyers.
+      - name: median_days
+        description: >
+          Median days from the announcement to the first result; null under 20 procedures.
+      - name: similar_median_days
+        description: Median days of similar procedures; unlike the shares it includes the buyer.
+
+  - name: outcome_coverage
+    description: >
+      A single row: the BZP lots of the window of buyer_outcome by the first reason that keeps them
+      out of it. The five parts add up to lots.
+    columns:
+      - name: lots
+        description: All lots with a result in the window.
+      - name: without_notice_number
+        description: >
+          Lots whose result names no contract notice; a repeated one cannot be recognised and counts
+          again.
+      - name: notice_not_found
+        description: Lots whose contract notice is not landed.
+      - name: without_buyer
+        description: Lots whose notice gives no NIP of the buyer, as for a masked one.
+      - name: buyer_without_award
+        description: Lots of a buyer without a row in buyer.
+      - name: used
+        description: Lots that buyer_outcome counts.
+      - name: used_single_offer_share
+        description: >
+          Share, 0 to 1, with one offer among the used lots that were awarded with a known number of
+          offers; over lots, not procedures. Null without such a lot.
+      - name: unused_single_offer_share
+        description: The same share of the lots left out; the gaps are not random.
+
   - name: grant
+    description: >
+      One row per project of the newest EU Funds list of each dataset; older lists are left out.
     columns:
       - name: grant_id
+        description: Stable id, the dataset and a hash of the contract number.
         data_tests: [not_null, unique]
+      - name: contract_number
+        description: Number of the grant agreement; can repeat within a dataset.
+      - name: programme
+        description: Name of the programme as listed.
+      - name: fund
+        description: EU fund that pays the grant, as listed.
+      - name: beneficiary_name
+        description: Name as listed, or [masked] for a natural person.
       - name: beneficiary_krs
+        description: Company linked by NIP or REGON; the lists state neither, so mostly null.
         data_tests:
           - relationships:
               arguments:
                 to: ref('company')
                 field: krs
+      - name: beneficiary_probable_krs
+        description: >
+          Company matched by name only, never part of a total. Null in every row while
+          show_probable_links is off.
+      - name: started_on
+        description: Start of the project, the month in which totals count the grant.
+      - name: ended_on
+        description: End of the project.
+      - name: value
+        description: Total value of the project as listed, own share included; not to be added up.
+      - name: eu_amount
+        description: The part of value that the EU pays, as listed.
+      - name: currency
+        description: ISO code of both amounts.
+      - name: summable_value
+        description: Value to add up; null unless value_status is counted.
+      - name: summable_eu_amount
+        description: EU part to add up; null unless value_status, which judges value, is counted.
       - name: value_status
+        description: counted, or the reason why the value enters no total.
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [counted, no_value, out_of_range]
+
   - name: monthly_summary
+    description: One row per month, source and currency of the awards and grants.
     columns:
+      - name: month
+        description: >
+          First day of the month of publication, for grants of the project start; null when that day
+          is unknown.
       - name: source
+        description: ted, bzp or eu_funds.
         data_tests:
           - accepted_values:
               arguments:
                 values: [ted, bzp, eu_funds]
-  - name: quality
-    columns:
-      - name: source
-        data_tests:
-          - not_null
-          - accepted_values:
-              arguments:
-                values: [ted, bzp, eu_funds, krs]
-      - name: month
-        data_tests: [not_null]
+      - name: currency
+        description: ISO code of the totals; null for the rows without one, which add up to nothing.
+      - name: records
+        description: All awards or grants of the group.
+      - name: counted_records
+        description: Those whose value is in total_value.
+      - name: total_value
+        description: Sum of summable_value; null when no record is counted.
+      - name: total_eu_amount
+        description: Sum of the EU parts; null for ted and bzp.
+      - name: out_of_range_records
+        description: Records left out of the total because the amount is below zero or too large.
+
   - name: source_status
+    description: One row per source with a landing file, on freshness and row counts.
     columns:
       - name: source
+        description: ted, bzp, krs or eu_funds.
         data_tests:
           - not_null
           - unique
           - accepted_values:
               arguments:
                 values: [ted, bzp, eu_funds, krs]
+      - name: files
+        description: Landing files.
+      - name: first_date
+        description: Earliest day that a file covers.
+      - name: last_date
+        description: Latest day that a file covers.
+      - name: missing_days
+        description: Days between both dates without a file; null for krs and eu_funds.
+      - name: landed_records
+        description: Awards, grants or companies in the landing files, repeated ones included.
+      - name: published_records
+        description: Rows of the source in award, grant or company.
+      - name: superseded_or_repeated
+        description: Landed records that a correction, a copy or a newer list or answer replaces.
+      - name: masked_records
+        description: Landed records with a masked party.
+      - name: dropped_by_filter
+        description: Rows of any kind that the privacy filter left out before landing.
+      - name: unreadable
+        description: Notices or rows of the source that could not be parsed.
+      - name: out_of_range_values
+        description: Published records whose amount is below zero or too large for a total.
+
+  - name: quality
+    description: >
+      One row per source and month of the landing files, also for months without one. The counts of
+      rows cover only files that state how many the source listed.
+    columns:
+      - name: source
+        description: ted, bzp, krs or eu_funds.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ted, bzp, eu_funds, krs]
+      - name: month
+        description: First day of the month that the files cover.
+        data_tests: [not_null]
+      - name: month_check
+        description: >
+          Check of the backfill: passed, accepted despite problems, or held; null when none was run.
+      - name: problems
+        description: What the check found, joined by semicolons; null when nothing.
+      - name: files
+        description: Landing files of the month.
+      - name: missing_days
+        description: >
+          Days without a file within the range that TED and BZP share; null outside it and for the
+          other sources.
+      - name: listed
+        description: >
+          What the source listed: notices of TED and BZP, rows of an EU Funds list, numbers of a KRS
+          file. Null when no file of the month states it.
+      - name: parsed
+        description: Listed items read without an error; null like listed.
+      - name: kept
+        description: >
+          Filtered rows of every kind without a masked party; a notice can give several. Null like
+          listed.
+      - name: masked
+        description: Filtered rows with a masked party; null like listed.
+      - name: dropped_malformed
+        description: Rows dropped because a party or a required field is missing; null like listed.
+      - name: dropped_pesel
+        description: >
+          Rows dropped for a personal number, now only KRS records; null like listed.
+      - name: dropped_mixed
+        description: >
+          Rows dropped for contact data or several parties in a name, now only KRS records; null
+          like listed.
+      - name: dropped_no_legal_form
+        description: >
+          Rows dropped because nothing proves a legal entity, now only KRS records; null like
+          listed.
+      - name: dropped_other
+        description: Rows dropped for any other reason, mostly of older filters; null like listed.
+      - name: errors
+        description: Listed items that could not be read; null like listed.
+      - name: uncounted_files
+        description: Files that do not state how many items the source listed.
+      - name: unreconciled_files
+        description: Files whose counts do not add up to what the source listed.
+      - name: older_filter_files
+        description: Files written under an earlier version of the privacy filter.
+      - name: records
+        description: Published awards or grants from the files; null when none, and for krs.
+      - name: value_empty_share
+        description: Share, 0 to 1, of records without a value.
+      - name: party_empty_share
+        description: Share of records without a winner or beneficiary name.
+      - name: cpv_empty_share
+        description: Share of records without a CPV code; null for eu_funds.
+      - name: date_empty_share
+        description: Share of records without a contract date or project start.
+      - name: linked_share
+        description: Share of records linked to a company by NIP or REGON.
+      - name: out_of_range
+        description: Records whose amount is below zero or too large for a total.

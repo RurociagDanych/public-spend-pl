@@ -72,6 +72,8 @@ def _dbt(
     arguments = [
         *(["--quiet"] if quiet else []),
         "build",
+        # Unit tests check the code on invented rows; the test suite runs them.
+        *("--exclude-resource-type", "unit_test"),
         *("--project-dir", str(PROJECT), "--profiles-dir", str(PROJECT)),
         *("--target-path", str(data_dir / "dbt" / "target")),
         *("--log-path", str(data_dir / "dbt" / "logs")),

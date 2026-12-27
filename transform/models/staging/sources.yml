@@ -1,0 +1,21 @@
+version: 2
+
+sources:
+  - name: landing
+    description: >
+      Filtered rows of each source as gzipped JSON lines. The macro landing() reads them; a source
+      without a file gives no rows instead of an error.
+    config:
+      meta:
+        # A quoted path, the argument of glob() and read_ndjson_objects(). The adapter puts the name
+        # in with str.format, so braces of the directory itself are doubled.
+        external_location: "'{{ var('landing') | replace(\"'\", \"''\") | replace('{', '{{') | replace('}', '}}') }}/{name}/*.jsonl.gz'"
+    tables:
+      - name: bzp
+        description: Notices, results and lot outcomes of Biuletyn Zamówień Publicznych, by day.
+      - name: eu_funds
+        description: Projects of the EU Funds lists, one file per published list.
+      - name: krs
+        description: Companies and lookups of the KRS register, by bulletin day or number range.
+      - name: ted
+        description: Awards of the Polish result notices in TED, by day.
