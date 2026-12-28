@@ -21,19 +21,20 @@ STEADY_DAYS_APART = 45
 STEADY_MAX_NOTICES = 6
 FORECAST_DAYS = 30
 
-AWARD_LIMIT_NOTE = (
-    "Kwotę powyżej 1 mld zł (250 mln w innej walucie) pokazujemy przy samym zamówieniu, ale nie "
-    "dodajemy jej do sum. Często to pomyłka w ogłoszeniu, a jedna taka kwota może przeważyć "
-    "wszystkie pozostałe. Jeśli umowa na taką kwotę jest prawdziwa, w sumie jej brakuje."
-)
-# What the sums of awards leave out, one rule per line; the data page holds them all.
+# What the sums of awards leave out, one rule per line; the quality page holds them all.
 AWARD_NOTES = (
-    AWARD_LIMIT_NOTE,
-    "W TED pomijamy umowy ramowe.",
+    "Bez kwot powyżej limitu: 1 mld zł, a w innej walucie 250 mln. Często to pomyłka w ogłoszeniu, "
+    "a jedna taka kwota może przeważyć wszystkie pozostałe. Jeśli umowa na taką kwotę jest "
+    "prawdziwa, w sumie jej brakuje.",
+    "Bez umów ramowych, bo podają pułap, a nie wydatek. W BZP pomijamy tylko te, których "
+    "oznaczenie odczytaliśmy. Wynik z BZP pobrany, zanim zaczęliśmy je czytać, może do czasu "
+    "ponownego pobrania wnosić do sum pułap.",
     "W TED tę samą kwotę podaną przy kilku wykonawcach jednej części liczymy raz, chyba że suma "
     "podana w ogłoszeniu wskazuje inaczej.",
-    "W BZP pomijamy tylko umowy ramowe, których oznaczenie odczytaliśmy; bez niego w sumie może "
-    "być pułap zamiast wydatku.",
+    "Umowę z TED podaną ponownie w późniejszym ogłoszeniu tego samego postępowania liczymy raz.",
+    "Ta sama umowa w TED i BZP liczy się w TED, o ile zgadzają się zamawiający, wykonawca, kwota "
+    "i data. Różnie opisane kopie zostają w obu źródłach, dlatego sum TED i BZP nie należy "
+    "dodawać do siebie.",
 )
 # What stands beside the sums themselves.
 SUM_NOTES = (
@@ -74,7 +75,7 @@ VALUE_STATUS = {
     "counted": "liczone do sumy",
     "framework": "umowa ramowa: pułap, nie wydatek",
     "out_of_range": "kwota nietypowa, może być pomyłką",
-    "joint_partner": "oferta wspólna, kwota przy innym wykonawcy",
+    "joint_partner": "oferta wspólna, kwota przy innym zamówieniu tej samej części",
     "repeated": "powtórzone w nowszym ogłoszeniu",
     "also_in_ted": "ta sama umowa jest też w TED",
     "same_amount": "ta sama kwota części także przy innej umowie",

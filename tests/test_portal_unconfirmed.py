@@ -109,13 +109,15 @@ def test_an_assumed_currency_is_said_at_its_award_only(publish):
     assert all((text.CURRENCY_ASSUMED in row) == ("100,00 zł" in row) for row in rows)
 
 
-def test_the_data_page_states_both_rules_and_what_stays_in_the_sums(publish):
+def test_the_data_page_says_how_to_read_a_doubtful_amount(publish):
     body = get(publish(), "/dane")[1]
     for words in (
-        *text.UNCONFIRMED_NOTES,
+        "mają dopisek „czeka na weryfikację”",
         text.UNCONFIRMED_CAVEAT,
-        "od 1 stycznia do 11 czerwca 2021 r. liczymy jako złote",
-        "Inne błędne kwoty poniżej limitu pozostają w sumach.",
+        "od 1 stycznia do 11 czerwca 2021 r. zwykle nie podają waluty",
+        "Zanim użyjesz kwoty, sprawdź ogłoszenie.",
     ):
         assert body.count(words) == 1, words
+    # The exact rules stand on the page of the list.
+    assert not any(note in body for note in text.UNCONFIRMED_NOTES)
     assert f'<a href="{PATH}">' in body

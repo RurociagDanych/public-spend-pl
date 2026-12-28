@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import unquote, urlsplit
 
-from public_spend.portal import comparison, layout, outcomes, text, unconfirmed
+from public_spend.portal import layout, outcomes, text, unconfirmed
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 
@@ -98,7 +98,7 @@ def _source(source: str, row: dict | None, contractors: bool) -> Html:
             ("Z nazwą ukrytą", text.number(row["masked_records"]) if contractors else None),
             ("Odrzucone przez filtr", text.number(row["dropped_by_filter"])),
             ("Nieczytelne", text.number(row["unreadable"])),
-            ("Powyżej limitu kwoty", text.number(row["out_of_range_values"])),
+            ("Kwoty nietypowe, często pomyłki", text.number(row["out_of_range_values"])),
         ]
     return tag(
         "div",
@@ -128,6 +128,33 @@ def _links(reader: Reader) -> Html:
             f"i {_share(grants['linked'], grants['n'])} projektów UE. "
             f"Rejestr w tym wydaniu liczy {text.number(companies)} podmiotów.",
         ),
+    )
+
+
+def _amounts() -> Html:
+    """What helps to read the amount of one award; the rules of the sums are on ``/jakosc``."""
+    return layout.notes(
+        "Kwota nietypowa, czyli powyżej 1 mld zł (250 mln w innej walucie) lub ujemna, to często "
+        "pomyłka w ogłoszeniu. Na stronie zamawiającego pokazujemy ją z dopiskiem.",
+        "Umowa ramowa podaje pułap, a nie wydatek. Jeśli nie odczytaliśmy jej oznaczenia, "
+        "dopisku może brakować.",
+        "W części wyników BZP z okresu od 1 października do 31 grudnia 2022 r. kwota straciła "
+        "przecinek. Gdy to dokładnie 100 razy cena wybranej oferty, pokazujemy tę cenę, "
+        "z dopiskiem przy zamówieniu.",
+        join(
+            "Wątpliwe kwoty z TED z wiosny 2026 r. i z BZP z jesieni 2022 r. mają dopisek „czeka "
+            f"na weryfikację”. {text.UNCONFIRMED_CAVEAT} Lista i zasady: ",
+            tag("a", unconfirmed.HEADING, href=unconfirmed.PATH),
+            ".",
+        ),
+        "Wyniki BZP z okresu od 1 stycznia do 11 czerwca 2021 r. zwykle nie podają waluty. "
+        "Przyjmujemy złote, z dopiskiem przy zamówieniu. Wyjątek to 15 ogłoszeń, w których "
+        "waluta jest niepewna.",
+        "Kwota oferty wspólnej stoi tylko przy jednym zamówieniu z danej części. Przy pozostałych "
+        "jest o tym dopisek.",
+        "Lista najnowszych zamówień nie podaje kwot nietypowych, pułapów oznaczonych umów "
+        "ramowych ani kwot, które czekają na weryfikację.",
+        "Inne kwoty też mogą być błędne. Zanim użyjesz kwoty, sprawdź ogłoszenie.",
     )
 
 
@@ -185,7 +212,6 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
     status = {row["source"]: row for row in reader.rows("select * from source_status")}
     if contractors:
         sources = tuple(_SOURCES)
-        joint = text.JOINT_NOTE + " W porównaniu z UZP liczą się raz."
         gaps = (
             "Podmiot bez formy prawnej w nazwie, którego źródło nie wskazuje jako publiczny, "
             "pokazujemy bez NIP i REGON, więc nie powiążemy go ze spółką.",
@@ -193,7 +219,6 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         )
     else:
         sources = text.TENDER_SOURCES
-        joint = "Kwota oferty wspólnej liczy się raz."
         gaps = (
             text.CONTRACTORS_LEFT_OUT,
             "Nie pokazujemy tytułów zamówień; treść jest w oficjalnym ogłoszeniu.",
@@ -219,34 +244,16 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         _heading("sumy"),
         tag(
             "p",
-            "Kwotę pokazujemy przy zamówieniu. Kwoty z wielu ogłoszeń dodajemy tylko "
-            f"{'na stronach spółek i ' if contractors else ''}w porównaniu ",
-            tag("a", comparison.HEADING, href=f"/jakosc#{comparison.ANCHOR}"),
-            ". Zasady tych sum:",
+            "Kwota przy zamówieniu pochodzi z ogłoszenia. Podajemy ją w walucie ogłoszenia, bez "
+            "przeliczania.",
         ),
-        layout.notes(
-            *text.AWARD_NOTES,
-            *(["Projekty UE: " + text.GRANT_LIMIT_NOTE] if contractors else []),
-            "W części wyników BZP z jesieni 2022 r. wartość umowy straciła przecinek i jest "
-            "100 razy za duża. Gdy ogłoszenie jest z okresu od 1 października do 31 grudnia "
-            "2022 r., a wartość umowy to dokładnie 100 razy cena wybranej oferty w tej samej "
-            "walucie, pokazujemy i liczymy tę cenę. Przy takim zamówieniu jest o tym dopisek.",
-            *text.UNCONFIRMED_NOTES,
-            join(
-                f"Takich kwot nie dodajemy do sum. {text.UNCONFIRMED_CAVEAT} Lista: ",
-                tag("a", unconfirmed.HEADING, href=unconfirmed.PATH),
-                ".",
-            ),
-            "Do 11 czerwca 2021 r. wyniki BZP zwykle podawały kwotę bez waluty. Kwoty bez waluty "
-            "z ogłoszeń od 1 stycznia do 11 czerwca 2021 r. liczymy jako złote, a przy zamówieniu "
-            "jest o tym dopisek. Bez waluty i poza sumami zostaje 15 ogłoszeń: 14 podaje szacunek "
-            "w innej walucie, a w jednym kwota przeczy szacunkowi.",
-            "Inne błędne kwoty poniżej limitu pozostają w sumach.",
-            joint,
-            "Ta sama umowa w TED i BZP liczy się w TED, o ile zgadzają się zamawiający, "
-            "wykonawca, kwota i data. Różnie opisane kopie zostają w obu źródłach, dlatego "
-            "sum TED i BZP nie należy dodawać do siebie.",
-            "Nie przeliczamy walut. Porównanie z UZP obejmuje tylko kwoty w złotych.",
+        _amounts(),
+        contractors
+        and tag(
+            "p",
+            "Sumy są tylko na stronach spółek i w porównaniu z UZP: ",
+            layout.rules_link(),
+            ".",
         ),
         _heading("laczenie"),
         tag(
@@ -307,8 +314,6 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         ),
         tag("h2", "Znane braki i skrzywienia"),
         layout.notes(
-            "Wynik z BZP pobrany, zanim zaczęliśmy czytać oznaczenie umowy ramowej, może do czasu "
-            "ponownego pobrania wnosić do sum pułap zamiast wydatku.",
             f"{text.SEAT_NOTE} Na stronie zamawiającego pokazujemy wartość, którą podaje co "
             "najmniej 90% jego zamówień z siedzibą, a gdy takiej nie ma, żadnej.",
             *gaps,

@@ -200,7 +200,8 @@ would be a guess and is not made.
 The portal adds up amounts of several notices in two places only: the comparison with the yearly
 reports of the public procurement office (UZP) at `/jakosc`, from `monthly_summary` in PLN, and the
 company page, which is hidden by default. The overview and the buyer page count awards, whatever the
-status of their amounts. These rules are those behind the sums:
+status of their amounts. `/jakosc` prints the rules beside the comparison; `/dane` says only how to
+read the amount of one award. These rules are those behind the sums:
 
 - Add up `summable_value` (`summable_eu_amount` for grants) only, and `summable_company_value` for
   a company, per currency. Nothing is

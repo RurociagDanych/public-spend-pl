@@ -85,7 +85,7 @@ def test_the_full_table_compares_five_measures(publish):
     period = "<dt>Okres wyników użytych w porównaniu</dt><dd>05.01.2024 - 18.12.2025</dd>"
     assert period in body
     assert "nie prognoza" in body and "bez TED" in body
-    assert "z wynikiem z okresu 05.01.2024 - 18.12.2025." in body
+    assert "Okres wyników wszystkich zamawiających: 05.01.2024 - 18.12.2025, " in body
     assert "jest średnią z ich median" in get(app, "/dane")[1]
     # How to read the sentence stands between it and the table.
     reading = body.index("Jak to czytać: jedna oferta znaczy, że nikt inny nie ubiegał się")

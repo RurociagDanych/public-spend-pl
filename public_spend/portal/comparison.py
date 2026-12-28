@@ -67,8 +67,25 @@ def _table(source: str, sums: dict[tuple[str, int], Decimal | None]) -> list[Htm
     ]
 
 
+def _rules(waiting: int, left_out: Decimal | None, contractors: bool) -> Html:
+    """Every rule of the sums; no other page repeats them."""
+    return layout.notes(
+        *text.AWARD_NOTES,
+        "Kwotę oferty wspólnej liczymy raz." + (f" {text.JOINT_NOTE}" if contractors else ""),
+        [
+            f"Wątpliwych kwot ({text.number(waiting)}) nie dodajemy: ",
+            tag("a", "lista", href=records.UNCONFIRMED),
+            ".",
+            left_out and f" W BZP za 2022 r. brakuje przez to {text.short_money(left_out)}.",
+        ],
+        "Porównanie z UZP obejmuje tylko kwoty w złotych. Innych walut nie przeliczamy.",
+        "Inne błędne kwoty poniżej limitu pozostają w sumach.",
+        *(["Projekty UE: " + text.GRANT_LIMIT_NOTE] if contractors else []),
+    )
+
+
 def section(reader: Reader, contractors: bool) -> Html:
-    """Both tables, then why they differ, what was repaired and what stays unexplained."""
+    """Both tables, then the rules, why UZP differs, what was repaired and what is unexplained."""
     sums = {
         (row["source"], row["year"]): row["value"]
         for row in reader.rows(
@@ -96,12 +113,13 @@ def section(reader: Reader, contractors: bool) -> Html:
             " (UZP).",
         ),
         [_table(source, sums) for source in _UZP],
-        tag("h3", "Różnice wynikające z zasad liczenia", class_="list"),
+        tag("h3", layout.RULES_HEADING, id=layout.RULES_ANCHOR, class_="list"),
+        _rules(found["waiting"], left_out, contractors),
+        tag("h3", "Co UZP liczy inaczej", class_="list"),
         layout.notes(
             "UZP liczy sprawozdania zamawiających: bez VAT, według roku umowy, razem z umowami "
             "ramowymi.",
-            "My liczymy ogłoszenia: według dnia publikacji i bez oznaczonych umów ramowych. Kwoty "
-            "w BZP często zawierają VAT.",
+            "My liczymy ogłoszenia według dnia publikacji. Kwoty w BZP często zawierają VAT.",
         ),
         tag("h3", "Co znaleźliśmy i zrobiliśmy", class_="list"),
         layout.notes(
@@ -109,13 +127,8 @@ def section(reader: Reader, contractors: bool) -> Html:
             f"({text.number(found['repaired'])}) zastąpiliśmy ceną wybranej oferty. W grudniu "
             "2026 r. obniżyło to sumę BZP za 2022 r. z 248,7 do 97,9 mld zł.",
             f"Początek 2021: zamówienia bez waluty ({text.number(found['assumed'])}) liczymy jako "
-            "złote.",
-            [
-                f"Wątpliwych kwot ({text.number(found['waiting'])}) nie dodajemy: ",
-                tag("a", "lista", href=records.UNCONFIRMED),
-                ".",
-                left_out and f" W BZP za 2022 r. to dalsze {text.short_money(left_out)} mniej.",
-            ],
+            "złote. Poza sumami zostaje 15 ogłoszeń bez waluty: 14 podaje szacunek w innej "
+            "walucie, a w jednym kwota przeczy szacunkowi.",
         ),
         tag("h3", "Czego nie umiemy wyjaśnić", class_="list"),
         layout.notes(

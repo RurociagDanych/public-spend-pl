@@ -16,7 +16,7 @@ STATUSES = {
     "counted": None,
     "framework": "umowa ramowa: pułap, nie wydatek",
     "out_of_range": "kwota nietypowa, może być pomyłką",
-    "joint_partner": "oferta wspólna, kwota przy innym wykonawcy",
+    "joint_partner": "oferta wspólna, kwota przy innym zamówieniu tej samej części",
     "repeated": "powtórzone w nowszym ogłoszeniu",
     "also_in_ted": "ta sama umowa jest też w TED",
     "same_amount": "ta sama kwota części także przy innej umowie",
@@ -171,6 +171,7 @@ def test_the_comparison_explains_itself_before_the_monthly_checks(publish):
     order = [
         'id="uzp">Sumy a sprawozdania UZP</h2>',
         'href="https://www.gov.pl/web/uzp/sprawozdania-o-funkcjonowaniu-systemu-zamowien',
+        'id="zasady" class="list">Zasady liczenia sum</h3>',
         "bez VAT, według roku umowy",
         "z 248,7 do 97,9 mld",
         "Początek 2021: zamówienia bez waluty",
@@ -181,7 +182,37 @@ def test_the_comparison_explains_itself_before_the_monthly_checks(publish):
     ]
     places = [body.index(part) for part in order]
     assert places == sorted(places)
-    assert '<a href="/jakosc#uzp">' in get(publish(), "/dane")[1]
+
+
+def test_each_rule_of_the_sums_stands_once_and_on_the_quality_page_only(publish):
+    app = publish()
+    quality, data = get(app, "/jakosc")[1], get(app, "/dane")[1]
+    contractors = text.CONTRACTORS_LEFT_OUT not in data
+    rules = quality.split('id="zasady"')[1].split("</ul>")[0]
+    for rule in (
+        *text.AWARD_NOTES,
+        "Umowę z TED podaną ponownie w późniejszym ogłoszeniu",
+        "Kwotę oferty wspólnej liczymy raz.",
+        "Wątpliwych kwot (0) nie dodajemy: ",
+        "Porównanie z UZP obejmuje tylko kwoty w złotych.",
+        "Inne błędne kwoty poniżej limitu pozostają w sumach.",
+    ):
+        assert rules.count(rule) == quality.count(rule) == 1 and rule not in data, rule
+    for rule in (text.JOINT_NOTE, text.GRANT_LIMIT_NOTE):
+        assert rules.count(rule) == quality.count(rule) == int(contractors), rule
+        assert rule not in data, rule
+    assert data.count('<a href="/jakosc#zasady">Zasady liczenia sum</a>') == int(contractors)
+
+
+def test_the_data_page_has_no_word_on_sums_while_contractors_are_hidden(tmp_path):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS)
+    body = get(Portal(path, contractors=False), "/dane")[1]
+    words = " ".join(re.sub("<[^>]*>", " ", body).split())
+    assert "Jak traktujemy kwoty" in words
+    # The first note explains the label of the source facts.
+    assert "Kwoty nietypowe, często pomyłki" in words and "Kwota nietypowa, czyli" in words
+    assert not re.search(r"\bsum|dodajemy|liczymy raz|limit", words, re.IGNORECASE)
 
 
 def test_the_numbers_of_the_explanation_come_from_the_data(publish):
@@ -199,8 +230,8 @@ def test_the_numbers_of_the_explanation_come_from_the_data(publish):
     body = re.sub("<[^>]*>", "", get(publish(award=awards, monthly_summary=months), "/jakosc")[1])
     assert "100 razy za wysokie (2) zastąpiliśmy" in body and "bez waluty (3) liczymy" in body
     waiting = "Wątpliwych kwot (4) nie dodajemy: lista."
-    assert f"{waiting} W BZP za 2022 r. to dalsze 4,0 mld zł mniej." in body
-    assert "to dalsze" not in get(publish(), "/jakosc")[1]
+    assert f"{waiting} W BZP za 2022 r. brakuje przez to 4,0 mld zł." in body
+    assert "brakuje przez to" not in get(publish(), "/jakosc")[1]
 
 
 def test_the_three_figures_of_a_year_fit_a_phone():

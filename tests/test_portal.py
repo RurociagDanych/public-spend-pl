@@ -178,7 +178,7 @@ def test_company_totals_leave_out_joint_bids_frameworks_and_links_by_name(portal
     _, body, _ = get(portal, f"/firmy/{KRS}")
     assert "2 700,00 zł" in body and "W sumie: 27 z 29 zamówień" in body
     assert "zamówienia z ofert wspólnych: 1" in body
-    assert text.JOINT_NOTE in get(portal, "/dane")[1]
+    assert text.JOINT_NOTE in get(portal, "/jakosc")[1]
     assert "https://ted.europa.eu/pl/notice/-/detail/29-2026" in body
     assert "Alfa <" not in body
 
@@ -254,14 +254,16 @@ def test_a_chart_of_one_award_has_whole_labels(tmp_path):
     assert '<p class="figure">1 zamówienie</p>' in front
 
 
-def test_the_sums_of_a_company_carry_two_short_notes_and_the_data_page_every_rule(portal):
+def test_the_sums_of_a_company_carry_two_short_notes_and_lead_to_every_rule(portal):
     _, body, _ = get(portal, f"/firmy/{KRS}")
     short = "".join(f"<li>{note}</li>" for note in text.SUM_NOTES)
+    rules = '<li><a href="/jakosc#zasady">Zasady liczenia sum</a></li>'
     link = '<li><a href="/dane#sumy">Jak traktujemy kwoty</a></li>'
-    assert body.count(f'<ul class="notes">{short}{link}</ul>') == 1
+    assert body.count(f'<ul class="notes">{short}{rules}{link}</ul>') == 1
     assert not any(note in body for note in text.AWARD_NOTES)
-    _, data, _ = get(portal, "/dane")
-    assert [data.count(f"<li>{note}</li>") for note in text.AWARD_NOTES] == [1] * 4
+    _, quality, _ = get(portal, "/jakosc")
+    assert [quality.count(f"<li>{note}</li>") for note in text.AWARD_NOTES] == [1] * 5
+    assert quality.count(' id="zasady"') == quality.count(' id="uzp"') == 1
 
 
 @pytest.mark.parametrize("contractors", [False, True])
@@ -270,8 +272,8 @@ def test_the_data_page_keeps_every_caveat_moved_there(tmp_path, contractors):
     _publish(path, ROWS)
     body = get(Portal(path, contractors=contractors), "/dane")[1]
     for caveat in (
-        "sum TED i BZP nie należy dodawać do siebie",
-        "Nie przeliczamy walut",
+        "w walucie ogłoszenia, bez przeliczania",
+        "Kwota oferty wspólnej stoi tylko przy jednym zamówieniu z danej części",
         "pułap, czyli najwyższą kwotę, a nie wydatek",
         outcomes.SIMILAR_NOTE,
         outcomes.AVERAGE_NOTE,
@@ -284,9 +286,7 @@ def test_the_data_page_keeps_every_caveat_moved_there(tmp_path, contractors):
         "może jeszcze wzrosnąć",
     ):
         assert body.count(caveat) == 1, caveat
-    assert (text.PRIVACY_NOTE in body) == (text.GRANT_LIMIT_NOTE in body) == contractors
-    joint = "liczą się raz" if contractors else "Kwota oferty wspólnej liczy się raz"
-    assert joint in body
+    assert (text.PRIVACY_NOTE in body) == contractors
 
 
 @pytest.mark.parametrize("contractors", [False, True])

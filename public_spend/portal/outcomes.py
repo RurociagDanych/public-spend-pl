@@ -276,8 +276,9 @@ def _scope_note(reader: Reader) -> str:
         "select min(first_result_on) as first, max(last_result_on) as last from buyer_outcome"
     )
     return (
-        "Tylko krajowe przetargi (BZP), bez TED, z wynikiem z okresu "
-        f"{text.day(found['first'])} - {text.day(found['last'])}."
+        "Tylko krajowe przetargi (BZP), bez TED. Okres wyników wszystkich zamawiających: "
+        f"{text.day(found['first'])} - {text.day(found['last'])}, a tego zamawiającego: na górze "
+        "strony."
     )
 
 

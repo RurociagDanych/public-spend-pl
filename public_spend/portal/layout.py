@@ -28,11 +28,19 @@ METHOD = {
     "powtorki": "Jak szukamy powtórek i stałych zakupów",
     "prywatnosc": "Prywatność",
 }
+# The section of the quality page with the rules of all sums.
+RULES_ANCHOR = "zasady"
+RULES_HEADING = "Zasady liczenia sum"
 
 
 def method_link(anchor: str) -> Html:
     """The link to a section of the data page, in the words of its heading."""
     return tag("a", METHOD[anchor], href=f"/dane#{anchor}")
+
+
+def rules_link() -> Html:
+    """The link to the rules of the sums, in the words of their heading."""
+    return tag("a", RULES_HEADING, href=f"/jakosc#{RULES_ANCHOR}")
 
 
 def stale_sources(status: list[dict], today: date, shown: set[str]) -> list[str]:
@@ -107,7 +115,7 @@ def page(title: str, path: str, *body: object, contractors: bool, stale: list[st
                     ),
                     tag(
                         "p",
-                        tag("a", "Źródła, zasady liczenia i zgłaszanie błędów", href="/dane"),
+                        tag("a", "Źródła, metoda i zgłaszanie błędów", href="/dane"),
                         ". Bez ciasteczek i śledzenia.",
                     ),
                     class_="wrap",
@@ -155,8 +163,8 @@ def notes(*lines: object) -> Html:
 
 
 def sum_notes() -> Html:
-    """What a reader must know beside the sums of a company, and the link to all the rules."""
-    return notes(*text.SUM_NOTES, method_link("sumy"))
+    """What a reader must know beside the sums of a company, and the links to all the rules."""
+    return notes(*text.SUM_NOTES, rules_link(), method_link("sumy"))
 
 
 def _breakable(amount: str) -> str:
