@@ -2,11 +2,16 @@ version: 2
 
 models:
   - name: int_award_buyer
-    description: One row per staged award row with the key of its buyer.
+    description: >
+      One row per staged award row with the key of its buyer. The only place that joins a row without
+      a NIP to one, by REGON or else by name and town.
     columns:
       - name: row_key
         data_tests: [not_null, unique]
       - name: buyer_id
+        data_tests: [not_null]
+      - name: states_nip
+        description: The notice gives the NIP itself; false when the row was joined to it.
         data_tests: [not_null]
   - name: int_buyer_seat
     description: >
@@ -39,7 +44,7 @@ models:
   - name: int_bzp_notice
     description: >
       One row per BZP contract notice without its version: content of the newest version, day of the
-      earliest.
+      earliest. The buyer is the stated NIP or null: a notice is never joined by name.
     columns:
       - name: notice_key
         data_tests: [not_null, unique]
@@ -189,12 +194,16 @@ models:
         description: The most frequent spelling in its notices.
       - name: nip
         description: >
-          Tax number, stated or known through the REGON; null when neither gives one. Units that
-          publish under one NIP are one buyer.
+          Tax number, stated or known through the REGON or through name and town; null when none
+          gives one. Units that publish under one NIP are one buyer.
       - name: regon
-        description: Statistical number; the highest one when its notices give several.
+        description: >
+          Statistical number; the highest one when its notices give several. Notices that state the
+          NIP go before those joined to it.
       - name: krs
-        description: Linked company; null when none or more than one fits.
+        description: >
+          Linked company; null when none or more than one fits. Notices joined by name and town do
+          not count.
         data_tests:
           - relationships:
               arguments:

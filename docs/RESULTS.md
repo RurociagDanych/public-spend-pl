@@ -20,7 +20,7 @@ export PUBLIC_SPEND_DATA_DIR=<data-directory>
 
 - 2.07 million awards from BZP and TED since 2021.
 - 1.5 million lot results from BZP since 2021. Only BZP has them.
-- 28,851 buyers in the portal.
+- 24,457 buyers in the portal.
 
 ```sh
 uv run python - <<'EOF'

@@ -229,6 +229,21 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
             "Nie przeliczamy walut. Sumy na stronie głównej obejmują tylko kwoty w złotych, a na "
             "stronie zamawiającego każda waluta ma własną sumę.",
         ),
+        _heading("laczenie"),
+        tag(
+            "p",
+            "Wiele ogłoszeń, głównie w TED, nie podaje numeru NIP zamawiającego. Zamówienie bez "
+            "NIP dopisujemy do zamawiającego z tym samym numerem REGON, a jeśli to się nie uda, "
+            "z tą samą nazwą i miejscowością. Robimy to tylko wtedy, gdy ogłoszenia, które podają "
+            "NIP przy tym numerze REGON albo przy tej nazwie i miejscowości, podają zawsze ten "
+            "sam. Wielkość liter i zapis formy prawnej, na przykład „sp. z o.o.”, nie mają "
+            "znaczenia. Pojedyncze zamówienie może przez to trafić do niewłaściwego zamawiającego.",
+        ),
+        layout.notes(
+            "Osobno zostają wpisy bez miejscowości, wpisy, których nazwa i miejscowość pasują do "
+            "kilku numerów NIP albo kilku województw, oraz wpisy z innym numerem REGON. Dlatego "
+            "jeden urząd nadal może mieć kilka wpisów.",
+        ),
         _heading("porownanie"),
         tag(
             "p",

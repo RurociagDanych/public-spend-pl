@@ -1,0 +1,216 @@
+version: 2
+
+# Which award rows are one buyer, see docs/DATA_MODEL.md. A row states only the columns its case
+# needs; the others are null.
+unit_tests:
+  - name: buyer_joined_by_name_and_town
+    description: >
+      A row without a NIP takes the one NIP stated with its name and town, unless its REGON
+      contradicts. Each name is one case; the rows of the NIP are in the other source or file.
+    model: int_award_buyer
+    given:
+      - input: ref('stg_bzp_award')
+        rows:
+          - {row_id: 'joined:1', buyer_name: Szpital Testowy, buyer_nip: '1', buyer_locality: Testowo}
+          - {row_id: 'spelling:1', buyer_name: Zakład Testowy Sp. z o.o., buyer_nip: '2', buyer_locality: Łąka}
+          - {row_id: 'two:1', buyer_name: Szkoła Testowa, buyer_nip: '3', buyer_locality: Testowo}
+          - {row_id: 'two:2', buyer_name: Szkoła Testowa, buyer_nip: '4', buyer_locality: Testowo}
+          - {row_id: 'regon:1', buyer_name: Muzeum Testowe, buyer_nip: '5', buyer_regon: '990000001', buyer_locality: Testowo}
+          # The REGON of a NIP counts under whatever name it is stated.
+          - {row_id: 'elsewhere:1', buyer_name: Teatr Testowy, buyer_nip: '6', buyer_locality: Testowo}
+          - {row_id: 'elsewhere:2', buyer_name: Teatr Dawny, buyer_nip: '6', buyer_regon: '990000006', buyer_locality: Inne}
+          - {row_id: 'blank:1', buyer_name: Gmina Testowa, buyer_nip: '7', buyer_locality: ' '}
+          - {row_id: 'blank:2', buyer_name: Gmina Testowa, buyer_nip: '7'}
+          - {row_id: 'masked:1', buyer_name: '[masked]', buyer_nip: '8', buyer_locality: Testowo}
+          - {row_id: 'nameless:1', buyer_nip: '9', buyer_locality: Testowo}
+          - {row_id: 'nameless:2', buyer_name: '""', buyer_nip: '9', buyer_locality: Testowo}
+      - input: ref('stg_ted_award')
+        rows:
+          - {row_id: 'joined:3', buyer_name: Szpital Testowy, buyer_locality: Testowo}
+          # The NIP states no REGON, so nothing contradicts this one.
+          - {row_id: 'joined:4', buyer_name: Szpital Testowy, buyer_regon: '990000009', buyer_locality: Testowo}
+          # One name entry is split by the town of its rows.
+          - {row_id: 'joined:5', buyer_name: Szpital Testowy, buyer_locality: Inne}
+          - {row_id: 'joined:6', buyer_name: Szpital Testowy}
+          - {row_id: 'joined:7', buyer_name: Szpital Testowy, buyer_locality: ' '}
+          - {row_id: 'spelling:3', buyer_name: ZAKŁAD TESTOWY SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ, buyer_locality: ' ŁĄKA '}
+          - {row_id: 'two:3', buyer_name: Szkoła Testowa, buyer_locality: Testowo}
+          - {row_id: 'regon:3', buyer_name: Muzeum Testowe, buyer_regon: '990000002', buyer_locality: Testowo}
+          - {row_id: 'regon:4', buyer_name: Muzeum Testowe, buyer_regon: '99000000100012', buyer_locality: Testowo}
+          - {row_id: 'elsewhere:3', buyer_name: Teatr Testowy, buyer_regon: '990000007', buyer_locality: Testowo}
+          - {row_id: 'blank:3', buyer_name: Gmina Testowa, buyer_locality: ' '}
+          - {row_id: 'blank:4', buyer_name: Gmina Testowa}
+          - {row_id: 'masked:3', buyer_name: '[masked]', buyer_locality: Testowo}
+          - {row_id: 'nameless:3', buyer_name: '""', buyer_regon: '990000008', buyer_locality: Testowo}
+    expect:
+      # A name: id is the md5 of the canonical name.
+      rows:
+        - {row_key: 'bzp:joined:1', buyer_id: 'nip:1', nip: '1', states_nip: true}
+        - {row_key: 'ted:joined:3', buyer_id: 'nip:1', nip: '1', states_nip: false}
+        - {row_key: 'ted:joined:4', buyer_id: 'nip:1', nip: '1', states_nip: false}
+        - {row_key: 'ted:joined:5', buyer_id: 'name:85194bcfbed87e0d0fd67d6a8245a0c9', nip: null, states_nip: false}
+        - {row_key: 'ted:joined:6', buyer_id: 'name:85194bcfbed87e0d0fd67d6a8245a0c9', nip: null, states_nip: false}
+        - {row_key: 'ted:joined:7', buyer_id: 'name:85194bcfbed87e0d0fd67d6a8245a0c9', nip: null, states_nip: false}
+        - {row_key: 'bzp:spelling:1', buyer_id: 'nip:2', nip: '2', states_nip: true}
+        - {row_key: 'ted:spelling:3', buyer_id: 'nip:2', nip: '2', states_nip: false}
+        - {row_key: 'bzp:two:1', buyer_id: 'nip:3', nip: '3', states_nip: true}
+        - {row_key: 'bzp:two:2', buyer_id: 'nip:4', nip: '4', states_nip: true}
+        - {row_key: 'ted:two:3', buyer_id: 'name:77e12d2ff089ea1a01028efc897e79c1', nip: null, states_nip: false}
+        - {row_key: 'bzp:regon:1', buyer_id: 'nip:5', nip: '5', states_nip: true}
+        - {row_key: 'ted:regon:3', buyer_id: 'regon:990000002', nip: null, states_nip: false}
+        - {row_key: 'ted:regon:4', buyer_id: 'nip:5', nip: '5', states_nip: false}
+        - {row_key: 'bzp:elsewhere:1', buyer_id: 'nip:6', nip: '6', states_nip: true}
+        - {row_key: 'bzp:elsewhere:2', buyer_id: 'nip:6', nip: '6', states_nip: true}
+        - {row_key: 'ted:elsewhere:3', buyer_id: 'regon:990000007', nip: null, states_nip: false}
+        - {row_key: 'bzp:blank:1', buyer_id: 'nip:7', nip: '7', states_nip: true}
+        - {row_key: 'bzp:blank:2', buyer_id: 'nip:7', nip: '7', states_nip: true}
+        - {row_key: 'ted:blank:3', buyer_id: 'name:27aae603783dca5a0d89cf253ff85b95', nip: null, states_nip: false}
+        - {row_key: 'ted:blank:4', buyer_id: 'name:27aae603783dca5a0d89cf253ff85b95', nip: null, states_nip: false}
+        - {row_key: 'bzp:masked:1', buyer_id: masked, nip: '8', states_nip: true}
+        - {row_key: 'ted:masked:3', buyer_id: masked, nip: null, states_nip: false}
+        - {row_key: 'bzp:nameless:1', buyer_id: 'nip:9', nip: '9', states_nip: true}
+        - {row_key: 'bzp:nameless:2', buyer_id: 'nip:9', nip: '9', states_nip: true}
+        - {row_key: 'ted:nameless:3', buyer_id: 'regon:990000008', nip: null, states_nip: false}
+
+  - name: buyer_joins_do_not_chain
+    description: >
+      A NIP given by the REGON is no stated one: it neither joins a further name nor makes a second
+      NIP of a name and town. A REGON known to one NIP goes before the name.
+    model: int_award_buyer
+    given:
+      - input: ref('stg_bzp_award')
+        rows:
+          - {row_id: 'f:1', buyer_name: Szpital Testowy, buyer_nip: '1', buyer_regon: '990000001', buyer_locality: Testowo}
+          - {row_id: 'f:2', buyer_name: Klinika Testowa, buyer_nip: '2', buyer_locality: Testowo}
+      - input: ref('stg_ted_award')
+        rows:
+          - {row_id: 'f:3', buyer_name: Lecznica Testowa, buyer_regon: '990000001', buyer_locality: Testowo}
+          - {row_id: 'f:4', buyer_name: Lecznica Testowa, buyer_locality: Testowo}
+          - {row_id: 'f:5', buyer_name: Klinika Testowa, buyer_regon: '990000001', buyer_locality: Testowo}
+          - {row_id: 'f:6', buyer_name: Klinika Testowa, buyer_locality: Testowo}
+    expect:
+      rows:
+        - {row_key: 'bzp:f:1', buyer_id: 'nip:1'}
+        - {row_key: 'bzp:f:2', buyer_id: 'nip:2'}
+        - {row_key: 'ted:f:3', buyer_id: 'nip:1'}
+        - {row_key: 'ted:f:4', buyer_id: 'name:2c44681a96d4ceb06b9d8b511b777cae'}
+        - {row_key: 'ted:f:5', buyer_id: 'nip:1'}
+        - {row_key: 'ted:f:6', buyer_id: 'nip:2'}
+
+  - name: buyer_is_not_joined_across_voivodeships
+    description: >
+      Villages share names, so a name and town stated in two voivodeships join nothing, whether the
+      second one stands with the NIP or not.
+    model: int_award_buyer
+    given:
+      - input: ref('stg_bzp_award')
+        rows:
+          - {row_id: 'f:1', buyer_name: Szkoła Testowa, buyer_nip: '1', buyer_locality: Testowo, buyer_voivodeship: śląskie}
+          - {row_id: 'f:2', buyer_name: Szkoła Testowa, buyer_regon: '990000002', buyer_locality: Testowo, buyer_voivodeship: mazowieckie}
+          - {row_id: 'f:3', buyer_name: Szpital Testowy, buyer_nip: '3', buyer_locality: Testowo, buyer_voivodeship: śląskie}
+          - {row_id: 'f:4', buyer_name: Szpital Testowy, buyer_locality: Testowo, buyer_voivodeship: śląskie}
+      - input: ref('stg_ted_award')
+        rows:
+          - {row_id: 'f:5', buyer_name: Szkoła Testowa, buyer_locality: Testowo}
+          - {row_id: 'f:6', buyer_name: Szpital Testowy, buyer_locality: Testowo}
+    expect:
+      rows:
+        - {row_key: 'bzp:f:1', buyer_id: 'nip:1'}
+        - {row_key: 'bzp:f:2', buyer_id: 'regon:990000002'}
+        - {row_key: 'ted:f:5', buyer_id: 'name:77e12d2ff089ea1a01028efc897e79c1'}
+        - {row_key: 'bzp:f:3', buyer_id: 'nip:3'}
+        - {row_key: 'bzp:f:4', buyer_id: 'nip:3'}
+        - {row_key: 'ted:f:6', buyer_id: 'nip:3'}
+
+  # The same rows in two orders give the same buyers.
+  - name: buyer_does_not_depend_on_row_order
+    description: Rows without a NIP first, the two NIPs of one name last.
+    model: int_award_buyer
+    given:
+      - input: ref('stg_bzp_award')
+        rows:
+          - {row_id: 'f:1', buyer_name: Szpital Testowy, buyer_locality: Testowo}
+          - {row_id: 'f:2', buyer_name: Szkoła Testowa, buyer_locality: Testowo}
+          - {row_id: 'f:3', buyer_name: Szpital Testowy, buyer_nip: '1', buyer_locality: Testowo}
+          - {row_id: 'f:4', buyer_name: Szkoła Testowa, buyer_nip: '3', buyer_locality: Testowo}
+          - {row_id: 'f:5', buyer_name: Szkoła Testowa, buyer_nip: '2', buyer_locality: Testowo}
+      - input: ref('stg_ted_award')
+        rows: []
+    expect: &ordered
+      rows:
+        - {row_key: 'bzp:f:1', buyer_id: 'nip:1'}
+        - {row_key: 'bzp:f:2', buyer_id: 'name:77e12d2ff089ea1a01028efc897e79c1'}
+        - {row_key: 'bzp:f:3', buyer_id: 'nip:1'}
+        - {row_key: 'bzp:f:4', buyer_id: 'nip:3'}
+        - {row_key: 'bzp:f:5', buyer_id: 'nip:2'}
+
+  - name: buyer_does_not_depend_on_row_order_reversed
+    description: The same rows the other way round.
+    model: int_award_buyer
+    given:
+      - input: ref('stg_bzp_award')
+        rows:
+          - {row_id: 'f:5', buyer_name: Szkoła Testowa, buyer_nip: '2', buyer_locality: Testowo}
+          - {row_id: 'f:4', buyer_name: Szkoła Testowa, buyer_nip: '3', buyer_locality: Testowo}
+          - {row_id: 'f:3', buyer_name: Szpital Testowy, buyer_nip: '1', buyer_locality: Testowo}
+          - {row_id: 'f:2', buyer_name: Szkoła Testowa, buyer_locality: Testowo}
+          - {row_id: 'f:1', buyer_name: Szpital Testowy, buyer_locality: Testowo}
+      - input: ref('stg_ted_award')
+        rows: []
+    expect: *ordered
+
+  - name: buyer_keeps_the_regon_of_its_nip
+    description: The REGON of a joined row shows only when no row with the NIP states one.
+    model: buyer
+    given:
+      - input: ref('int_award_buyer')
+        rows:
+          - {source: bzp, row_id: 'f:1', buyer_id: 'nip:1', name: Szpital Testowy, nip: '1', states_nip: true, regon: '990000001'}
+          - {source: ted, row_id: 'f:2', buyer_id: 'nip:1', name: Szpital Testowy, nip: '1', states_nip: false, regon: '99000000100012'}
+          - {source: bzp, row_id: 'f:3', buyer_id: 'nip:2', name: Muzeum Testowe, nip: '2', states_nip: true}
+          - {source: ted, row_id: 'f:4', buyer_id: 'nip:2', name: Muzeum Testowe, nip: '2', states_nip: false, regon: '990000002'}
+          - {source: ted, row_id: 'f:5', buyer_id: 'regon:990000003', name: Teatr Testowy, states_nip: false, regon: '990000003'}
+      - input: ref('party_link')
+        rows: []
+      - input: ref('award')
+        rows: []
+      - input: ref('int_buyer_seat')
+        rows: []
+    expect:
+      rows:
+        - {buyer_id: 'nip:1', nip: '1', regon: '990000001'}
+        - {buyer_id: 'nip:2', nip: '2', regon: '990000002'}
+        - {buyer_id: 'regon:990000003', nip: null, regon: '990000003'}
+
+  - name: buyer_keeps_the_company_of_its_nip
+    description: >
+      A row joined by name and town says nothing about the company. One joined by a REGON that is
+      stated with the NIP does, and so does any row of a buyer without a NIP.
+    model: buyer
+    given:
+      - input: ref('int_award_buyer')
+        rows:
+          - {source: bzp, row_id: 'f:1', buyer_id: 'nip:1', name: Szpital Testowy, nip: '1', states_nip: true}
+          - {source: ted, row_id: 'f:2', buyer_id: 'nip:1', name: Szpital Testowy, nip: '1', states_nip: false, regon: '990000001'}
+          - {source: bzp, row_id: 'f:3', buyer_id: 'nip:2', name: Muzeum Testowe, nip: '2', states_nip: true}
+          - {source: ted, row_id: 'f:4', buyer_id: 'nip:2', name: Muzeum Testowe, nip: '2', states_nip: false, regon: '990000002'}
+          - {source: bzp, row_id: 'f:5', buyer_id: 'nip:3', name: Zakład Testowy, nip: '3', states_nip: true, regon: '990000003'}
+          - {source: ted, row_id: 'f:6', buyer_id: 'nip:3', name: Zakład Testowy, nip: '3', states_nip: false, regon: '990000003'}
+          - {source: ted, row_id: 'f:7', buyer_id: 'regon:990000004', name: Teatr Testowy, states_nip: false, regon: '990000004'}
+      - input: ref('party_link')
+        rows:
+          - {party_id: 'bzp:award:buyer:f:1', confirmed_krs: '0009000001'}
+          - {party_id: 'ted:award:buyer:f:2', confirmed_krs: '0009000002'}
+          - {party_id: 'ted:award:buyer:f:4', confirmed_krs: '0009000002'}
+          - {party_id: 'ted:award:buyer:f:6', confirmed_krs: '0009000003'}
+          - {party_id: 'ted:award:buyer:f:7', confirmed_krs: '0009000004'}
+      - input: ref('award')
+        rows: []
+      - input: ref('int_buyer_seat')
+        rows: []
+    expect:
+      rows:
+        - {buyer_id: 'nip:1', krs: '0009000001'}
+        - {buyer_id: 'nip:2', krs: null}
+        - {buyer_id: 'nip:3', krs: '0009000003'}
+        - {buyer_id: 'regon:990000004', krs: '0009000004'}

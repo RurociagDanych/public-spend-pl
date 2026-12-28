@@ -136,7 +136,8 @@ means and which rows are left out. Internal models have one line each there or i
 
 The [rules for totals](#rules-for-totals) and the lots of a BZP procedure have dbt unit tests on
 invented rows, in `transform/models/marts/unit_tests.yml`; those for the seat of a buyer
-are in `unit_tests_seat.yml` and those for returns and yearly purchases in
+are in `unit_tests_seat.yml`, those for its [entries](#one-buyer-in-several-entries) in
+`unit_tests_buyer.yml` and those for returns and yearly purchases in
 `unit_tests_recurrence.yml` beside it. They check code, not data, so a build
 leaves them out. The test suite runs them against the database of its artificial build:
 
@@ -232,9 +233,35 @@ would be a guess and is not made.
 - Only NIP and REGON links are published. The `*_probable_krs` columns stay empty while
   `show_probable_links` in `transform/dbt_project.yml` is false. Turn it on only after the full
   KRS run: the portal then lists those links apart, labelled, outside every total.
-- A buyer is its NIP; a REGON seen with one NIP only counts as that NIP; without a number it is
+- A buyer is its NIP, found by the [rules below](#one-buyer-in-several-entries), else its REGON, else
   its name. All masked buyers are one buyer, `masked`. Units that publish under one NIP are one buyer.
 - Months are those of publication for awards and of the project start for grants.
+
+## One buyer in several entries
+
+Many notices, most of them in TED, state no NIP of the buyer. `int_award_buyer` gives such an award
+row a NIP in two steps:
+
+1. By REGON, when all rows with this REGON that state a NIP state the same one.
+2. Else by name and town, when all rows with both that state a NIP state the same one. Names are
+   compared without case, punctuation and the spelling of the legal form, towns without case and
+   outer spaces. When the row states a REGON and the rows that state the NIP do too, the first nine
+   digits of one must agree; the other five only name a local unit.
+
+- Both steps read stated numbers only, never a NIP that the other step gave, so joins do not chain.
+- A masked name, a missing name or a missing town never joins. The town is that of the row: of the
+  rows known by one name only, some can join and the others stay.
+- Entries stay apart without a town, with several NIPs or voivodeships for the name and town, or with
+  another REGON. TED states no voivodeship.
+- It is a rule and no proof: two institutions of one name and town, of which only one states its NIP,
+  become one buyer.
+- `buyer.regon` is taken from the rows that state the NIP when one of them gives any. `buyer.krs` never
+  comes from a row joined by name and town, unless its REGON is stated with the NIP too.
+- A contract notice is known by its stated NIP only and is never joined. Every joined NIP is stated by
+  an award row, so outcomes, returns and the calendar cover the same buyers with and without step 2.
+- The ids `regon:` and `name:` of joined rows disappear. The portal redirects an old `regon:` address
+  when exactly one buyer has that REGON, or else its first nine digits; an old `name:` address is
+  not found.
 
 ## Seat of a buyer
 

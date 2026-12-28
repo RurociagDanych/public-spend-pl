@@ -17,7 +17,7 @@ bulletin of public tenders and TED the EU one. A lot is a part of a tender award
 code is the EU code for what is bought.
 
 - **Size since 2021:** 2.07 million awards from BZP and TED, 1.5 million lot results from BZP (only
-  BZP has them), 28,851 buyers in the portal.
+  BZP has them), 24,457 buyers in the portal.
 - **What comes back** (BZP, results of the last 36 months). The same buyer announces the same CPV code
   again within 90 days, which does not prove that it is the same purchase:
   - after all offers were over budget: 77% (17,948 of 23,373);

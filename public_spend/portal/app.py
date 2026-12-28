@@ -41,6 +41,7 @@ SECURITY_HEADERS = [
 ]
 _STATUS = {
     200: "200 OK",
+    308: "308 Permanent Redirect",
     400: "400 Bad Request",
     404: "404 Not Found",
     405: "405 Method Not Allowed",
@@ -66,6 +67,25 @@ def _name(reader: Reader, table: str, key: str, value: str) -> str | None:
     return row and row["name"]
 
 
+class _Moved(Exception):
+    """The page has another address now, given as the only argument."""
+
+
+def _joined_buyer(reader: Reader, buyer_id: str) -> str | None:
+    """The one buyer that holds the REGON of an old ``regon:`` id, else None."""
+    kind, _, regon = buyer_id.partition(":")
+    if kind != "regon":
+        return None
+    # A buyer shows one REGON, which can be that of the institution or of one of its local units.
+    rows = reader.rows(
+        "select buyer_id, regon from buyer where left(regon, 9) = left(?, 9) and name <> ?",
+        regon,
+        MASKED,
+    )
+    found = [row for row in rows if row["regon"] == regon] or rows
+    return found[0]["buyer_id"] if len(found) == 1 else None
+
+
 class Portal:
     """The application over one published file."""
 
@@ -84,8 +104,12 @@ class Portal:
 
     def __call__(self, environ: dict, start_response: Callable) -> Iterable[bytes]:
         """Answer one request. Nothing about the visitor or the query is logged."""
+        location = None
         try:
             status, kind, text = self._answer(environ)
+        except _Moved as moved:
+            location = moved.args[0]
+            status, kind, text = 308, _HTML, ""
         except Unavailable:
             status, kind, text = self._error(
                 503,
@@ -112,6 +136,8 @@ class Portal:
         ]
         if status == 405:
             headers.append(("Allow", "GET, HEAD"))
+        if location:
+            headers.append(("Location", location))
         start_response(_STATUS[status], headers)
         return [] if environ["REQUEST_METHOD"] == "HEAD" else [body]
 
@@ -171,6 +197,8 @@ class Portal:
                 title = _name(reader, "buyer", "buyer_id", buyer_id[1]) or "Zamawiający"
                 section = "/zamawiajacy"
                 body = buyer(reader, buyer_id[1], lists, self.today(), self.contractors)
+                if body is None and (joined := _joined_buyer(reader, buyer_id[1])):
+                    raise _Moved(f"/zamawiajacy/{joined}")
                 # How procedures end is always about BZP, also when there is nothing to show.
                 shown = {"bzp"} | _sources(reader, "buyer_id", buyer_id[1])
         if body is None:
@@ -179,10 +207,13 @@ class Portal:
         document = layout.page(title, section, body, contractors=self.contractors, stale=stale)
         return 200, _HTML, document
 
-    def _error(self, status: int, heading: str, explanation: str) -> tuple[int, str, str]:
+    def _error(
+        self, status: int, heading: str, explanation: str, search_form: Html | None = None
+    ) -> tuple[int, str, str]:
         body = join(
             tag("h1", heading),
             layout.empty(explanation),
+            search_form,
             tag("p", tag("a", "Wróć na stronę główną", href="/")),
         )
         return status, _HTML, layout.page(heading, "", body, contractors=self.contractors)
@@ -193,4 +224,5 @@ class Portal:
             404,
             "Nie ma takiej strony",
             f"Adres jest błędny albo {missing} nie ma w bieżącym wydaniu danych.",
+            layout.buyer_search_form(),
         )

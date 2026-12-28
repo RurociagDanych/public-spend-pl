@@ -257,6 +257,65 @@ def test_a_result_names_its_number_and_escapes_the_name(publish):
     assert "&quot;&gt;&lt;i&gt;" in get(app, "/zamawiajacy", "q=%22%3E%3Ci%3E")[1]
 
 
+@pytest.mark.parametrize("query", ["q=gmina", "q=990000000"])
+def test_the_search_links_to_how_entries_are_joined(publish, query):
+    app = publish(buyer=BUYERS)
+    link = '<a href="/dane#laczenie">Jak łączymy wpisy zamawiających</a>'
+    assert f"zgadzać się musi też miejscowość. {link}</p>" in get(app, "/zamawiajacy", query)[1]
+    section = get(app, "/dane")[1].split('id="laczenie"')[1].split("<h2")[0]
+    for part in ("może przez to trafić", "bez miejscowości", "kilku numerów NIP", "innym numerem"):
+        assert part in section, part
+
+
+@pytest.mark.parametrize(
+    ("old", "buyer_id"),
+    [
+        ("990000001", "nip:0000000001"),
+        # A local unit leads to its institution, and the institution to its only unit.
+        ("99000000100012", "nip:0000000001"),
+        ("990000002", "nip:0000000002"),
+        # The very number goes before the first nine digits.
+        ("990000003", "nip:0000000003"),
+        ("99000000300099", None),
+        ("990000005", None),
+        ("990000006", None),
+        ("990000009", None),
+        ("99", None),
+    ],
+)
+def test_an_old_regon_address_leads_to_the_one_buyer_with_it(publish, old, buyer_id):
+    regons = {
+        1: "990000001",
+        2: "99000000200012",
+        3: "990000003",
+        4: "99000000300012",
+        5: "990000005",
+        6: "990000005",
+    }
+    buyers = [
+        {"buyer_id": f"nip:00000000{n:02}", "name": "Szpital", "regon": regon, "awards": 1}
+        for n, regon in regons.items()
+    ]
+    buyers.append({"buyer_id": "masked", "name": MASKED, "regon": "990000006", "awards": 1})
+    app = publish(buyer=buyers)
+    status, body, headers = get(app, f"/zamawiajacy/regon:{old}", "u=2")
+    if buyer_id is None:
+        assert status == 404 and "Location" not in headers
+    else:
+        assert (status, body) == (308, "")
+        assert headers["Location"] == f"/zamawiajacy/{buyer_id}"
+        assert headers["Cache-Control"] == "no-cache" and "Content-Security-Policy" in headers
+        assert get(app, headers["Location"])[0] == 200
+
+
+def test_an_existing_regon_page_stays_and_a_lost_name_offers_the_search(publish):
+    app = publish(buyer=BUYERS)
+    assert get(app, "/zamawiajacy/regon:990000000")[0] == 200
+    status, body, headers = get(app, "/zamawiajacy/name:ff")
+    assert status == 404 and "Location" not in headers
+    assert '<form action="/zamawiajacy" method="get" role="search"' in body
+
+
 PURDA = [
     {"buyer_id": "name:1", "name": "Gmina Purda", "awards": 9},
     {"buyer_id": "name:2", "name": "Szkoła w Purdzie", "locality": "Purda", "awards": 2},

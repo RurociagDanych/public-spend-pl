@@ -243,12 +243,13 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
             for row in rows
         ]
 
-    note = "Ten sam urząd może być na liście kilka razy. Nie łączymy ich po samej nazwie."
-    if not _NUMBER.fullmatch(searched):
-        note = (
-            "Szukaliśmy w nazwach zamawiających i w ich miejscowościach, także odmienionych. "
-            f"{note}"
-        )
+    note = join(
+        not _NUMBER.fullmatch(searched)
+        and "Szukaliśmy w nazwach zamawiających i w ich miejscowościach, także odmienionych. ",
+        "Ten sam urząd może być na liście kilka razy. Nie łączymy ich po samej nazwie: zgadzać się "
+        "musi też miejscowość. ",
+        layout.method_link("laczenie"),
+    )
     return join(
         head,
         searched != query

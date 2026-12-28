@@ -23,6 +23,7 @@ _NAV = (
 METHOD = {
     "slowniczek": "Słowniczek",
     "sumy": "Jak liczymy sumy",
+    "laczenie": "Jak łączymy wpisy zamawiających",
     "porownanie": "Jak porównujemy zamawiających",
     "powtorki": "Jak szukamy powtórek i stałych zakupów",
     "prywatnosc": "Prywatność",
