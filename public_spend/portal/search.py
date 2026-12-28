@@ -9,11 +9,12 @@ from urllib.parse import quote
 from public_spend.portal import layout, text
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
+from public_spend.portal.newest import Filters
+from public_spend.portal.words import MAX_WORDS, MIN_LENGTH, clean
 from public_spend.privacy import MASKED
 
 MAX_QUERY = 100
 MAX_PAGE = 20
-_WORDS = 6
 _NUMBER = re.compile(r"(?:PL)?[\d -]{9,20}", re.IGNORECASE)
 # People type the office, the notices name the commune or the county.
 _OFFICE_WORD = r"(?:urz[aą]d|urz[eę]du|gminy|miasta|miejski|gminny|starostwo|powiatowe)\s"
@@ -27,10 +28,6 @@ _CHANGED = "[aeioy](|a|e|i|u|y|ie|ze|zie|ej|em|ego|ach)|tcie"
 _BIALYSTOK = re.compile(r"^bia[łl](?:ego|ym)stok", re.IGNORECASE)
 
 
-def _clean(query: str) -> str:
-    return " ".join(query.split())[:MAX_QUERY]
-
-
 def _condition(
     query: str, key: str, names: str, numbers: tuple[str, ...]
 ) -> tuple[str, list[str]] | None:
@@ -41,9 +38,9 @@ def _condition(
     if _NUMBER.fullmatch(query):
         digits = re.sub(r"\D", "", query)
         return " or ".join(f"{column} = ?" for column in numbers), [digits] * len(numbers)
-    if len(query) < 3:
+    if len(query) < MIN_LENGTH:
         return None
-    words = query.split()[:_WORDS]
+    words = query.split()[:MAX_WORDS]
     clause = f"contains(folded, {_FOLDED.format('?')})"
     matches = " and ".join([clause] * len(words))
     return f"{key} in (select {key} from {names} where {matches})", words
@@ -88,7 +85,7 @@ def _item(name: str, href: str, *facts: object) -> Html:
 
 def search(reader: Reader, query: str, current: int) -> Html:
     """The body of ``/firmy``."""
-    query = _clean(query)
+    query = clean(query, MAX_QUERY)
     head = join(tag("h1", "Spółki"), layout.search_form(query))
     condition = _condition(query, "krs", "company_name", ("krs", "nip", "regon"))
     if condition is None:
@@ -169,7 +166,7 @@ def _matching_buyers(reader: Reader, query: str) -> tuple[str, list[str], int] |
 
 def search_buyers(reader: Reader, query: str, current: int) -> Html:
     """The body of ``/zamawiajacy``; the group of masked buyers is never part of it."""
-    query = _clean(query)
+    query = clean(query, MAX_QUERY)
     head = join(
         tag("h1", "Zamawiający"),
         layout.buyer_search_form(query),
@@ -190,6 +187,9 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
         found, searched = _matching_buyers(reader, shorter) or found, shorter
     where, values, count = found
     if not count:
+        # The newest page looks for words in names, never for a register number.
+        number = _NUMBER.fullmatch(searched)
+        newest = Filters.read({} if number else {"q": [query]}).address()
         return join(
             head,
             tag("h2", "Brak wyników"),
@@ -197,8 +197,9 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
                 "Nie znaleźliśmy takiego zamawiającego.",
                 "Wpisz samą miejscowość albo część nazwy. Szukamy tu zamawiających, a nie "
                 "przedmiotów zamówień: branże i województwa wybierzesz na stronie ",
-                tag("a", "Najnowsze", href="/najnowsze"),
-                ".",
+                tag("a", "Najnowsze", href=newest),
+                "." if number else ". Link przenosi tam wpisane słowa, ale one też mogą nic nie "
+                "znaleźć.",
             ),
         )
 

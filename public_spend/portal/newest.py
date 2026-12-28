@@ -14,9 +14,14 @@ from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 from public_spend.portal.regions import REGIONS, UNKNOWN, region
+from public_spend.portal.words import MAX_WORDS, MIN_LENGTH, Words, clean
 from public_spend.privacy import MASKED
 
 PATH = "/najnowsze"
+# Shorter than in the search of buyers: with every box ticked the address must stay below
+# ``app.MAX_QUERY_STRING``, and one typed character can take nine there.
+MAX_TYPED = 50
+_SEARCHED = "w nazwie zamawiającego, miejscowości lub branży"
 AWARDS, RETURNS = "udzielone", "wroci"
 _VIEWS = {AWARDS: "Udzielone zamówienia", RETURNS: "Może wrócić"}
 # The first value of each filter is its default and stays out of the addresses.
@@ -64,11 +69,11 @@ subject as (
     group by all
 ),
 heading as (
-    select source, notice, buyer_id, count(*) as codes, list(distinct left(code, 2)) as divisions,
+    select source, notice, buyer_id, list(code) as codes,
         first(code order by amount desc nulls last, n desc, code) as code
     from subject group by source, notice, buyer_id
 )
-select p.source, p.buyer_id, t.currency, t.amount, h.code, h.codes, h.divisions,
+select p.source, p.buyer_id, t.currency, t.amount, h.code, h.codes,
     any_value(p.notice_number) as notice_number, any_value(p.buyer_name) as buyer_name,
     any_value(p.buyer_locality) as buyer_locality, min(p.buyer_voivodeship) as buyer_voivodeship,
     max(p.published_on) as published_on, count(distinct p.lot_number) as lots,
@@ -80,7 +85,7 @@ select p.source, p.buyer_id, t.currency, t.amount, h.code, h.codes, h.divisions,
 from picked as p
 left join total as t on t.source = p.source and t.notice = p.notice and t.buyer_id = p.buyer_id
 left join heading as h on h.source = p.source and h.notice = p.notice and h.buyer_id = p.buyer_id
-group by p.source, p.notice, p.buyer_id, t.currency, t.amount, h.code, h.codes, h.divisions
+group by p.source, p.notice, p.buyer_id, t.currency, t.amount, h.code, h.codes
 order by max(p.published_on) desc, t.amount is null, t.currency is distinct from 'PLN',
     t.amount desc, p.source, p.notice, p.buyer_id
 """
@@ -100,6 +105,7 @@ class Filters:
     reason: str = ""
     branches: tuple[str, ...] = ()
     regions: tuple[str, ...] = ()
+    typed: str = ""
 
     @classmethod
     def read(cls, parameters: dict[str, list[str]]) -> Filters:
@@ -115,6 +121,7 @@ class Filters:
             known("od", _MINIMUM),
             known("powod", _REASONS),
             **{field: choice.read(parameters) for field, choice in _CHOICES.items()},
+            typed=clean(parameters.get("q", [""])[0], MAX_TYPED),
         )
 
     def parameters(self) -> dict[str, object]:
@@ -126,6 +133,7 @@ class Filters:
             "powod": self.reason,
         }
         chosen |= {choice.parameter: getattr(self, field) for field, choice in _CHOICES.items()}
+        chosen["q"] = self.typed
         return {name: value for name, value in chosen.items() if value}
 
     def address(self) -> str:
@@ -157,9 +165,17 @@ def newest(reader: Reader, parameters: dict[str, list[str]], current: int, today
         found = []
     else:
         found = [
-            row | {"branches": row["divisions"] or []}
+            row | {"branches": {code[:2] for code in row["codes"] or ()}}
             for row in reader.rows(_AWARDS, last - timedelta(days=int(filters.days)), MASKED)
             if _reaches(row, filters.minimum)
+        ]
+    words = Words.read(filters.typed)
+    if words.used:
+        matches = words.matcher()
+        found = [
+            row
+            for row in found
+            if matches([row["buyer_name"], row["buyer_locality"], *_branch_names(row)])
         ]
     found = [row | {"regions": [region(row["buyer_voivodeship"])]} for row in found]
     # A count says what ticking the box would find, so it follows the other filters only.
@@ -179,11 +195,24 @@ def newest(reader: Reader, parameters: dict[str, list[str]], current: int, today
             class_="lead",
         ),
         _tabs(filters),
-        _form(filters, counts),
-        _chosen(filters),
-        _results(filters, listed, current, counts["regions"][UNKNOWN]),
+        _form(filters, words, counts),
+        _chosen(filters, words),
+        # The form can fill a phone screen, so this also stands right above the list.
+        words.short
+        and not words.used
+        and tag(
+            "p",
+            f"Lista nie jest zawężona słowem: wpisz co najmniej {MIN_LENGTH} znaki.",
+            class_="said",
+        ),
+        _results(filters, words, listed, current, counts["regions"][UNKNOWN]),
         _notes(filters),
     )
+
+
+def _branch_names(row: dict) -> list[str | None]:
+    codes = [row["cpv"]] if "cpv" in row else row["codes"] or []
+    return [cpv_name(code) for code in codes]
 
 
 def _reaches(row: dict, minimum: str) -> bool:
@@ -223,7 +252,48 @@ def _select(label: str, name: str, options: dict[str, str], chosen: str) -> Html
     )
 
 
-def _form(filters: Filters, counts: dict[str, Counter]) -> Html:
+def _quoted(words: tuple[str, ...]) -> str:
+    return ", ".join(f"„{word}”" for word in words)
+
+
+def _word_field(filters: Filters, words: Words) -> Html:
+    """The text field, its hint and what of the typed text is not looked for."""
+    field = tag(
+        "input",
+        type="search",
+        name="q",
+        value=filters.typed,
+        maxlength=MAX_TYPED,
+        aria_describedby="slowo",
+    )
+    return tag(
+        "div",
+        tag("label", f"Słowo {_SEARCHED}", field),
+        tag(
+            "p",
+            "Na przykład „szkoła” albo „dróg”. Wystarczy część słowa, co najmniej "
+            f"{MIN_LENGTH} znaki, a krótsza forma znajdzie więcej. Gdy wpiszesz kilka słów, "
+            "muszą pasować wszystkie.",
+            id="slowo",
+            class_="detail",
+        ),
+        words.short
+        and tag(
+            "p",
+            f"Nie szukamy słów krótszych niż {MIN_LENGTH} znaki: {_quoted(words.short)}.",
+            class_="said",
+        ),
+        words.extra
+        and tag(
+            "p",
+            f"Szukamy najwyżej {MAX_WORDS} słów, więc pomijamy: {_quoted(words.extra)}.",
+            class_="said",
+        ),
+        class_="word",
+    )
+
+
+def _form(filters: Filters, words: Words, counts: dict[str, Counter]) -> Html:
     if filters.view == RETURNS:
         own = [_select("Powód unieważnienia", "powod", _REASONS, filters.reason)]
         carried = ("widok", "dni", "od")
@@ -243,6 +313,7 @@ def _form(filters: Filters, counts: dict[str, Counter]) -> Html:
             if name in parameters
         ],
         tag("div", own, class_="row"),
+        _word_field(filters, words),
         [
             choice.field(getattr(filters, field), counts[field])
             for field, choice in _CHOICES.items()
@@ -254,8 +325,18 @@ def _form(filters: Filters, counts: dict[str, Counter]) -> Html:
     )
 
 
-def _chosen(filters: Filters) -> Html | None:
+def _chosen(filters: Filters, words: Words) -> Html | None:
     links = []
+    if words.used:
+        label = f"{'słowo' if len(words.used) == 1 else 'słowa'}: {' '.join(words.used)}"
+        links.append(
+            tag(
+                "a",
+                f"{label} ×",
+                href=replace(filters, typed="").address(),
+                aria_label=f"Usuń {label}",
+            )
+        )
     for field, choice in _CHOICES.items():
         chosen = getattr(filters, field)
         for value in chosen:
@@ -265,13 +346,13 @@ def _chosen(filters: Filters) -> Html | None:
         return None
     # The filters of the other view are not seen here, so none of them may stay behind.
     unseen = {"days": "7", "minimum": ""} if filters.view == RETURNS else {"reason": ""}
-    cleared = replace(filters, branches=(), regions=(), **unseen)
+    cleared = replace(filters, branches=(), regions=(), typed="", **unseen)
     links.append(tag("a", "wyczyść", href=cleared.address()))
     return tag(
         "nav",
         tag("ul", [tag("li", link) for link in links]),
         class_="chips",
-        aria_label="Wybrane branże i województwa",
+        aria_label="Wybrane słowa, branże i województwa",
     )
 
 
@@ -292,13 +373,18 @@ def _without_region(filters: Filters, count: int) -> Html | None:
     )
 
 
-def _results(filters: Filters, rows: list[dict], current: int, unknown: int) -> Html:
+def _results(
+    filters: Filters, words: Words, rows: list[dict], current: int, unknown: int
+) -> Html:
     without_region = _without_region(filters, unknown)
     if not rows:
         others = "i powodu" if filters.view == RETURNS else "lub kwoty albo z dłuższym okresem"
         return join(
             layout.empty(
                 "Nic nie pasuje do tych filtrów.",
+                words.used
+                and f"Szukaliśmy {_quoted(words.used)} tylko {_SEARCHED}, a nie w tytułach "
+                "zamówień, bo portal ich nie ma. Spróbuj krótszej formy słowa. ",
                 f"Spróbuj z mniejszą liczbą filtrów, na przykład bez branży, województwa {others}.",
             ),
             without_region,
@@ -345,7 +431,7 @@ def _region(row: dict) -> str | None:
 
 def _award(row: dict) -> Html:
     heading = _subject(row["code"])
-    if (row["codes"] or 0) > 1:
+    if len(row["codes"] or ()) > 1:
         heading += " i inne"
     if row["amount"] is not None:
         amount = text.money(row["amount"], row["currency"])

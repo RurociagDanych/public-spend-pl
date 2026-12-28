@@ -345,7 +345,7 @@ def test_the_menu_and_long_words_fit_a_phone():
     phone = CSS.split("@media (max-width: 40rem)")[1]
     assert "header nav ul { display: grid; grid-template-columns: repeat(3, auto); }" in phone
     rule = re.search(r"\n([^\n]+) \{ overflow-wrap: anywhere; \}", CSS)[1]
-    assert rule.split(", ") == [".record h3", ".facts", ".ranking a", ".register dd"]
+    assert rule.split(", ") == [".record h3", ".facts", ".ranking a", ".register dd", ".chips a"]
 
 
 def test_an_amount_above_the_limit_is_shown_at_the_award_and_not_in_the_sum(tmp_path):

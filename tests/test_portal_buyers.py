@@ -360,7 +360,25 @@ def test_other_searches_are_not_repeated(publish, query, found):
     body = get(publish(buyer=PURDA), "/zamawiajacy", urlencode({"q": query}))[1]
     assert _found(body) == found and "Pokazujemy wyniki dla" not in body
     assert ("Wpisz samą miejscowość albo część nazwy." in body) != bool(found)
-    assert ('na stronie <a href="/najnowsze">Najnowsze</a>' in body) != bool(found)
+    link = f'na stronie <a href="/najnowsze?{urlencode({"q": query})}">Najnowsze</a>'
+    assert (link in body) != bool(found)
+
+
+def test_a_search_without_results_hands_its_words_to_the_newest_page(publish):
+    award = _award(1, 5, 5, cpv="45233120-6")
+    buyer = {"buyer_id": BUYER, "name": "Zarząd Dróg w Olsztynie", "awards": 1}
+    app = publish(buyer=[buyer], award=[award])
+    body = get(app, "/zamawiajacy", urlencode({"q": " roboty  drogowe Olsztyn"}))[1]
+    query = re.search(r'<a href="/najnowsze\?([^"]+)">Najnowsze</a>', body)[1]
+    assert query == "q=roboty+drogowe+Olsztyn"
+    assert "Link przenosi tam wpisane słowa, ale one też mogą nic nie znaleźć." in body
+    assert "Ogłoszenie TED 1-2026" in get(app, "/najnowsze", query)[1]
+    # A register number is no word of a name.
+    number = get(app, "/zamawiajacy", "q=0000000009")[1]
+    assert '<a href="/najnowsze">Najnowsze</a>.</p>' in number and "Link przenosi" not in number
+    # The newest page takes a shorter text, and the link is already the address it will show.
+    long = get(app, "/zamawiajacy", "q=" + "x" * 100)[1]
+    assert f'<a href="/najnowsze?q={"x" * 50}">' in long
 
 
 TOWNS = [

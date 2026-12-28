@@ -265,8 +265,9 @@ cookies or outside assets, and no access log.
 `/najnowsze` lists the newest awards and the failed tenders that may come back, of all buyers and
 never with a contractor. Every filter is in the address, so a view can be saved: `widok=wroci`,
 `dni=3|7|30`, `od=100000|1000000|10000000` (PLN), `powod=no_offers|over_budget` and
-`b=<CPV division>`, which can repeat; any other value means the default. The days
-count back from the newest award in the data, so an old file still shows entries.
+`b=<CPV division>`, which can repeat; any other value means the default. `q=<words>` keeps the
+entries whose buyer name, buyer town or CPV names hold every word, or a word with another short
+ending. The days count back from the newest award in the data, so an old file still shows entries.
 
 | Variable | Effect |
 |---|---|

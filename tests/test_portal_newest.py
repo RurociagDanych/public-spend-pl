@@ -3,7 +3,9 @@
 import re
 from datetime import date, timedelta
 from html import unescape
+from urllib.parse import urlencode
 
+import duckdb
 import pytest
 from test_portal import BUYER, KRS, ROWS, TODAY, _award, _publish, get
 from test_portal_forecasts import _open
@@ -12,8 +14,11 @@ from public_spend.portal import text
 from public_spend.portal.app import MAX_QUERY_STRING, Portal
 from public_spend.portal.branches import BRANCHES
 from public_spend.portal.cpv import cpv_name
+from public_spend.portal.newest import MAX_TYPED
 from public_spend.portal.regions import REGIONS, region
+from public_spend.portal.search import _FOLDED
 from public_spend.portal.style import CSS
+from public_spend.portal.words import Words, fold
 from public_spend.privacy import MASKED
 from public_spend.privacy.values import voivodeship
 
@@ -453,12 +458,172 @@ def test_malformed_parameters_fall_back_to_the_defaults(page, query):
     assert page(query, award=awards) == page(award=awards)
 
 
-def test_every_choice_fits_in_one_address(page):
+@pytest.mark.parametrize("letter", ["a", "ż", "€", "\N{GRINNING FACE}"])
+def test_every_choice_fits_in_one_address(page, letter):
+    # A field counts its length in UTF-16 units.
+    typed = letter * (MAX_TYPED * 2 // len(letter.encode("utf-16-le")))
     ticked = [f"{c.parameter}={value}" for c in (BRANCHES, REGIONS) for value in c.names]
-    query = "&".join(["widok=udzielone&dni=30&od=10000000&powod=over_budget", *ticked])
+    chosen = ["widok=udzielone&dni=30&od=10000000&powod=over_budget", *ticked]
+    query = "&".join([*chosen, urlencode({"q": typed})])
     assert len(query) + len("&s=100000") < MAX_QUERY_STRING
     body = page(query, award=[_lot(1, 1, 5)])
-    assert "wybrane: 45" in body and "wybrane: 17" in body
+    assert "wybrane: 45" in body and "wybrane: 17" in body and f'value="{typed}"' in body
+
+
+NAMED = {
+    "buyer": [
+        {"buyer_id": BUYER, "name": "Zarząd Dróg w Olsztynie", "awards": 1},
+        {
+            **{"buyer_id": OTHER, "name": "Szkoła Podstawowa <nr 5>", "awards": 1},
+            "locality": "Olsztyn",
+        },
+        {"buyer_id": "masked", "name": MASKED, "awards": 9},
+    ],
+    "award": [
+        _lot(1, 1, 90, FOOD, buyer_voivodeship="śląskie"),
+        *(_lot(2, 1, 80, buyer_id=OTHER), _lot(2, 2, 70, DESIGN, buyer_id=OTHER)),
+        _lot(3, 1, 60, None, buyer_id=OTHER, buyer_voivodeship="łódzkie"),
+        _lot(4, 1, 50, buyer_id="masked"),
+    ],
+    "open_return": [
+        _open(1, cpv=FOOD, buyer_voivodeship="śląskie"),
+        _open(2, buyer_id=OTHER),
+        _open(3, cpv=None, buyer_id=OTHER, buyer_voivodeship="łódzkie"),
+        _open(4, buyer_id="masked"),
+    ],
+}
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+@pytest.mark.parametrize("view", ["udzielone", "wroci"])
+def test_every_word_stands_in_the_buyer_its_town_or_the_branch(page, contractors, view):
+    cases = [
+        *(("SZKOLA", [2, 3]), ("szko", [2, 3]), ("  dróg ", [1, 2]), ("drogi", [1, 2])),
+        # One word in the buyer and the other in the code, in any order and with signs around.
+        *(("żywność, dróg", [1]), ("dróg szkoła", [2]), ("nr szkoła", [2, 3])),
+        # The town stands beside the buyer, so it counts as well, inflected too.
+        *(("olsztyn", [1, 2, 3]), ("szkoła Olsztynie", [2, 3]), ("drogi w Olsztynie", [1, 2])),
+        *(("szkoła muzeum", []), ("Olsztyn muzeum", [])),
+        # Neither patterns nor masked buyers nor contractors are found.
+        *(("s.koła", []), ("sz%oła", []), (MASKED, []), ("Alfa", []), ("Testowa", [])),
+        # Nothing long enough is no filter.
+        *(("", [1, 2, 3]), ("sz", [1, 2, 3]), ("-- . ()", [1, 2, 3])),
+    ]
+    for typed, found in cases:
+        body = page(urlencode({"widok": view, "q": typed}), contractors, **NAMED)
+        shown = _numbers(body) if view == "udzielone" else _returned(body)
+        assert sorted(shown) == found and "/zamawiajacy/masked" not in body, typed
+
+
+def test_a_word_finds_a_notice_by_any_of_its_codes(page):
+    for typed in ("inzynier", "dróg", "dróg inżynier"):
+        body = page(urlencode({"q": typed, "b": "71"}), **NAMED)
+        assert _numbers(body) == [2] and _amounts(body) == ["150,00 zł"]
+
+
+@pytest.mark.parametrize(
+    ("typed", "name", "found"),
+    [
+        *(("drogi", "Budowa dróg", True), ("drogi", "Roboty drogowe", True)),
+        *(("drogowe", "Budowa dróg", True), ("drogi", "Znaków drogowych", True)),
+        *(("szkoły", "SZKOŁA", True), ("szkoły", "Zespół Szkół", True)),
+        *(("Olsztynie", "Gmina Olsztyn", True), ("mosty", "Budowa mostów", True)),
+        *(("szpitala", "Szpital", True), ("budowlane", "robót budowlanych", True)),
+        # The shorter form starts a word, and only a short ending may follow.
+        *(("porty", "Usługi transportowe", False), ("szyny", "Maszyny", True)),
+        *(("farmy", "Produkty farmaceutyczne", False), ("windy", "Windsurfing", False)),
+        ("szkoły", "Szkolenia", False),
+        # What the rule misses: a changed stem, a consonant at the end, a word of four letters.
+        *(("drogach", "Budowa dróg", False), ("budynki", "Budynek", False)),
+        *(("wody", "Woda", False), ("remontów", "Remont", False)),
+        # Digits, signs inside a word and other alphabets.
+        *(("bielsko-biała", "BIELSKO-BIAŁA", True), ("3-maja", "Szkoła im. 3-Maja", True)),
+        *(("o'neill", "O'Neill", True), ("a.b", "axb", False), ("київ", "КИЇВ", True)),
+    ],
+)
+def test_a_word_also_finds_its_other_short_endings(typed, name, found):
+    assert Words.read(typed).matcher()([name]) is found
+
+
+def test_names_are_folded_as_in_the_tables():
+    letters = "ĄĆĘŁŃÓŚŹŻ ąćęłńóśźż Üé"
+    found = duckdb.execute(f"select {_FOLDED.format('?')}", [letters]).fetchone()[0]
+    assert fold(letters) == found == "acelnoszz acelnoszz ue"
+
+
+def test_a_repeated_word_counts_once():
+    words = Words.read("Szkoła szkola, SZKOŁA a A, aaa bbb ccc ddd eee fff")
+    assert words.used == ("Szkoła", "aaa", "bbb", "ccc", "ddd", "eee")
+    assert (words.short, words.extra) == (("a",), ("fff",))
+
+
+def test_the_word_works_with_the_other_filters(page):
+    body = page("q=szko%C5%82a&w=lodzkie", **NAMED)
+    assert _numbers(body) == [3]
+    assert _counts(body, "w") == {"lodzkie": 1, "brak": 1} and _counts(body) == {}
+    assert "Kolejne 1 ogłoszenie nie ma województwa. " in body
+    assert f'<a href="{PATH}?w=lodzkie&w=brak&q=szko%C5%82a">Pokaż także to</a>' in body
+    assert f'<a href="{PATH}?widok=wroci&w=lodzkie&q=szko%C5%82a">Może wrócić</a>' in body
+    assert f'<a href="{PATH}?w=lodzkie" aria-label="Usuń słowo: szkoła">słowo: szkoła ×</a>' in body
+    assert f'<a href="{PATH}?q=szko%C5%82a" aria-label="Usuń województwo: łódzkie">' in body
+    assert f'<a href="{PATH}">wyczyść</a>' in body
+    assert _counts(page("q=szko%C5%82a", **NAMED)) == {"45": 1, "71": 1}
+    # Unlike the period, the word is a filter of both views, so it is no hidden field.
+    returns = page("widok=wroci&q=szko%C5%82a&w=lodzkie", **NAMED)
+    assert _returned(returns) == [3] and 'type="hidden" name="q"' not in returns
+    assert "Kolejny 1 unieważniony przetarg nie ma województwa. " in returns
+    assert "słowa: dróg szkoła ×</a>" in page(urlencode({"q": "dróg, szkoła"}), **NAMED)
+
+
+def test_paging_keeps_the_word(page):
+    awards = [_lot(n, 1, n) for n in range(1, 31)]
+    first = page("q=+drogi++testowa", award=awards)
+    link = re.search(r'<a href="/najnowsze\?([^"#]+)#s">Następna', first)[1]
+    assert link == "q=drogi+testowa&s=2"
+    assert len(_numbers(page(link, award=awards))) == 5
+
+
+@pytest.mark.parametrize("view", ["udzielone", "wroci"])
+def test_the_word_field_explains_itself_and_what_it_leaves_out(page, view):
+    plain = page(f"widok={view}", **NAMED)
+    places = "w nazwie zamawiającego, miejscowości lub branży"
+    assert f"<label>Słowo {places}<input" in plain
+    assert "Na przykład „szkoła” albo „dróg”. Wystarczy część słowa" in plain
+    assert "Nie szukamy" not in plain and "pomijamy: " not in plain
+    assert "Lista nie jest" not in plain
+    query = urlencode({"widok": view, "q": "w dróg 1 aaa bbb ccc ddd eee fff"})
+    body = page(query, **NAMED)
+    assert "Nie szukamy słów krótszych niż 3 znaki: „w”, „1”." in body
+    assert "Szukamy najwyżej 6 słów, więc pomijamy: „fff”." in body
+    assert f"Szukaliśmy „dróg”, „aaa”, „bbb”, „ccc”, „ddd”, „eee” tylko {places}, " in body
+    assert "a nie w tytułach zamówień, bo portal ich nie ma." in body
+    assert "Lista nie jest" not in body
+    assert "tytułach" not in page(f"widok={view}&w=opolskie", **NAMED)
+    # Too short to filter is said, and there is nothing to take away.
+    short = page(f"widok={view}&q=sz", **NAMED)
+    assert "3 znaki: „sz”." in short and 'class="chips"' not in short
+    # Said again right above the list, as the form fills the first screen of a phone.
+    note = '<p class="said">Lista nie jest zawężona słowem: wpisz co najmniej 3 znaki.</p>'
+    assert f'</form>{note}<section><h2 id="s">' in short
+    assert f'</nav>{note}<div class="empty">' in page(f"widok={view}&q=sz&w=opolskie", **NAMED)
+
+
+def test_a_long_word_is_cut_and_escaped(tmp_path):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS | NAMED)
+    app = Portal(path, today=lambda: TODAY)
+    body = get(app, PATH, urlencode({"q": 'x"><i>' + "y" * 90}))[1]
+    typed = "x&quot;&gt;&lt;i&gt;" + "y" * (MAX_TYPED - 6)
+    assert f'value="{typed}"' in body and f"słowo: {typed} ×" in body and "<i>" not in body
+
+
+def test_the_typed_word_is_not_logged(page, capfd):
+    page("q=tajemnica", **NAMED)
+    assert capfd.readouterr() == ("", "")
+
+
+def test_the_word_field_takes_its_own_line():
+    assert ".filters .word input { display: block; width: 100%; }" in CSS
 
 
 @pytest.mark.parametrize("query", ["", "widok=wroci"])

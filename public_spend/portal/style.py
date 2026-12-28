@@ -48,6 +48,9 @@ select { display: block; width: 100%; font: inherit; padding: .65rem .8rem; bord
 .tabs a[aria-current] { border-bottom: 3px solid var(--accent); font-weight: 700; }
 .filters .row { display: flex; flex-wrap: wrap; gap: .75rem 1rem; max-width: 36rem; }
 .filters .row label { flex: 1 1 9rem; font-weight: 600; }
+.filters .word { max-width: 36rem; margin-top: .75rem; }
+.filters .word label { font-weight: 600; }
+.filters .word input { display: block; width: 100%; }
 .filters details { margin: .75rem 0; }
 .filters summary { padding: .6rem 0; }
 .filters details ul { display: grid; gap: 0 1.5rem;
@@ -114,7 +117,7 @@ h3.list { margin-top: 1.2rem; }
 .facts { display: flex; flex-wrap: wrap; gap: .1rem .9rem; margin: .25rem 0 0; font-size: .875rem;
   color: var(--soft); width: 100%; }
 /* A flex or grid item is as wide as its longest word unless the word may break anywhere. */
-.record h3, .facts, .ranking a, .register dd { overflow-wrap: anywhere; }
+.record h3, .facts, .ranking a, .register dd, .chips a { overflow-wrap: anywhere; }
 /* An amount wraps at a space or not at all, never inside its number or currency. */
 .figure, .amount, .charts li { overflow-wrap: normal; }
 /* Inline, so that the text after a link of two lines goes on in its last line. */
