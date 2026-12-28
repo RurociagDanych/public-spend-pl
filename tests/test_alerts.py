@@ -4,17 +4,25 @@ import json
 import shlex
 import sys
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import duckdb
 import pytest
 
+from public_spend.marts.publish import ALLOWED
 from public_spend.pipeline import __main__ as command
 from public_spend.pipeline import manifest
 from public_spend.pipeline.alerts import COMMAND_ENV, REMIND_AFTER, URL_ENV, alert, problems
+from public_spend.pipeline.report import quality_report
 
 NOW = datetime(2026, 1, 20, tzinfo=UTC)
+FIRST = date(2025, 1, 1)
+AWARD = (
+    "source varchar, notice_number varchar, published_on date, value decimal(20, 4), "
+    "currency varchar, value_status varchar"
+)
+LARGE = {"ted": "100000000", "bzp": "20000000"}
 
 
 def _run(data_dir, day, build="published", **statuses):
@@ -66,6 +74,7 @@ def test_old_and_absent_published_data_is_stale(tmp_path):
             "insert into source_status values "
             "('ted', '2026-01-19'), ('bzp', '2026-01-01'), ('krs', '2026-01-01')"
         )
+        connection.execute(f"create table award ({AWARD})")
 
     assert set(problems(tmp_path, NOW)) == {"stale:bzp", "stale:eu_funds"}
 
@@ -173,3 +182,184 @@ def test_the_command_alerts_after_a_run_and_keeps_its_exit_status(
     else:
         assert command.main(["daily"]) == status
         assert received() == []
+
+
+def _day(number):
+    return FIRST + timedelta(days=number)
+
+
+def _publish(data_dir, large, *, days=80, source="ted", **changed):
+    """``days`` days of 100 small awards; ``large`` maps a day to its number of large notices."""
+    row = {"value": LARGE[source], "currency": "PLN", "value_status": "counted"} | changed
+    with duckdb.connect(data_dir / "portal.duckdb") as connection:
+        connection.execute("create table source_status (source varchar, last_date date)")
+        connection.execute(f"create table award ({AWARD})")
+        connection.execute(
+            "insert into award select ?, 'small-' || d || '-' || n, ?::date + d::int, 1000, "
+            "'PLN', 'counted' from range(?) days(d), range(100) awards(n)",
+            [source, FIRST, days],
+        )
+        for day, count in large.items():
+            connection.execute(
+                "insert into award select ?, 'large-' || ? || '-' || n, ?, ?, ?, ? "
+                "from range(?) awards(n)",
+                [source, str(day), _day(day), *row.values(), count],
+            )
+
+
+def _amounts(data_dir):
+    found = problems(data_dir, NOW)
+    assert "published" not in found
+    return {key: text for key, text in found.items() if key.startswith("amounts:")}
+
+
+def _since(number, source="ted"):
+    name = source.upper()
+    text = f"{name} amounts look wrong since {_day(number)}: many large ones without grosze"
+    return {f"amounts:{source}:{_day(number)}": text}
+
+
+@pytest.mark.parametrize("source", ["ted", "bzp"])
+def test_a_jump_of_large_whole_amounts_is_a_problem(tmp_path, source):
+    _publish(tmp_path, {20: 1, 50: 1, 75: 10}, source=source)
+    assert _amounts(tmp_path) == _since(75, source)
+
+
+def test_a_steady_number_of_large_amounts_is_quiet(tmp_path):
+    _publish(tmp_path, dict.fromkeys(range(80), 5))
+    assert _amounts(tmp_path) == {}
+
+
+@pytest.mark.parametrize(("last", "expected"), [(5, _since(79)), (4, {})])
+def test_five_days_need_ten_large_notices(tmp_path, last, expected):
+    _publish(tmp_path, {75: 3, 77: 2, 79: last})
+    assert _amounts(tmp_path) == expected
+
+
+def test_large_notices_of_a_sixth_day_are_not_added(tmp_path):
+    _publish(tmp_path, {74: 5, 79: 5})
+    assert _amounts(tmp_path) == {}
+
+
+@pytest.mark.parametrize(("last", "expected"), [(15, _since(79)), (14, {})])
+def test_five_days_need_three_times_the_expected_number(tmp_path, last, expected):
+    # One a day over the 60 days before the last 5 leads to expect 5.
+    _publish(tmp_path, dict.fromkeys(range(15, 75), 1) | {79: last})
+    assert _amounts(tmp_path) == expected
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"value": "100000000.5"},
+        {"value": "99999999"},
+        {"currency": "EUR"},
+        {"value_status": "repeated"},
+    ],
+)
+def test_other_amounts_do_not_count(tmp_path, changed):
+    _publish(tmp_path, {75: 30}, **changed)
+    assert _amounts(tmp_path) == {}
+
+
+def test_a_notice_counts_once_however_many_awards_it_has(tmp_path):
+    _publish(tmp_path, {75: 30})
+    with duckdb.connect(tmp_path / "portal.duckdb") as connection:
+        connection.execute("update award set notice_number = 'one' where value > 1000")
+    assert _amounts(tmp_path) == {}
+
+
+@pytest.mark.parametrize(("removed", "expected"), [(10, _since(75)), (11, {})])
+def test_a_day_with_fewer_than_100_awards_is_left_out(tmp_path, removed, expected):
+    _publish(tmp_path, {75: 10})
+    with duckdb.connect(tmp_path / "portal.duckdb") as connection:
+        connection.execute(
+            "delete from award where published_on = ? and value = 1000 "
+            "and split_part(notice_number, '-', 3)::int < ?",
+            [_day(75), removed],
+        )
+    assert _amounts(tmp_path) == expected
+
+
+@pytest.mark.parametrize(("day", "expected"), [(30, _since(30)), (29, {})])
+def test_the_first_thirty_days_never_alarm(tmp_path, day, expected):
+    _publish(tmp_path, {day: 10}, days=day + 1)
+    assert _amounts(tmp_path) == expected
+
+
+@pytest.mark.parametrize(("after", "expected"), [(14, _since(70)), (15, {})])
+def test_the_problem_closes_after_fourteen_days(tmp_path, after, expected):
+    # Day 70 is among the last 5 days up to day 74, the last alarm day.
+    _publish(tmp_path, {70: 10}, days=74 + after + 1)
+    assert _amounts(tmp_path) == expected
+
+
+@pytest.mark.parametrize(("second", "since"), [(88, 70), (89, 89)])
+def test_since_is_the_first_day_of_the_open_run(tmp_path, second, since):
+    # Days 70 to 74 alarm; 14 days later the problem is still open, 15 days later it is new.
+    _publish(tmp_path, {70: 10, second: 20}, days=95)
+    assert _amounts(tmp_path) == _since(since)
+
+
+def test_a_source_with_few_days_is_compared_with_all_of_them(tmp_path):
+    _publish(tmp_path, {75: 10}, days=76)
+    with duckdb.connect(tmp_path / "portal.duckdb") as connection:
+        connection.execute(
+            "update award set published_on = ?::date + 14 * (published_on - ?::date)::int",
+            [FIRST, FIRST],
+        )
+    assert _amounts(tmp_path) == _since(14 * 75)
+
+
+def test_awards_without_a_day_or_a_value_do_not_count(tmp_path):
+    _publish(tmp_path, {75: 10})
+    with duckdb.connect(tmp_path / "portal.duckdb") as connection:
+        connection.execute(
+            "insert into award select 'ted', 'no-day-' || n, null, 100000000, 'PLN', 'counted' "
+            "from range(200) awards(n)"
+        )
+        connection.execute(
+            "insert into award select 'ted', 'no-value-' || n, ?, null, 'PLN', null "
+            "from range(200) awards(n)",
+            [_day(79)],
+        )
+    assert _amounts(tmp_path) == _since(75)
+
+
+def test_a_new_run_is_sent_at_once_and_the_same_run_is_not_repeated(tmp_path, receiver):
+    environ, received = receiver
+    # Days 70 to 74 alarm. No check sees the problem closed: after day 88 the newest day is 89.
+    for number, (large, days) in enumerate([({70: 10}, 89), ({70: 10, 89: 20}, 90)]):
+        (tmp_path / "portal.duckdb").unlink(missing_ok=True)
+        _publish(tmp_path, large, days=days)
+        for hours in (0, 1):
+            now = NOW + timedelta(days=number, hours=hours)
+            alert(tmp_path, "daily", print, environ=environ, now=now)
+    assert [_day(70).isoformat() in text for text in received()] == [True, False]
+    assert _day(89).isoformat() in received()[1]
+
+
+def test_a_published_file_without_awards_has_no_odd_amounts(tmp_path):
+    _publish(tmp_path, {}, days=0)
+    assert _amounts(tmp_path) == {}
+
+
+def test_a_failed_check_of_the_amounts_keeps_the_other_problems(tmp_path, receiver):
+    environ, received = receiver
+    with duckdb.connect(tmp_path / "portal.duckdb") as connection:
+        connection.execute("create table source_status (source varchar, last_date date)")
+    alert(tmp_path, "daily", print, environ=environ, now=NOW)
+    assert "TED has no published data" in received()[0]
+    assert "published file unreadable: CatalogException" in received()[0]
+
+
+def test_the_notice_and_the_report_name_the_odd_amounts(tmp_path, receiver):
+    environ, received = receiver
+    _publish(tmp_path, {75: 10})
+    with duckdb.connect(tmp_path / "portal.duckdb") as connection:
+        columns = ", ".join(f'"{column}" varchar' for column in ALLOWED["quality"])
+        connection.execute(f"create table quality ({columns})")
+    alert(tmp_path, "daily", print, environ=environ, now=NOW)
+    (text,) = _since(75).values()
+    assert text in received()[0]
+    assert f"  {text}\n" in quality_report(tmp_path)

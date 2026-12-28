@@ -75,6 +75,7 @@ flowchart LR
 The daily run and the backfill share one code path. Reruns resume. Counts must reconcile, missing
 days are listed, and a failed check leaves the published files as they are
 ([operations](docs/OPERATIONS.md#daily-run)).
+A sudden jump of large whole amounts in TED or BZP raises an [alert](docs/OPERATIONS.md#amounts-that-look-wrong).
 
 ## Privacy boundary
 

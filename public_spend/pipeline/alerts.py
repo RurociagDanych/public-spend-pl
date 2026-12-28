@@ -1,7 +1,7 @@
-"""One short notice after a run about failures, held months, deferrals and old data.
+"""One short notice after a run about failures, held months, deferrals, old data and odd amounts.
 
 The problems are read from the run manifests, the month checks and the published file, so every
-run sees the same set. A notice holds source names, months and fixed words only.
+run sees the same set. A notice holds source names, dates and fixed words only.
 """
 
 from __future__ import annotations
@@ -32,6 +32,50 @@ _TIMEOUT = 10
 _LISTED = 10
 _NAMES = {"krs": "KRS", "ted": "TED", "bzp": "BZP", "eu_funds": "EU Funds"}
 _MONTH = re.compile(r"\d{4}-\d{2}", re.ASCII)
+# From this amount in PLN on, one without grosze is suspicious when many come at once.
+_LARGE = {Source.TED: 100_000_000, Source.BZP: 20_000_000}
+# The first day of the newest run of alarm days, or no row when that run is closed. A run goes on
+# over a gap in which the problem stayed open. All days are read: a source with few days that count
+# needs them for the comparison, and a limit would move the first day of a long run.
+_AMOUNTS_SINCE = """
+with newest as (
+    select max(published_on) as day from award where source = $source
+),
+daily as (
+    select
+        published_on as day,
+        count(distinct notice_number) filter (value >= $large and value = trunc(value)) as large
+    from award
+    where source = $source
+        and published_on is not null
+        and currency = 'PLN'
+        and value > 0
+        and value_status is distinct from 'repeated'
+    group by published_on
+    having count(*) >= 100
+),
+compared as (
+    select
+        day,
+        row_number() over (order by day) as position,
+        sum(large) over (order by day rows between 4 preceding and current row) as recent,
+        sum(large) over earlier as earlier_large,
+        count(*) over earlier as earlier_days
+    from daily
+    window earlier as (order by day rows between 64 preceding and 5 preceding)
+),
+alarms as (
+    select day, day - lag(day) over (order by day) as gap
+    from compared
+    where position > 30
+        and recent >= 10
+        -- 3 times what 5 days hold at the mean of the earlier days, without a division.
+        and recent * earlier_days >= 3 * 5 * earlier_large
+)
+select max(day) filter (gap is null or gap > 14)
+from alarms
+having max(day) >= (select day - 14 from newest)
+"""
 
 
 def _read(path: Path) -> dict:
@@ -94,14 +138,36 @@ def _stale_problems(data_dir: Path, today: date) -> dict[str, str]:
     return found
 
 
+def _amount_problems(data_dir: Path) -> dict[str, str]:
+    published = data_dir / PUBLISHED
+    if not published.exists():
+        return {}
+    found = {}
+    with duckdb.connect(published, read_only=True) as connection:
+        for source, large in _LARGE.items():
+            row = connection.execute(
+                _AMOUNTS_SINCE, {"source": source.value, "large": large}
+            ).fetchone()
+            if row:
+                # With the day, a new run is sent as new even if no check saw the last one closed.
+                found[f"amounts:{source.value}:{row[0]}"] = (
+                    f"{_NAMES[source]} amounts look wrong since {row[0]}: "
+                    "many large ones without grosze"
+                )
+    return found
+
+
 def problems(data_dir: Path, now: datetime | None = None) -> dict[str, str]:
     """The open problems, each under a key that stays the same while it lasts."""
     now = now or datetime.now(UTC)
     found = _run_problems(data_dir, now) | _backfill_problems(data_dir)
     try:
-        return found | _stale_problems(data_dir, now.date())
+        # One after the other: a failed check of the amounts keeps what the first one found.
+        found |= _stale_problems(data_dir, now.date())
+        found |= _amount_problems(data_dir)
     except duckdb.Error as error:
-        return found | {"published": f"published file unreadable: {type(error).__name__}"}
+        found["published"] = f"published file unreadable: {type(error).__name__}"
+    return found
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

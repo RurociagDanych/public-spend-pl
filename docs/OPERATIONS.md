@@ -103,11 +103,12 @@ After `daily` and `backfill` one short notice names the problems that are open:
   keeps the notice until no day of it is left out;
 - a source has been `deferred` in every daily run for 3 days. During a long `krs run` this is
   expected for KRS;
-- the published data of a source is older than the portal accepts, or absent.
+- the published data of a source is older than the portal accepts, or absent;
+- the amounts of TED or BZP [look wrong](#amounts-that-look-wrong).
 
 The URL gets a POST with JSON `{"text": "..."}`; redirects are not followed. The command is run
 without a shell, gets the text on standard input, and its output is discarded. If both are set,
-only the URL is used; with neither, nothing is sent. A notice holds source names, months and fixed
+only the URL is used; with neither, nothing is sent. A notice holds source names, dates and fixed
 words, never a path, host or parsed value.
 
 A problem is sent when it appears, then again every 7 days while it lasts, and as new if it returns
@@ -115,6 +116,27 @@ after it was gone (`pipeline/alerts.json`). One notice names up to 10; the rest 
 run. A notice that fails is logged as `alert: not sent`,
 tried again after the next run, and never changes the exit status. A run that is killed, or that
 never starts, sends nothing: watch the scheduler for that.
+
+### Amounts that look wrong
+
+`TED amounts look wrong since 2026-02-25: many large ones without grosze` means that the source may
+publish amounts far too high. Only days with at least 100 published awards in PLN above zero count,
+without `repeated` ones and with repaired amounts as published here. A day alarms when it and the 4
+such days before it hold at least 10 notices with a whole amount of at least 100 million PLN (TED) or
+20 million PLN (BZP), and at least 3 times what the 60 such days before them lead to expect; the first
+30 days of a source never alarm. The problem is open until the last alarm day lies more than 14 days
+before the newest publication day of the source.
+
+On an alarm read the original notices of these days, compare the amounts within each notice, then
+decide on a rule. Nothing is held or repaired automatically.
+
+Backtest on 2021 to 2026, with the BZP amounts as stated before their repair: BZP alarms on 2022-10-13,
+the first day of its fault, TED on 2026-02-25, the second day, and there is no other alarm in six
+years. Its limits:
+
+- the thresholds were chosen on these same two faults, so a new one may be found later or not at all;
+- faults that make amounts smaller, or touch only small ones, stay unseen;
+- an alarm can fall silent while a long fault goes on, because its weeks enter the comparison.
 
 ## Quality report
 
