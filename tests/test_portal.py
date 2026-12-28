@@ -42,7 +42,7 @@ _TYPED = {
     "date": "registered_on published_on awarded_on concluded_on started_on ended_on month "
     "first_date last_date first_result_on last_result_on cancelled_on return_until first_on_1 "
     "first_on_2 first_on_3 expected_on",
-    "boolean": "joint_bid framework",
+    "boolean": "joint_bid framework value_repaired",
 }
 TYPES = {column: kind for kind, columns in _TYPED.items() for column in columns.split()}
 
@@ -346,6 +346,24 @@ def test_the_menu_and_long_words_fit_a_phone():
     assert "header nav ul { display: grid; grid-template-columns: repeat(3, auto); }" in phone
     rule = re.search(r"\n([^\n]+) \{ overflow-wrap: anywhere; \}", CSS)[1]
     assert rule.split(", ") == [".record h3", ".facts", ".ranking a", ".register dd", ".chips a"]
+
+
+@pytest.mark.parametrize("contractors", [False, True])
+def test_a_repaired_amount_says_so_at_its_award_only(tmp_path, contractors):
+    path = tmp_path / "portal.duckdb"
+    awards = [_award(1, 100, 100, value_repaired=True), _award(2, 200, 200, value_repaired=False)]
+    _publish(path, ROWS | {"award": awards})
+    app = Portal(path, contractors=contractors)
+
+    pages = [f"/zamawiajacy/{BUYER}", *([f"/firmy/{KRS}"] if contractors else [])]
+    for page in pages:
+        rows = get(app, page)[1].split('<li class="record ted">')[1:]
+        marked = [text.VALUE_REPAIRED in row for row in rows if "Ogłoszenie TED" in row]
+        assert sorted(marked) == [False, True], page
+        assert all(("100,00 zł" in row) == (text.VALUE_REPAIRED in row) for row in rows), page
+    method = get(app, "/dane")[1]
+    assert method.count("dokładnie 100 razy cena wybranej oferty") == 1
+    assert "od 1 października do 31 grudnia 2022 r." in method
 
 
 def test_an_amount_above_the_limit_is_shown_at_the_award_and_not_in_the_sum(tmp_path):

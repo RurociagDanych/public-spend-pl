@@ -197,7 +197,16 @@ would be a guess and is not made.
 
 - Add up `summable_value` (`summable_eu_amount` for grants) only, and `summable_company_value` for
   a company, per currency. Nothing is
-  converted. `value` is the amount as published; `value_status` says why it is not summed.
+  converted. `value` is the amount as published, except where `value_repaired` is true;
+  `value_status` says why it is not summed.
+- `value_repaired`: some BZP results of autumn 2022 state the contract value without its decimal
+  comma ([source fault](DATA_SOURCES.md#known-source-faults)). `stg_bzp_award` replaces the value
+  (field 8.2) with the price of the chosen offer (field 6.4, landed as `offer_price` with
+  `offer_currency`) when the notice was published from 2022-10-01 to 2022-12-31, both are in one
+  currency and the value is exactly 100 times that price, which is not zero. Every later rule sees
+  the repaired value. Any other difference stays as stated, since 6.4 is often a unit price. A
+  result landed before 6.4 was read has no `offer_price` and is not repaired until its day is
+  fetched again (`--replace`).
 - `framework`: a framework agreement gives a ceiling, not spending, so a row marked as one
   enters no total. BZP rows take the mark of the result notice (field 2.1); that of the contract
   notice is stored but not used yet. A BZP result landed before the mark was read counts as not

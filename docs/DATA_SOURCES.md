@@ -120,6 +120,12 @@ Biuletyn Zamowien Publicznych, read through the e-Zamowienia API.
   is accepted only with exactly these four numbers; the 759 counted too many are stored with the
   day as `source_count_excess` and taken off the statistics in the month check. The exception is
   `KNOWN_COUNT_ERRORS` in `public_spend/bzp/collect.py`; add a day only with such evidence.
+- Lost decimal comma: many result notices published from 2022-10-13 to about 2022-12-08 state the
+  contract value (field 8.2, section VIII) 100 times too high, as in "809853777 PLN", while the
+  price of the chosen offer (field 6.4, section VI) of the same lot is right: "8098537,77 PLN".
+  Correct notices stand on the same days, and 6.4 is often a unit price, so neither the date nor a
+  difference alone proves the fault. The parser reads both; the
+  [repair rule](DATA_MODEL.md#rules-for-totals) is `value_repaired`.
 
 
 ## TED

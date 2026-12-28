@@ -18,6 +18,7 @@ with rows as (
         coalesce(framework, false) as framework,
         value,
         currency,
+        false as value_repaired,
         winner_name,
         winner_nip,
         notice_value,
@@ -42,6 +43,7 @@ with rows as (
         coalesce(framework, false),
         value,
         currency,
+        value_repaired,
         winner_name,
         winner_nip,
         null,
@@ -129,6 +131,7 @@ select
     keyed.framework,
     keyed.value,
     keyed.currency,
+    keyed.value_repaired,
     keyed.notice_value,
     keyed.notice_currency,
     case

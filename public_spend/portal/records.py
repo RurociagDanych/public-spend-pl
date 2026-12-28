@@ -38,6 +38,7 @@ def award(row: dict, heading: object, *, company: bool, probable: bool = False) 
         row["lot_number"] is not None and f"część {row['lot_number']}",
         row["cpv"] and f"{text.CODE} {row['cpv']}",
         row["joint_bid"] and "oferta wspólna",
+        row["value_repaired"] and text.VALUE_REPAIRED,
         notice_link(row["source"], row["notice_number"]),
     )
 

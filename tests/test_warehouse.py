@@ -4,6 +4,7 @@ import gzip
 import json
 import shutil
 from datetime import date, timedelta
+from decimal import Decimal
 
 import duckdb
 import pytest
@@ -315,6 +316,72 @@ def _outcomes() -> list[Record]:
     ]
 
 
+AUTUMN = date(2022, 11, 8)
+# case: (stated value, offer price, other fields, published value, repaired, status)
+COMMAS = {
+    "exactly_100": ("809853777", "8098537.77", {}, "8098537.77", True, "counted"),
+    "above_the_limit": ("1200000050", "12000000.50", {}, "12000000.50", True, "counted"),
+    "first_day": ("1234", "12.34", {"published_on": date(2022, 10, 1)}, "12.34", True, "counted"),
+    "last_day": ("1234", "12.34", {"published_on": date(2022, 12, 31)}, "12.34", True, "counted"),
+    "day_before": ("1234", "12.34", {"published_on": date(2022, 9, 30)}, "1234", False, "counted"),
+    "day_after": ("1234", "12.34", {"published_on": date(2023, 1, 1)}, "1234", False, "counted"),
+    "equal": ("55.55", "55.55", {}, "55.55", False, "counted"),
+    "near_miss": ("9999", "100", {}, "9999", False, "counted"),
+    "just_above": ("10001", "100", {}, "10001", False, "counted"),
+    # The largest amount the privacy filter lets through must not overflow the comparison.
+    "largest": ("9" * 14, "9" * 14, {}, "9" * 14, False, "out_of_range"),
+    "other_ratio": ("53980996", "5398099.68", {}, "53980996", False, "counted"),
+    "zero": ("0", "0", {}, "0", False, "counted"),
+    "other_currency": ("1234", "12.34", {"offer_currency": "EUR"}, "1234", False, "counted"),
+    "no_price": ("1234", None, {"framework": False}, "1234", False, "counted"),
+    "old_file": ("1234", None, {"offer_currency": None}, "1234", False, "counted"),
+    # Buyer 70 signed this contract with company 1 in TED 201 too.
+    "also_in_ted": (
+        *("50000", "500"),
+        {
+            "buyer": {"name": "Gmina Przykładowa", "nip": nip(70)},
+            "winner": {"name": "Alfa sp. z o.o.", "nip": nip(1)},
+        },
+        *("500", True, "also_in_ted"),
+    ),
+}
+
+
+def _comma(number: int, value: str | None, price: str | None, **extra) -> Record:
+    """A BZP result of buyer 76, published in autumn 2022 unless ``extra`` says otherwise."""
+    shared = {
+        "notice_number": f"2022/BZP {number:08d}",
+        "published_on": AUTUMN,
+        "value": value,
+        "offer_price": price,
+        "offer_currency": "PLN",
+        "buyer": {"name": "Gmina Jesienna", "nip": nip(76)},
+        "winner": {"name": "Nieznana sp. z o.o."},
+    }
+    return _bzp_copy(0, **shared | extra)
+
+
+def _lost_commas() -> list[Record]:
+    """The cases of ``COMMAS``, then notices whose rows are read together."""
+    again = {"contract_notice_number": "2022/BZP 00000001"}
+    joint = {"joint_bid": True}
+    return [
+        *(
+            _comma(number, value, price, **extra)
+            for number, (value, price, extra, *_) in enumerate(COMMAS.values(), 100)
+        ),
+        # Only the first of two lots lost its comma.
+        _comma(200, "777", "7.77"),
+        _comma(200, "8.88", "8.88", lot_number=2),
+        # A joint bid: one row carries the value.
+        _comma(201, "999", "9.99", **joint),
+        _comma(201, None, None, **joint, currency=None, winner={"name": "Druga sp. z o.o."}),
+        # Published again with the right value.
+        _comma(202, "666", "6.66", **again),
+        _comma(203, "6.66", "6.66", **again),
+    ]
+
+
 def _land(data_dir, source: Source, partition: Partition, items: list) -> None:
     assert all(type(item) is Record for item in items)
     land(data_dir, source, [partition], lambda _: items)
@@ -410,6 +477,7 @@ def data_dir(tmp_path_factory):
             *_outcomes(),
             *_recurring(),
             *(notice, award, *copies, *masked, Drop(Source.BZP, Reason.MALFORMED)),
+            *_lost_commas(),
             # Two notices listed, one unreadable; the other files have no source count.
             *(
                 privacy.bzp_counter({"counter": name, "count": count})
@@ -453,10 +521,12 @@ def data_dir(tmp_path_factory):
     old = {"kind": "drops", "day": str(DAY), "reason": "sole_trader", "count": 3}
     with gzip.open(landed, "rt", encoding="utf-8") as text:
         rows = [row for row in map(json.loads, text) if row["kind"] != "meta"]
-    # Rows of that time have no framework field at all; only the marked copy keeps it.
+    # Rows of that time lack the fields read since; a row with a framework mark keeps its nulls.
     for row in rows:
         if "fields" in row and row["fields"].get("framework") is None:
-            row["fields"].pop("framework", None)
+            for name in ("framework", "offer_price", "offer_currency"):
+                if row["fields"].get(name) is None:
+                    row["fields"].pop(name, None)
     with gzip.open(landed, "wt", encoding="utf-8") as text:
         text.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in [*rows, old])
     # Files another run adds or replaces during the build must not enter the snapshot.
@@ -656,6 +726,28 @@ def test_each_award_is_summed_once_or_says_why_not(data_dir):
     ]
 
 
+_REPAIRS = "select notice_number, lot_number, value, value_repaired, value_status from award "
+
+
+def test_a_lost_decimal_comma_is_repaired_only_when_the_offer_price_proves_it(data_dir):
+    query = _REPAIRS + "where notice_number between '2022/BZP 00000100' and '2022/BZP 00000199'"
+    found = {number: (value, *rest) for number, _, value, *rest in _published(data_dir, query)}
+    assert len(found) == len(COMMAS)
+    for number, (case, (*_, value, repaired, status)) in enumerate(COMMAS.items(), 100):
+        assert found[f"2022/BZP {number:08d}"] == (Decimal(value), repaired, status), case
+
+
+def test_a_repaired_value_stays_in_its_lot_and_row_and_marks_a_repeated_result(data_dir):
+    query = _REPAIRS + "where notice_number like '2022/BZP 0000020_' order by 1, 2, 3 nulls last"
+    assert _published(data_dir, query) == [
+        ("2022/BZP 00000200", 1, Decimal("7.77"), True, "counted"),
+        ("2022/BZP 00000200", 2, Decimal("8.88"), False, "counted"),
+        ("2022/BZP 00000201", 1, Decimal("9.99"), True, "counted"),
+        ("2022/BZP 00000201", 1, None, False, "joint_partner"),
+        ("2022/BZP 00000203", 1, Decimal("6.66"), False, "counted"),
+    ]
+
+
 def test_one_amount_of_several_named_winners_of_a_ted_lot_is_summed_once(data_dir):
     query = (
         "select notice_number, value_status, summable_value::int, summable_company_value::int "
@@ -716,8 +808,8 @@ def test_buyer_and_company_totals(data_dir):
         "select buyer.awards, sum(summable_value)::int from award join buyer using (buyer_id) "
         f"where buyer.nip = '{nip(70)}' group by all"
     )
-    # The marked BZP copy is an award of the buyer, but adds nothing to the sum.
-    assert _published(data_dir, query) == [(27, 1514)]
+    # The marked and the repaired BZP copy are awards of the buyer, but add nothing to the sum.
+    assert _published(data_dir, query) == [(28, 1514)]
     query = (
         "select awards_won, grants_received, sum(summable_company_value)::int from company "
         f"join award on winner_krs = krs where krs = '{krs(1)}' and buyer_id = 'nip:{nip(70)}' "
@@ -747,7 +839,7 @@ def test_grants_and_months_leave_out_amounts_out_of_range(data_dir):
     ]
     query = (
         "select source, total_value::int, out_of_range_records from monthly_summary "
-        "where currency = 'PLN' order by all"
+        "where currency = 'PLN' and month >= date '2026-01-01' order by all"
     )
     assert _published(data_dir, query) == [
         ("bzp", 587, 0),

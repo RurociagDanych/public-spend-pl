@@ -80,6 +80,7 @@ VALUE_STATUS = {
     "no_value": "brak kwoty",
     "no_currency": "brak waluty, poza sumą",
 }
+VALUE_REPAIRED = "cena wybranej oferty; ogłoszenie podaje inną kwotę, pewnie bez przecinka"
 COMPANY_STATUS = {
     "active": "aktywna",
     "liquidation": "w likwidacji",

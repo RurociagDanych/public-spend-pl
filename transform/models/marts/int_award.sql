@@ -36,6 +36,7 @@ select
     framework,
     value,
     currency,
+    value_repaired,
     case when value_status = 'counted' then value end as summable_value,
     case when value_status = 'counted' and not joint_bid and not several_winners then value end
         as summable_company_value,

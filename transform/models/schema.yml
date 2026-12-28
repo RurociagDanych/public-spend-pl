@@ -2,7 +2,9 @@ version: 2
 
 models:
   - name: stg_bzp_award
-    description: BZP results, one row per winner and lot; superseded marks a repeated result.
+    description: >
+      BZP results, one row per winner and lot; superseded marks a repeated result, value_repaired an
+      amount whose lost decimal comma was put back.
   - name: stg_bzp_contract_notice
     description: BZP contract notices, one row per notice number with its version.
   - name: stg_ted_award

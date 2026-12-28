@@ -20,6 +20,9 @@ select
     {{ field('cpv') }} as cpv,
     {{ amount('value') }} as value,
     {{ field('currency') }} as currency,
+    -- Null in files landed before the price of the chosen offer was read.
+    {{ amount('offer_price') }} as offer_price,
+    {{ field('offer_currency') }} as offer_currency,
     try_cast({{ field('published_on') }} as date) as published_on,
     try_cast({{ field('concluded_on') }} as date) as concluded_on,
     {{ party('buyer') }},
@@ -27,6 +30,26 @@ select
     {{ field('buyer_voivodeship') }} as buyer_voivodeship,
     {{ party('winner') }}
 from awards
+),
+
+-- In autumn 2022 many notices lost the decimal comma of the contract value. Correct ones stand on
+-- the same days, so only exactly 100 times the price of the chosen offer proves the loss.
+compared as (
+    select
+        *,
+        coalesce(
+            published_on between date '2022-10-01' and date '2022-12-31'
+            and currency = offer_currency
+            and offer_price > 0
+            and value = offer_price * 100,
+            false
+        ) as value_repaired
+    from staged
+),
+
+repaired as (
+    select * replace (case when value_repaired then offer_price else value end as value)
+    from compared
 )
 
 -- A result published again under a new number: only the latest of the equal rows counts.
@@ -37,4 +60,4 @@ select
         partition by
             contract_notice_number, lot_number, winner_name, winner_nip, value, concluded_on
     ) as superseded
-from staged
+from repaired

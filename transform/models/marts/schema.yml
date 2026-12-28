@@ -159,9 +159,17 @@ models:
           The result notice marks a framework agreement, whose value is a ceiling. False also for
           a BZP result landed before its mark was read and not fetched again since.
       - name: value
-        description: Amount as published, in currency; not to be added up.
+        description: >
+          Amount as published, in currency; not to be added up. Where value_repaired is true it is
+          the price of the chosen offer instead.
       - name: currency
         description: ISO code of the amounts. Nothing is converted.
+      - name: value_repaired
+        description: >
+          The BZP notice, published from October to December 2022, states exactly 100 times the
+          price of its chosen offer, which is a lost decimal comma. Always false for TED and for a
+          BZP result landed before that price was read and not fetched again since.
+        data_tests: [not_null]
       - name: summable_value
         description: Amount to add up per buyer or month; null unless value_status is counted.
       - name: summable_company_value

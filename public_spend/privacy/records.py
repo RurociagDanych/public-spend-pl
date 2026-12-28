@@ -66,7 +66,7 @@ ALLOWED: Mapping[tuple[Source, str], frozenset[str]] = MappingProxyType(
             ),
             (Source.BZP, "award"): (
                 *("notice_number", "contract_notice_number", "concluded_on", "joint_bid"),
-                *("framework", *_AWARD),
+                *("framework", "offer_price", "offer_currency", *_AWARD),
                 *_party("buyer"),
                 *_party("winner"),
             ),

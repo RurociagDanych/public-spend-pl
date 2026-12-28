@@ -392,6 +392,20 @@ def test_the_framework_mark_of_bzp_is_a_flag_and_nothing_else(build, given, kept
     assert build(INPUTS[build]).fields["framework"] is None
 
 
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        (("8098537.77", "PLN"), (Decimal("8098537.77"), "PLN")),
+        ((PERSON, PERSON), (None, None)),
+        ((None, None), (None, None)),
+    ],
+)
+def test_the_offer_price_of_bzp_is_an_amount_with_its_currency_and_nothing_else(given, kept):
+    stated = dict(zip(("offer_price", "offer_currency"), given, strict=True))
+    fields = privacy.bzp_award(lot(party()) | stated).fields
+    assert (fields["offer_price"], fields["offer_currency"]) == kept
+
+
 @pytest.mark.parametrize("role", ["buyer", "winner", "beneficiary"])
 @pytest.mark.parametrize("name", [PERSON, TRADE])
 def test_award_keeps_all_but_the_personal_data_of_its_party(role, name):

@@ -36,7 +36,7 @@ def _purchases(reader: Reader, buyer_id: str, limit: int, offset: int) -> list[d
     """One page of the awards of a buyer, newest first, without a column on the contractor."""
     return reader.rows(
         "select source, notice_number, lot_number, cpv, published_on, joint_bid, value, currency, "
-        f"value_status from award where buyer_id = ?{_ORDER} limit ? offset ?",
+        f"value_repaired, value_status from award where buyer_id = ?{_ORDER} limit ? offset ?",
         buyer_id,
         limit,
         offset,

@@ -27,7 +27,7 @@ ALLOWED: dict[str, tuple[str, ...]] = {
         *("award_id", "source", "notice_number", "lot_number", "cpv", "published_on"),
         *("awarded_on", "concluded_on", "buyer_id", "buyer_voivodeship"),
         *("winner_name", "winner_krs", "winner_probable_krs", "joint_bid"),
-        *("framework", "value", "currency", "summable_value"),
+        *("framework", "value", "currency", "value_repaired", "summable_value"),
         *("summable_company_value", "value_status"),
     ),
     "buyer": (

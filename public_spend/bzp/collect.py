@@ -171,6 +171,8 @@ def _lots(
             "buyer": buyer(notice),
             "value": lot.value,
             "currency": lot.currency,
+            "offer_price": lot.offer_price,
+            "offer_currency": lot.offer_currency,
             "concluded_on": lot.concluded_on,
             "joint_bid": lot.joint,
             "framework": result.framework,
@@ -180,7 +182,7 @@ def _lots(
             if isinstance(item, Record):
                 counts["awards"] += 1
                 # A sum over records counts a joint bid once.
-                award |= {"value": None, "currency": None}
+                award |= dict.fromkeys(("value", "currency", "offer_price", "offer_currency"))
             yield item
 
 

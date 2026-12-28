@@ -21,6 +21,7 @@ select
     award.framework,
     award.value,
     award.currency,
+    award.value_repaired,
     award.summable_value,
     award.summable_company_value,
     award.value_status

@@ -189,6 +189,8 @@ def bzp_award(parsed: Mapping, known_ids: Container[str]) -> Record:
         "concluded_on": values.iso_date,
         "joint_bid": values.flag,
         "framework": values.flag,
+        "offer_price": values.amount,
+        "offer_currency": values.currency,
         **_AWARD,
     }
     fields = _read(parsed, rules, ("notice_number", "published_on"))

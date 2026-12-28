@@ -406,6 +406,46 @@ def test_joint_bid_is_flagged_and_counts_the_value_once():
     assert len(records(items, "lot_outcome")) == 1
 
 
+def price(value):
+    return h3("6.4.) Cena lub koszt wybranej oferty:", value)
+
+
+def test_the_price_of_the_chosen_offer_is_read_for_each_lot():
+    party = (COMPANY, NIP)
+    body = result_body(
+        *(outcome(AWARDED, 1), price("8098537,77 PLN")),
+        *(outcome(AWARDED, 2), price("10,50 EUR")),
+        outcome(AWARDED, 3),
+        winners(1, party, value="809853777 PLN"),
+        # The same number in another section is not the price.
+        *(winners(2, party), price("7,00 PLN")),
+        winners(3, party),
+    )
+    listed = [contractor(*party)] * 3
+
+    items = run(Api(notice(RESULT, "TenderResultNotice", body, contractors=listed)))
+
+    fields = ("lot_number", "value", "offer_price", "offer_currency")
+    assert [tuple(row[f] for f in fields) for row in records(items, "award")] == [
+        (1, Decimal("809853777"), Decimal("8098537.77"), "PLN"),
+        (2, Decimal("1234.50"), Decimal("10.50"), "EUR"),
+        (3, Decimal("1234.50"), None, None),
+    ]
+
+
+def test_the_offer_price_of_a_joint_bid_stands_beside_its_value_only():
+    parties = ((COMPANY, NIP), ("Druga Spółka z o.o.", f"REGON: {REGON}"))
+    body = result_body(outcome(AWARDED), price("12,34 PLN"), winners(None, *parties, joint="Tak"))
+    listed = [contractor(*party) for party in parties]
+
+    items = run(Api(notice(RESULT, "TenderResultNotice", body, contractors=listed)))
+
+    assert [(a["offer_price"], a["offer_currency"]) for a in records(items, "award")] == [
+        (Decimal("12.34"), "PLN"),
+        (None, None),
+    ]
+
+
 def test_the_free_text_of_other_joint_bidders_never_becomes_an_award():
     # A person and a company with no separator the name rules see.
     text = f"{PERSON} Trzecia Spółka z o.o."

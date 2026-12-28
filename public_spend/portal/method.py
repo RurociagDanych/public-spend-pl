@@ -220,7 +220,11 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         layout.notes(
             *text.AWARD_NOTES,
             *(["Projekty UE: " + text.GRANT_LIMIT_NOTE] if contractors else []),
-            "Błędne kwoty poniżej limitu pozostają w sumach.",
+            "W części wyników BZP z jesieni 2022 r. wartość umowy straciła przecinek i jest "
+            "100 razy za duża. Gdy ogłoszenie jest z okresu od 1 października do 31 grudnia "
+            "2022 r., a wartość umowy to dokładnie 100 razy cena wybranej oferty w tej samej "
+            "walucie, pokazujemy i liczymy tę cenę. Przy takim zamówieniu jest o tym dopisek.",
+            "Inne błędne kwoty poniżej limitu pozostają w sumach.",
             joint,
             "Umowa ramowa podaje pułap, nie wydatek.",
             "Ta sama umowa w TED i BZP liczy się w TED, o ile zgadzają się zamawiający, "

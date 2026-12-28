@@ -32,6 +32,8 @@ class Lot:
     winners: list[dict]
     value: str | None
     currency: str | None
+    offer_price: str | None
+    offer_currency: str | None
     concluded_on: str | None
     joint: bool | None
 
@@ -150,6 +152,7 @@ def _lots(items: list[Item], contractors: list) -> list[Lot]:
     cpv = _lot_cpv(items)
     offers = _values(items, "VI", "6.1")
     basis = _values(items, "V", "5.2")
+    prices = _values(items, "VI", "6.4")
     joint = _values(items, "VII", "7.1")
     signed = _values(items, "VIII", "8.1")
     values = _values(items, "VIII", "8.2")
@@ -171,6 +174,7 @@ def _lots(items: list[Item], contractors: list) -> list[Lot]:
         winners = parties.get(lot, [])
         flag = {"Tak": True, "Nie": False}.get(joint.get(lot))
         value, currency = money(values.get(lot, ""))
+        offer_price, offer_currency = money(prices.get(lot, ""))
         lots.append(
             Lot(
                 fields={
@@ -183,6 +187,8 @@ def _lots(items: list[Item], contractors: list) -> list[Lot]:
                 winners=winners,
                 value=value,
                 currency=currency,
+                offer_price=offer_price,
+                offer_currency=offer_currency,
                 concluded_on=signed.get(lot),
                 joint=True if len(winners) > 1 else flag,
             )
