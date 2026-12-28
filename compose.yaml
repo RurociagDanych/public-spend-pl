@@ -23,6 +23,7 @@ services:
     environment:
       PUBLIC_SPEND_ALERT_URL: ${PUBLIC_SPEND_ALERT_URL:-}
       PUBLIC_SPEND_ALERT_COMMAND: ${PUBLIC_SPEND_ALERT_COMMAND:-}
+      PUBLIC_SPEND_ORIGINALS: ${PUBLIC_SPEND_ORIGINALS:-}
     mem_limit: 3g
     # Forwards a stop to the run, which then removes its unfinished file.
     init: true

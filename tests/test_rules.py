@@ -224,7 +224,16 @@ def test_bad_staged_value_is_refused_with_line_and_without_value(repo, value, ru
     assert not any(value in problem for problem in problems)
 
 
-@pytest.mark.parametrize("name", ["rows.csv", "dump.sql", "a.ipynb", "a.zip", "data/a.py", ".env"])
+ORIGINALS = "originals/bzp/2026-01-05.jsonl"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "rows.csv", "dump.sql", "a.ipynb", "a.zip", "data/a.py", ".env",
+        ORIGINALS, f"{ORIGINALS}.gz", "tests/2026-01-05.jsonl.gz",
+    ],
+)
 def test_data_file_is_refused(repo, name):
     stage(repo, name, "x = 1\n")
     assert f"{name}:1: file-type" in checks.check_staged(repo)

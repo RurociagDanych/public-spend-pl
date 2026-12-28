@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import TextIO
 
 from public_spend.fetch import USER_AGENT, FetchError, SourceStopped
 from public_spend.privacy import FILTER_VERSION, Drop, DropCounter, Record, Source
@@ -75,6 +76,11 @@ def partition_path(data_dir: Path, source: Source, partition: Partition) -> Path
     return data_dir / "landing" / Source(source).value / f"{partition.name}.jsonl.gz"
 
 
+def originals_dir(data_dir: Path, source: Source) -> Path:
+    """Where the original notices of ``source`` are, when the operator keeps them."""
+    return data_dir / "originals" / Source(source).value
+
+
 @contextlib.contextmanager
 def source_lock(data_dir: Path, source: Source) -> Iterator[None]:
     """Hold the only run of ``source``. The kernel releases the lock when a process dies."""
@@ -88,7 +94,42 @@ def source_lock(data_dir: Path, source: Source) -> Iterator[None]:
         # Only a killed run leaves these, and no other run of this source can be writing.
         for leftover in directory.glob(".*.tmp"):
             leftover.unlink()
+        # Trouble with the originals never stops landing.
+        with contextlib.suppress(OSError):
+            for leftover in originals_dir(data_dir, source).glob(".*.tmp"):
+                leftover.unlink()
         yield
+
+
+@contextlib.contextmanager
+def replacing(
+    path: Path, check: Callable[[Path, Path], None] | None = None, *, private: bool = False
+) -> Iterator[TextIO]:
+    """Open a gzipped text file that takes the place of ``path`` only once it is complete.
+
+    ``check`` gets the new file and the final path before the rename. An error, there or in the
+    caller, keeps the old file. Only its owner can read a ``private`` file, whatever the umask.
+    """
+    temporary = path.with_name(f".{path.name}.tmp")
+    try:
+        with open(temporary, "wb") as raw:
+            if private:
+                os.fchmod(raw.fileno(), 0o600)
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as packed:
+                with io.TextIOWrapper(packed, encoding="utf-8", newline="\n") as text:
+                    yield text
+            raw.flush()
+            os.fsync(raw.fileno())
+        if check:
+            check(temporary, path)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def write_partition(
@@ -102,42 +143,26 @@ def write_partition(
 
     ``check`` gets the new file and the final path before the rename; raising keeps the old file.
     """
-    temporary = path.with_name(f".{path.name}.tmp")
     drops = DropCounter()
-    try:
-        with open(temporary, "wb") as raw:
-            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as packed:
-                with io.TextIOWrapper(packed, encoding="utf-8", newline="\n") as text:
-                    for item in items:
-                        # Exact types: nothing that only looks filtered is written.
-                        if type(item) not in (Record, Drop) or item.source != source:
-                            raise TypeError("only filter output of this source can be landed")
-                        if type(item) is Drop:
-                            drops.add(item, partition.day)
-                            continue
-                        row = {"kind": item.kind, "fields": dict(item.fields)}
-                        print(json.dumps(row, ensure_ascii=False, default=str), file=text)
-                    for (_, day, reason), count in sorted(drops.counts.items()):
-                        row = {"kind": "drops", "day": day, "reason": reason, "count": count}
-                        print(json.dumps(row, default=str), file=text)
-                    meta = {
-                        "kind": "meta",
-                        "filter_version": FILTER_VERSION,
-                        "parser_version": USER_AGENT,
-                    }
-                    print(json.dumps(meta), file=text)
-            raw.flush()
-            os.fsync(raw.fileno())
-        if check:
-            check(temporary, path)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
-    directory = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    with replacing(path, check) as text:
+        for item in items:
+            # Exact types: nothing that only looks filtered is written.
+            if type(item) not in (Record, Drop) or item.source != source:
+                raise TypeError("only filter output of this source can be landed")
+            if type(item) is Drop:
+                drops.add(item, partition.day)
+                continue
+            row = {"kind": item.kind, "fields": dict(item.fields)}
+            print(json.dumps(row, ensure_ascii=False, default=str), file=text)
+        for (_, day, reason), count in sorted(drops.counts.items()):
+            row = {"kind": "drops", "day": day, "reason": reason, "count": count}
+            print(json.dumps(row, default=str), file=text)
+        meta = {
+            "kind": "meta",
+            "filter_version": FILTER_VERSION,
+            "parser_version": USER_AGENT,
+        }
+        print(json.dumps(meta), file=text)
 
 
 def land(

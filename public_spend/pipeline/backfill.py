@@ -21,7 +21,7 @@ from functools import partial
 from itertools import groupby
 from pathlib import Path
 
-from public_spend.__main__ import JOBS, skipped_errors
+from public_spend.__main__ import JOBS, fetching, skipped_errors
 from public_spend.bzp import collect as bzp
 from public_spend.fetch import POLICIES, USER_AGENT, Client, FetchError, SourceStopped
 from public_spend.krs.known import known_ids
@@ -141,7 +141,6 @@ class _Run:
         )
 
     def _fetch_day(self, day: Partition) -> None:
-        job = JOBS[self.source]
         published = partition_path(self.data_dir, self.source, day)
         record = _record(self.data_dir, "failed", self.source.value, day.name)
         # Days known as broken must not add up to an outage, or no rerun gets past them.
@@ -155,10 +154,10 @@ class _Run:
                 self.staging,
                 self.source,
                 [day],
-                partial(job.collect, self.client, known_ids=self.known),
+                fetching(self.source, self.client, self.data_dir, self.known, self.report),
                 replace=True,
                 report=self.report,
-                skip=skipped_errors(job),
+                skip=skipped_errors(JOBS[self.source]),
                 check=checked,
                 failed=self._failed,
             )

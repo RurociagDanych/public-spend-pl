@@ -1,4 +1,4 @@
-"""Command line entry: ``python -m public_spend.pipeline <daily|backfill|gaps|quality>``."""
+"""Command line entry: ``python -m public_spend.pipeline <daily|backfill|gaps|rebuild|quality>``."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from public_spend.landing import AlreadyRunning
 from public_spend.pipeline.alerts import alert
 from public_spend.pipeline.backfill import FIRST_DAY, SOURCES, backfill, gaps, last_finished_day
 from public_spend.pipeline.daily import daily
+from public_spend.pipeline.rebuild import rebuild
 from public_spend.pipeline.report import quality_report
 from public_spend.privacy import Source
 
@@ -46,11 +47,12 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("daily")
     commands.add_parser("quality").add_argument("--source", type=Source, choices=list(Source))
-    for name in ("backfill", "gaps"):
+    for name in ("backfill", "gaps", "rebuild"):
         command = commands.add_parser(name)
         command.add_argument("--from", dest="first", type=date.fromisoformat, default=FIRST_DAY)
         command.add_argument("--to", dest="last", type=date.fromisoformat)
-        command.add_argument("--source", type=Source, choices=SOURCES)
+        only = name == "rebuild"
+        command.add_argument("--source", type=Source, choices=SOURCES, required=only)
         if name == "backfill":
             again = "fetch published days again"
             command.add_argument("--replace", action="store_true", help=again)
@@ -59,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
                 help="publish a month although its checks fail",
             )
     args = parser.parse_args(argv)
-    if args.command in ("backfill", "gaps"):
+    if args.command in ("backfill", "gaps", "rebuild"):
         newest = last_finished_day()
         args.last = args.last or newest
         if not FIRST_DAY <= args.first <= args.last <= newest:
@@ -81,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"no quality report: {type(error).__name__}, build first", file=sys.stderr)
                 return 1
             return 0
+        if args.command == "rebuild":
+            return 0 if rebuild(data_dir, args.source, args.first, args.last, report) else 1
         sources = (args.source,) if args.source else SOURCES
         if args.command == "gaps":
             left = gaps(data_dir, args.first, args.last, sources)

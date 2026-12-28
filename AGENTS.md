@@ -45,6 +45,9 @@ Setup enables the versioned hooks and downloads the pinned, checksum-verified gi
 ## Privacy
 
 - Parsed source data reaches a writer only through `public_spend/privacy/`, as a `Record`.
+- The one exception is `public_spend/originals.py`: with `PUBLIC_SPEND_ORIGINALS=keep` it stores the
+  unparsed notices of BZP and TED, which name persons. Only the rebuild reads them. Never publish, log
+  or quote them, load them with dbt or read them in the portal.
 - Only data of natural persons is personal data: sole traders and civil partnerships included, legal
   entities and public bodies not. `judge` in `public_spend/privacy/party.py` sorts a party into
   everything, name only, or masked. Masking is irreversible: no hash, initials or number is kept.

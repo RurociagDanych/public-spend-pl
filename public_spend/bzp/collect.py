@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Container, Iterator
+from collections.abc import Callable, Container, Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta
 
 from public_spend import privacy
@@ -87,9 +87,11 @@ def _excess(day: date) -> int:
     return sum(counted - listed for listed, counted in KNOWN_COUNT_ERRORS[day].values())
 
 
-def day_notices(client: Client, day: date) -> tuple[dict[str, list[dict]], int]:
-    """The notices of both types published on ``day``, and the known excess of the statistics.
+def day_notices(client: Client, day: date) -> list[dict]:
+    """Every notice of both types published on ``day``, as the service gave it.
 
+    Each is ``{"type", "counted", "notice"}``. ``counted`` is how many of the type the statistics
+    state, so that a stored day gives the same ``source_count_excess`` as the fetched one.
     Raises ``Incomplete`` when two listings differ from the statistics other than as recorded in
     ``KNOWN_COUNT_ERRORS``, or on a notice of another day.
     """
@@ -99,11 +101,14 @@ def day_notices(client: Client, day: date) -> tuple[dict[str, list[dict]], int]:
         counted = {row["noticeType"]: row["numberOfNotices"] for row in rows}
         if any(_published(n) != day for notices in listed.values() for n in notices):
             raise Incomplete("a notice of another day")
-        if all(len(notices) == counted.get(kind, 0) for kind, notices in listed.items()):
-            return listed, 0
         found = {kind: (len(n), counted.get(kind, 0)) for kind, n in listed.items()}
-        if found == KNOWN_COUNT_ERRORS.get(day):
-            return listed, _excess(day)
+        exact = all(number == stated for number, stated in found.values())
+        if exact or found == KNOWN_COUNT_ERRORS.get(day):
+            return [
+                {"type": kind, "counted": found[kind][1], "notice": notice}
+                for kind, notices in listed.items()
+                for notice in notices
+            ]
     raise Incomplete("the list and the statistics count differently")
 
 
@@ -187,12 +192,22 @@ def _lots(
 
 
 def collect(
-    client: Client, partition: Partition, known_ids: Container[str] = frozenset()
+    client: Client | None,
+    partition: Partition,
+    known_ids: Container[str] = frozenset(),
+    notices: Callable[[Client | None, date], Iterable[dict]] = day_notices,
 ) -> Iterator[Record | Drop]:
-    """The filtered notices of one publication day, then the counters of that day."""
-    listed, excess = day_notices(client, partition.day)
-    counts: Counter[str] = Counter(source_count_excess=excess)
+    """The filtered notices of one publication day, then the counters of that day.
+
+    ``notices`` gives what ``day_notices`` does, from the network or from a stored file.
+    """
+    listed: dict[str, list[dict]] = {CONTRACT: [], RESULT: []}
+    counted: dict[str, int] = {}
+    for original in notices(client, partition.day):
+        listed[original["type"]].append(original["notice"])
+        counted[original["type"]] = original["counted"]
     found = sum(map(len, listed.values()))
+    counts: Counter[str] = Counter(source_count_excess=sum(counted.values()) - found)
     yield privacy.bzp_counter({"counter": "listed_notices", "count": found})
     for notice in listed[CONTRACT]:
         yield from _contract(notice, counts, known_ids)

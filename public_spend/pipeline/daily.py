@@ -16,7 +16,7 @@ from functools import cache, partial
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from public_spend.__main__ import JOBS, skipped_errors
+from public_spend.__main__ import JOBS, fetching, skipped_errors
 from public_spend.fetch import POLICIES, Client, FetchError
 from public_spend.krs.api import Register, Throttled
 from public_spend.krs.collect import UNSETTLED_DAYS, Collector, refresh_days
@@ -107,15 +107,14 @@ def fetch_partitions(
     known: Container[str],
 ) -> int:
     """Land ``partitions`` of TED, BZP or EU Funds, replacing files; return how many failed."""
-    job = JOBS[source]
     return land(
         data_dir,
         source,
         partitions,
-        lambda partition: job.collect(client, partition, known_ids=known),
+        fetching(source, client, data_dir, known, report),
         replace=True,
         report=report,
-        skip=skipped_errors(job),
+        skip=skipped_errors(JOBS[source]),
         check=partial(check, source),
     )
 

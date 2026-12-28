@@ -78,12 +78,17 @@ days are listed, and a failed check leaves the published files as they are
 
 ## Privacy boundary
 
-- Writers accept only records built by the [privacy filter](public_spend/privacy/). Logs hold no
-  parsed values, and response bodies are never written to disk.
-- A party named with a first name and surname is masked before the first write, with no way back.
+- The landing files, the marts and the portal hold only records built by the
+  [privacy filter](public_spend/privacy/). Logs hold no parsed values.
+- By default no response body is written to disk. The operator can choose to keep the original BZP and
+  TED notices privately on their own machine. These name persons and hold contact data, so the files
+  are readable by their owner only, and nothing publishes them or loads them into the database. To
+  delete them, remove the `originals` directory ([how](docs/OPERATIONS.md#original-notices)).
+- A party named with a first name and surname is masked before it is landed. The mask cannot be undone
+  from the landed data; kept originals still hold the name.
   Companies and public bodies are stored in full, a possible sole trader under a trade name without
   numbers. The rules read names, so they can be wrong ([rules](docs/DATA_MODEL.md#privacy-rules)).
-- Street addresses, persons named in register extracts, and tender and project titles are not kept.
+- Street addresses, persons named in register extracts, and tender and project titles are not landed.
 
 ## Quick start
 

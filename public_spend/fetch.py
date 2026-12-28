@@ -1,4 +1,4 @@
-"""Paced HTTP requests to one source. Response bodies stay in memory."""
+"""Paced HTTP requests to one source. Bodies are held in memory; nothing here writes a file."""
 
 from __future__ import annotations
 

@@ -89,7 +89,9 @@ is not personal data. This is the project's reading, not legal advice.
 - **Unproven companies.** A company written without its legal form is stored without numbers unless
   its NIP or REGON is among the landed KRS companies, so until then it has no link and a buyer is
   known by its name only. EU Funds lists give no number. Rows landed before the company was loaded
-  change only when fetched again.
+  change only when fetched again, or rebuilt from [kept originals](OPERATIONS.md#original-notices).
+- **Kept originals.** An operator who keeps the original notices holds every name and contact in them
+  unmasked, outside the landing files and the marts.
 
 ## Published tables
 

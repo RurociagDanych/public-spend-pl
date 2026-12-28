@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
+from datetime import date
 from functools import partial
 from pathlib import Path
 
+from public_spend import originals
 from public_spend.bzp import collect as bzp
 from public_spend.eu_funds import collect as eu_funds
 from public_spend.fetch import Client, FetchError
@@ -31,12 +33,14 @@ class Job:
     """Takes the client, the partition and the ``known_ids`` of registered companies."""
     skip: type[Exception] | tuple[type[Exception], ...] = ()
     """An error that leaves one partition for the next run without stopping this one."""
+    notices: Callable[[Client, date], Iterable[dict]] | None = None
+    """Fetches the original notices of a day, for a source whose originals can be kept."""
 
 
 JOBS: dict[Source, Job] = {
-    Source.BZP: Job(bzp.history_days, bzp.collect, bzp.Incomplete),
+    Source.BZP: Job(bzp.history_days, bzp.collect, bzp.Incomplete, bzp.day_notices),
     Source.EU_FUNDS: Job(eu_funds.newest_files, eu_funds.collect),
-    Source.TED: Job(ted.history_days, ted.collect, ted.Incomplete),
+    Source.TED: Job(ted.history_days, ted.collect, ted.Incomplete, ted.day_notices),
 }
 
 
@@ -47,6 +51,22 @@ def _errors(skip: type[Exception] | tuple[type[Exception], ...]) -> tuple[type[E
 def skipped_errors(job: Job) -> tuple[type[Exception], ...]:
     """What leaves one partition for the next run: failed requests, checks and the source's own."""
     return (*_errors(job.skip), QualityError, FetchError)
+
+
+def fetching(
+    source: Source,
+    client: Client,
+    data_dir: Path,
+    known: Container[str],
+    report: Callable[[str], None],
+) -> Callable[[Partition], Iterable[Record | Drop]]:
+    """What every fetching command gives ``land`` as ``collect``, so all keep originals alike."""
+    job = JOBS[source]
+    collect = partial(job.collect, client, known_ids=known)
+    if job.notices and originals.wanted():
+        keep = partial(originals.fetch_and_keep, data_dir, source, job.notices, report)
+        return partial(collect, notices=keep)
+    return collect
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -65,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         print(problem, file=sys.stderr)
         return 2
     client = Client(args.source)
+    report = partial(print, flush=True)
     try:
         partitions = list(job.partitions())
         known = known_ids(Path(data_dir))
@@ -72,9 +93,9 @@ def main(argv: list[str] | None = None) -> int:
             Path(data_dir),
             args.source,
             partitions[-args.last :] if args.last else partitions,
-            lambda partition: job.collect(client, partition, known_ids=known),
+            fetching(args.source, client, Path(data_dir), known, report),
             replace=args.replace,
-            report=partial(print, flush=True),
+            report=report,
             skip=skipped_errors(job),
             check=partial(check, args.source),
         )

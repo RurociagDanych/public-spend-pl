@@ -2,7 +2,7 @@
 
 > Purpose: run, schedule and repair the pipeline and the portal.
 > Audience: operators and reviewers.
-> Last reviewed: 2026-12-24
+> Last reviewed: 2026-12-28
 
 - [Daily run](#daily-run)
 - [Backfill](#backfill)
@@ -10,6 +10,7 @@
 - [Quality report](#quality-report)
 - [Containers](#containers)
 - [Fetch](#fetch)
+- [Original notices](#original-notices)
 - [EU Funds](#eu-funds)
 - [TED](#ted)
 - [BZP](#bzp)
@@ -141,7 +142,7 @@ docker compose up -d --build
 
 `web` serves the portal on `127.0.0.1:8000` (`PORTAL_PORT` changes it) and `job` does one daily run;
 both use one image, run as a non-root user and share the `data` volume. `job` takes the
-[alert](#alerts) variables from the environment. The portal answers 503 until
+[alert](#alerts) variables and `PUBLIC_SPEND_ORIGINALS` from the environment. The portal answers 503 until
 the first run has published. Schedule later runs with cron, after 02:00 UTC, when the day before is
 over in UTC and in Poland:
 
@@ -155,12 +156,51 @@ over in UTC and in Poland:
 PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend <krs|eu_funds|bzp|ted>
 ```
 
-A changed [privacy rule](DATA_MODEL.md#privacy-rules) reaches landed rows only through `--replace`:
-what the filter left out was never stored.
+A changed [privacy rule](DATA_MODEL.md#privacy-rules) reaches landed rows only through `--replace`, or
+through a [rebuild](#original-notices) of days whose originals are kept: the landing files do not hold
+what the filter left out.
 
 Filtered rows land in compressed files, one per source and day, number range or list file. A rerun skips
 finished partitions; `--replace` fetches them again. A new file passes the checks of the
-[daily run](#daily-run). Response bodies are never written to disk.
+[daily run](#daily-run). By default no response body is written to disk.
+
+## Original notices
+
+```sh
+export PUBLIC_SPEND_ORIGINALS=keep
+uv run python -m public_spend.pipeline rebuild --source bzp --from 2026-01-01 --to 2026-01-31
+```
+
+With `PUBLIC_SPEND_ORIGINALS=keep` the daily run, the backfill and the single source commands also store
+the notices of every BZP and TED day they fetch, in `originals/<source>/<day>.jsonl.gz` of the data
+directory. Any other value, or none, stores nothing. A line is one notice: for BZP its type, the number
+of that type in the statistics and the notice object; for TED the publication number and the XML
+(`xml_base64` when it is not UTF-8). KRS and EU Funds are not kept.
+
+**These files name persons and hold contact data, unmasked.** Only their owner can read them (files
+0600, directories 0700). Never publish, share or commit them, and mind backups of the data directory. In
+containers `web` mounts the same volume; the portal does not read them.
+
+A day is stored whole, before it is parsed, so a parser error does not lose it. A refetch replaces it;
+an incomplete one leaves the older file. With less than 5 GB free, or when the write fails, the day is
+landed without its originals and one line says so; an older file then stays. Gzipped, a BZP result takes
+about 2 KB, a BZP contract notice 6.5 KB and a TED notice 5 KB.
+
+`rebuild` writes the landing files of a range again from the originals, for example after a new field or
+a changed filter. It sends no request and uses the parser, filter and checks of a fetched day. `--to` is
+yesterday by default. Days without originals are listed and left alone, and so are days that wait in a
+[backfill](#backfill) for the check of their month. It exits 1 when a day failed, and 6 when another
+command holds the source. A day refetched later without keeping it goes back to its older originals.
+Run `python -m public_spend.marts` afterwards.
+
+To delete the originals, all or of one day, while no run is active:
+
+```sh
+rm -r "$PUBLIC_SPEND_DATA_DIR/originals"
+rm "$PUBLIC_SPEND_DATA_DIR/originals/bzp/2026-01-05.jsonl.gz"
+```
+
+Landing files and the portal stay as they are. Unset the variable too, or the next run stores new ones.
 
 ## EU Funds
 

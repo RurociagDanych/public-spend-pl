@@ -1,16 +1,17 @@
 """Fetch the TED result notices of one publication day into filtered items.
 
 The Search API lists the notices of Polish buyers and the OJ S issue of each. The XML comes from
-the daily package of that issue, one download for a whole day, held in memory only.
+the daily package of that issue, one download for a whole day. The package is held in memory only.
 """
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import re
 import tarfile
-from collections.abc import Container, Iterator
+from collections.abc import Callable, Container, Iterable, Iterator
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -85,14 +86,30 @@ def list_notices(client: Client, day: date) -> list[tuple[str, str]]:
     raise Incomplete("search gave fewer notices than it counted")
 
 
-def day_notices(client: Client, day: date) -> Iterator[bytes]:
-    """The XML of every listed notice of ``day``. Raises ``Incomplete`` when one is missing."""
-    issues: dict[str, set[tuple[int, int]]] = {}
+def _original(number: str, body: bytes) -> dict[str, str]:
+    try:
+        return {"publication_number": number, "xml": body.decode()}
+    except UnicodeDecodeError:
+        return {"publication_number": number, "xml_base64": base64.b64encode(body).decode()}
+
+
+def _body(original: dict[str, str]) -> bytes:
+    if "xml" in original:
+        return original["xml"].encode()
+    return base64.b64decode(original["xml_base64"])
+
+
+def day_notices(client: Client, day: date) -> Iterator[dict[str, str]]:
+    """Every listed notice of ``day``. Raises ``Incomplete`` when one is missing.
+
+    Each is ``{"publication_number", "xml"}``, with ``xml_base64`` instead when it is not UTF-8.
+    """
+    issues: dict[str, dict[tuple[int, int], str]] = {}
     for number, issue in list_notices(client, day):
         notice, year = number.split("-")
         serial, issue_year = issue.split("/")
         package = f"{int(issue_year)}{int(serial):05d}"
-        issues.setdefault(package, set()).add((int(notice), int(year)))
+        issues.setdefault(package, {})[int(notice), int(year)] = number
     for package, wanted in sorted(issues.items()):
         body = io.BytesIO(client.get(f"{PACKAGE_URL}/{package}", isolated=True))
         with tarfile.open(fileobj=body, mode="r|gz") as archive:
@@ -101,8 +118,7 @@ def day_notices(client: Client, day: date) -> Iterator[bytes]:
                 name = _MEMBER.fullmatch(member.name.rpartition("/")[2])
                 key = (int(name[1]), int(name[2])) if name else None
                 if key in wanted and member.isfile():
-                    wanted.remove(key)
-                    yield archive.extractfile(member).read()
+                    yield _original(wanted.pop(key), archive.extractfile(member).read())
         if wanted:
             raise Incomplete("the daily package lacks a listed notice")
 
@@ -122,14 +138,20 @@ def filtered(award: Award, known_ids: Container[str] = frozenset()) -> Iterator[
 
 
 def collect(
-    client: Client, partition: Partition, known_ids: Container[str] = frozenset()
+    client: Client | None,
+    partition: Partition,
+    known_ids: Container[str] = frozenset(),
+    notices: Callable[[Client | None, date], Iterable[dict]] = day_notices,
 ) -> Iterator[Record | Drop]:
-    """The filtered awards of one publication day, then the counters of that day."""
+    """The filtered awards of one publication day, then the counters of that day.
+
+    ``notices`` gives what ``day_notices`` does, from the network or from a stored file.
+    """
     listed = unreadable = 0
-    for body in day_notices(client, partition.day):
+    for original in notices(client, partition.day):
         listed += 1
         try:
-            awards = parse_notice(body)
+            awards = parse_notice(_body(original))
         except UnknownFormat as error:
             # A new format must not pass as a few unreadable notices.
             raise Incomplete(f"unknown notice format {error}") from None
