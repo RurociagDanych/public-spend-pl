@@ -1,12 +1,12 @@
-"""The front page: totals per source, twelve months and the busiest buyers."""
+"""The front page: numbers of awards per source, twelve months and the busiest buyers."""
 
 from __future__ import annotations
 
 from datetime import date
 from urllib.parse import quote
 
-from public_spend.portal import layout, text, unconfirmed
-from public_spend.portal.chart import AMOUNTS, amounts, bars
+from public_spend.portal import layout, text
+from public_spend.portal.chart import COUNTS, bars, counts
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 from public_spend.portal.newest import PATH, RETURNS, Filters
@@ -38,14 +38,9 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
         )
         form = layout.buyer_search_form()
     totals = {
-        row["source"]: row
+        row["source"]: row["records"]
         for row in reader.rows(
-            "select source, sum(total_value) filter (currency = 'PLN') as value, "
-            "sum(total_eu_amount) filter (currency = 'PLN') as eu, "
-            "sum(unconfirmed_value) filter (currency = 'PLN') as unconfirmed, "
-            "sum(records) as records, "
-            "coalesce(sum(counted_records) filter (currency = 'PLN'), 0) as counted "
-            "from monthly_summary group by source"
+            "select source, sum(records) as records from monthly_summary group by source"
         )
         if row["source"] in sources
     }
@@ -64,69 +59,63 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
     figures = [
         layout.total(
             source,
-            text.short_money(row["value"]),
+            _projects(totals[source]) if source == "eu_funds" else text.awards(totals[source]),
             _period(source, spans.get(source)),
-            text.in_sum(
-                row["counted"],
-                row["records"],
-                *(("projektu", "projektów") if source == "eu_funds" else ()),
-            ),
-            unconfirmed.link(row["unconfirmed"]),
-            source == "eu_funds" and f"w tym z UE: {text.short_money(row['eu'])}",
         )
         for source in sources
-        if (row := totals.get(source))
+        if source in totals
     ]
     return join(
         intro,
         tag(
             "section",
-            tag("h2", "Sumy w złotych"),
+            tag("h2", "Udzielone zamówienia"),
             tag("div", figures, class_="totals"),
             contractors
             and layout.masked_group(
                 reader.rows(
-                    f"select {layout.MASKED_SUMS} from award "
-                    "where winner_name = ? and currency = 'PLN' group by all union all "
-                    "select 'eu_funds', currency, count(*), sum(summable_value) "
-                    "from \"grant\" where beneficiary_name = ? and currency = 'PLN' "
-                    "group by currency order by all",
+                    "select source, count(*) as records from award where winner_name = ? "
+                    "group by source union all select 'eu_funds', count(*) from \"grant\" "
+                    "where beneficiary_name = ? having count(*) > 0 order by source",
                     MASKED,
                     MASKED,
                 )
             ),
-            layout.sum_notes(),
+            tag(
+                "p",
+                f"{text.ENTRY_NOTE} {text.BOTH_NOTE} ",
+                layout.method_link("slowniczek"),
+                class_="detail",
+            ),
         ),
         _months(reader, today),
         _buyers(reader),
     )
 
 
+def _projects(count: int) -> str:
+    return f"{text.number(count)} {text.plural(count, 'projekt', 'projekty', 'projektów')}"
+
+
 def _period(source: str, span: dict | None) -> str | None:
-    """What a headline sum covers: without it the three cards read as one period."""
+    """What a headline number covers: without it the three cards read as one period."""
     if span is None:
         return None
     if source == "eu_funds":
-        return (
-            "Wartość projektów (z wkładem własnym), nie wypłaty. "
-            f"Lista z {text.day(span['last_date'])}"
-        )
+        return f"Lista z {text.day(span['last_date'])}"
     period = f"Ogłoszenia: {text.day(span['first_date'])} - {text.day(span['last_date'])}"
     missing = span["missing_days"]
     return f"{period}, brakujące dni: {text.number(missing)}" if missing else period
 
 
 def _months(reader: Reader, today: date) -> Html:
-    values: dict[str, dict[date, object]] = {}
-    waiting = set()
+    values: dict[str, dict[date, int]] = {}
     for row in reader.rows(
-        "select source, month, total_value, unconfirmed_value from monthly_summary "
-        "where source in ('ted', 'bzp') and currency = 'PLN' and month <= ?",
+        "select source, month, sum(records) as records from monthly_summary "
+        "where source in ('ted', 'bzp') and month <= ? group by all",
         today,
     ):
-        values.setdefault(row["source"], {})[row["month"]] = row["total_value"]
-        if row["unconfirmed_value"] is not None:
-            waiting.add(row["month"])
+        values.setdefault(row["source"], {})[row["month"]] = row["records"]
     months = _range([month for found in values.values() for month in found])
     # A source that stopped before the range has no chart; the warning at the top names it.
     drawn = [
@@ -135,19 +124,18 @@ def _months(reader: Reader, today: date) -> Html:
         if any(month in values.get(source, {}) for month in months)
     ]
     charts = [bars(source, months, values[source]) for source in drawn]
-    lists = [amounts(source, months, values[source]) for source in drawn]
+    lists = [counts(source, months, values[source]) for source in drawn]
     return tag(
         "section",
         tag("h2", "Miesiąc po miesiącu"),
         tag(
             "p",
-            "Według daty publikacji ogłoszenia. Skrajne miesiące mogą być niepełne; brak słupka "
-            "to brak danych. Każdy wykres ma własną skalę pionową.",
-            not waiting.isdisjoint(months) and " Bez kwot, które czekają na weryfikację.",
+            "Liczba zamówień według daty publikacji ogłoszenia. Skrajne miesiące mogą być "
+            "niepełne; brak słupka to brak danych. Każdy wykres ma własną skalę pionową.",
             class_="detail",
         ),
         tag("div", charts, class_="charts") if charts else layout.empty("Brak miesięcy."),
-        lists and tag("details", tag("summary", AMOUNTS), tag("div", lists, class_="charts")),
+        lists and tag("details", tag("summary", COUNTS), tag("div", lists, class_="charts")),
     )
 
 
@@ -172,11 +160,7 @@ def _buyers(reader: Reader) -> Html | None:
         tag(
             "li",
             tag("a", row["name"], href=f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}"),
-            tag(
-                "span",
-                f"{text.number(row['awards'])} "
-                + text.plural(row["awards"], "zamówienie", "zamówienia", "zamówień"),
-            ),
+            tag("span", text.awards(row["awards"])),
         )
         for row in rows
     ]
@@ -185,7 +169,7 @@ def _buyers(reader: Reader) -> Html | None:
         tag("h2", "Zamawiający z największą liczbą zamówień"),
         tag(
             "p",
-            f"Zamówienia z TED i BZP razem; ta sama umowa może być w obu. {text.ENTRY_NOTE}",
+            "Zamówienia z TED i BZP razem; ta sama umowa może być w obu.",
             class_="detail",
         ),
         tag("ol", items, class_="ranking"),

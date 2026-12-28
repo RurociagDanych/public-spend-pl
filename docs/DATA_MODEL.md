@@ -66,7 +66,7 @@ is not personal data. This is the project's reading, not legal advice.
 - A known number counts only when every NIP and REGON given is known. It does not override a
   person's name, sole trader or civil partnership wording, or a second party in the name.
 - A masked party is linked to no company, has no page, and is in no search or ranking. Its values
-  count in totals under the usual rules. The portal shows all of them as one group.
+  count in totals under the usual rules. The portal shows their number as one group.
 - A row is dropped only when a party has no name at all. KRS records are never masked: that register
   holds entities, and a record whose form is not one of a proven entity is dropped.
 - Manifests count `kept`, `masked` and `dropped` rows apart; the three add up to the filtered rows.
@@ -196,6 +196,11 @@ errors; they probably name another kind of notice, which is not read. A match by
 would be a guess and is not made.
 
 ## Rules for totals
+
+The portal adds up amounts of several notices in two places only: the comparison with the yearly
+reports of the public procurement office (UZP) at `/jakosc`, from `monthly_summary` in PLN, and the
+company page, which is hidden by default. The overview and the buyer page count awards, whatever the
+status of their amounts. These rules are those behind the sums:
 
 - Add up `summable_value` (`summable_eu_amount` for grants) only, and `summable_company_value` for
   a company, per currency. Nothing is

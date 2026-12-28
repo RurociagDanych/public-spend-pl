@@ -435,10 +435,10 @@ def _award(row: dict) -> Html:
         heading += " i inne"
     if row["amount"] is not None:
         amount = text.money(row["amount"], row["currency"])
-        status = "część kwot poza sumą" if row["left_out"] else None
+        status = "bez części kwot z ogłoszenia" if row["left_out"] else None
     else:
         amount = "bez kwoty"
-        status = "kwota z ogłoszenia nie wchodzi do sum" if row["priced"] else None
+        status = "kwota jest w ogłoszeniu, ale może nie być wydatkiem" if row["priced"] else None
     lots = row["lots"]
     return layout.record(
         row["source"],

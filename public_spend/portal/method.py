@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import unquote, urlsplit
 
-from public_spend.portal import layout, outcomes, text, unconfirmed
+from public_spend.portal import comparison, layout, outcomes, text, unconfirmed
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 
@@ -170,8 +170,8 @@ def _buyer_privacy() -> Html:
             "p",
             "Z nazwy pokazujemy tylko zamawiających, z NIP, REGON i siedzibą, jeśli je znamy. "
             "Zamawiający, w którego nazwie rozpoznamy imię i nazwisko osoby, nie ma tu strony, "
-            "a jego kwoty zostają w sumach. Oficjalne ogłoszenie, do którego prowadzi odnośnik, "
-            "może podawać nazwiska.",
+            "a jego zamówienia zostają w liczbach. Oficjalne ogłoszenie, do którego prowadzi "
+            "odnośnik, może podawać nazwiska.",
         ),
         layout.notes(
             "Imiona rozpoznaje lista z rejestru PESEL, więc rzadkie imię może nie zostać "
@@ -185,7 +185,7 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
     status = {row["source"]: row for row in reader.rows("select * from source_status")}
     if contractors:
         sources = tuple(_SOURCES)
-        joint = text.JOINT_NOTE + " W sumie zamawiającego i miesiąca liczą się raz."
+        joint = text.JOINT_NOTE + " W porównaniu z UZP liczą się raz."
         gaps = (
             "Podmiot bez formy prawnej w nazwie, którego źródło nie wskazuje jako publiczny, "
             "pokazujemy bez NIP i REGON, więc nie powiążemy go ze spółką.",
@@ -193,7 +193,7 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         )
     else:
         sources = text.TENDER_SOURCES
-        joint = "Oferta wspólna liczy się w sumie zamawiającego i miesiąca raz."
+        joint = "Kwota oferty wspólnej liczy się raz."
         gaps = (
             text.CONTRACTORS_LEFT_OUT,
             "Nie pokazujemy tytułów zamówień; treść jest w oficjalnym ogłoszeniu.",
@@ -211,12 +211,19 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         layout.notes(
             "Odrzucone przez filtr: wiersze, których nie zapisaliśmy, bo brakowało w nich ważnego "
             "pola, na przykład nazwy, albo nie przepuścił ich filtr danych osób; kilka to nic "
-            "złego, ale może ich brakować w sumach.",
+            "złego, ale może ich brakować w liczbach.",
         ),
         contractors and _links(reader),
         _heading("slowniczek"),
         layout.notes(*(join(tag("strong", term), f": {words}") for term, words in _GLOSSARY)),
         _heading("sumy"),
+        tag(
+            "p",
+            "Kwotę pokazujemy przy zamówieniu. Kwoty z wielu ogłoszeń dodajemy tylko "
+            f"{'na stronach spółek i ' if contractors else ''}w porównaniu ",
+            tag("a", comparison.HEADING, href=f"/jakosc#{comparison.ANCHOR}"),
+            ". Zasady tych sum:",
+        ),
         layout.notes(
             *text.AWARD_NOTES,
             *(["Projekty UE: " + text.GRANT_LIMIT_NOTE] if contractors else []),
@@ -226,7 +233,7 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
             "walucie, pokazujemy i liczymy tę cenę. Przy takim zamówieniu jest o tym dopisek.",
             *text.UNCONFIRMED_NOTES,
             join(
-                f"{text.UNCONFIRMED_CAVEAT} Lista: ",
+                f"Takich kwot nie dodajemy do sum. {text.UNCONFIRMED_CAVEAT} Lista: ",
                 tag("a", unconfirmed.HEADING, href=unconfirmed.PATH),
                 ".",
             ),
@@ -236,12 +243,10 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
             "w innej walucie, a w jednym kwota przeczy szacunkowi.",
             "Inne błędne kwoty poniżej limitu pozostają w sumach.",
             joint,
-            "Umowa ramowa podaje pułap, nie wydatek.",
             "Ta sama umowa w TED i BZP liczy się w TED, o ile zgadzają się zamawiający, "
             "wykonawca, kwota i data. Różnie opisane kopie zostają w obu źródłach, dlatego "
             "sum TED i BZP nie należy dodawać do siebie.",
-            "Nie przeliczamy walut. Sumy na stronie głównej obejmują tylko kwoty w złotych, a na "
-            "stronie zamawiającego każda waluta ma własną sumę.",
+            "Nie przeliczamy walut. Porównanie z UZP obejmuje tylko kwoty w złotych.",
         ),
         _heading("laczenie"),
         tag(

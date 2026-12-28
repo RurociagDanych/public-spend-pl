@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 from urllib.parse import quote
 
 from public_spend.portal import layout, records, text
@@ -11,17 +10,9 @@ from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 from public_spend.privacy import MASKED
 
-PATH = "/weryfikacja"
+PATH = records.UNCONFIRMED
 HEADING = "Kwoty, które czekają na weryfikację"
 _ORDER = "order by value desc, award_id"
-
-
-def link(amount: Decimal | None, currency: str = "PLN") -> Html | None:
-    """What a sum lacks, linked to the list; None when no amount waits."""
-    if amount is None:
-        return None
-    words = f"Poza sumą: {text.short_money(amount, currency)} czeka na weryfikację"
-    return tag("a", words, href=PATH)
 
 
 def _buyer(row: dict) -> object:
@@ -47,7 +38,6 @@ def _list(reader: Reader, current: int) -> Html:
         limit,
         offset,
     )
-    noun = text.plural(count, "zamówienie", "zamówienia", "zamówień")
     items = [
         records.award(
             row,
@@ -59,7 +49,7 @@ def _list(reader: Reader, current: int) -> Html:
     ]
     return tag(
         "section",
-        tag("h2", f"{text.number(count)} {noun}", id="s"),
+        tag("h2", text.awards(count), id="s"),
         records.listing(items),
         layout.pages(PATH, {}, "s", current, count),
     )
@@ -72,8 +62,7 @@ def unconfirmed(reader: Reader, current: int) -> Html:
         tag(
             "p",
             "Te kwoty mogą być zawyżone, bo pasują do znanych błędów w ogłoszeniach z tych samych "
-            "okresów, a samo ogłoszenie zwykle tego nie rozstrzyga. Dlatego pokazujemy je tutaj "
-            "i nie dodajemy do sum.",
+            "okresów, a samo ogłoszenie zwykle tego nie rozstrzyga.",
             class_="lead",
         ),
         tag("p", text.UNCONFIRMED_CAVEAT),

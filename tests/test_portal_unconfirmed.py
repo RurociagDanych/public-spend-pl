@@ -35,39 +35,6 @@ def publish(request, tmp_path):
     return build
 
 
-def _month(source: str, **extra) -> dict:
-    return ROWS["monthly_summary"][0] | {"source": source, "unconfirmed_records": 0} | extra
-
-
-def test_the_overview_says_beside_each_sum_what_waits(publish):
-    months = [
-        _month("ted", unconfirmed_records=2, unconfirmed_value=64_210 * MILLION),
-        # Another currency is in no sum of this page.
-        _month("ted", currency="EUR", unconfirmed_records=1, unconfirmed_value=5 * MILLION),
-        _month("bzp"),
-    ]
-    body = get(publish(monthly_summary=months), "/")[1]
-    ted, bzp = body.split('<div class="total ')[1:3]
-    words = "Poza sumą: 64,2 mld zł czeka na weryfikację"
-    assert f'<p class="detail"><a href="{PATH}">{words}</a></p>' in ted
-    assert "weryfikacj" not in bzp.split("</section>")[0] and body.count(PATH) == 1
-
-
-@pytest.mark.parametrize(
-    ("month", "amount", "said"),
-    [
-        (date(2026, 1, 1), None, 0),
-        (date(2026, 1, 1), 5 * MILLION, 1),
-        (date(2021, 1, 1), 5 * MILLION, 0),
-    ],
-    ids=["nothing_waits", "in_a_drawn_month", "before_the_drawn_months"],
-)
-def test_the_monthly_charts_say_that_they_lack_what_waits(publish, month, amount, said):
-    months = [_month("ted"), _month("bzp", month=month, unconfirmed_value=amount)]
-    section = get(publish(monthly_summary=months), "/")[1].split("Miesiąc po miesiącu")[1]
-    assert section.count("Bez kwot, które czekają na weryfikację.") == said
-
-
 def test_the_list_holds_both_sources_from_the_largest_amount(publish):
     awards = [
         _award(1, 900 * MILLION, 900 * MILLION),
@@ -87,7 +54,10 @@ def test_the_list_holds_both_sources_from_the_largest_amount(publish):
     assert text.money(300 * MILLION).replace(text.NBSP, " ") in road
     assert "https://ted.europa.eu/pl/notice/-/detail/2-2026" in road
     assert "5 000 000,00 zł" in bzp and "Ogłoszenie BZP 2022/BZP 00000003/01" in bzp
-    assert body.count('<p class="status">czeka na weryfikację, poza sumą</p>') == 3
+    # Without a link from the page to itself.
+    assert body.count('<p class="status">czeka na weryfikację</p>') == 3
+    assert f'href="{PATH}"' not in body
+    assert not re.search(r"\bsum", re.sub("<[^>]*>", " ", body))
     assert body.count(text.UNCONFIRMED_CAVEAT) == 1
     # Not in the main menu.
     assert PATH not in body.split("</header>")[0]
@@ -119,22 +89,17 @@ def test_without_such_awards_the_list_is_empty_and_nothing_leads_to_it(publish):
     assert all(PATH not in get(app, page)[1] for page in ("/", PAGE))
 
 
-def test_a_buyer_page_says_what_its_sums_lack(publish):
-    awards = [
-        _award(1, 100, 100),
-        _waiting(2, 300 * MILLION),
-        # A source and a currency without any sum have no card.
-        _waiting(3, 5 * MILLION, source="bzp"),
-        _waiting(4, 7 * MILLION, currency="EUR"),
-    ]
-    body = get(publish(award=awards), PAGE)[1]
-    link = f'<a href="{PATH}">Poza sumą: {{}} czeka na weryfikację</a>'
-    (card,) = body.split('<div class="total ted">')[1:]
-    assert link.format("300,0 mln zł") in card.split("</div>")[0]
-    assert f"<p>{text.SOURCES['bzp']}. {link.format('5,0 mln zł')}</p>" in body
-    assert f"<p>{text.SOURCES['ted']}. {link.format('7,0 mln EUR')}</p>" in body
-    assert "Poza sumami: 3 (czeka na weryfikację: 3)." in body
-    assert body.count('<p class="status">czeka na weryfikację, poza sumą</p>') == 3
+def test_an_award_that_waits_leads_to_the_list_and_keeps_its_amount(publish):
+    body = get(publish(award=[_award(1, 100, 100), _waiting(2, 300 * MILLION)]), PAGE)[1]
+    status = f'<p class="status"><a href="{PATH}">czeka na weryfikację</a></p>'
+    assert body.count(status) == body.count(PATH) == 1
+    assert text.money(300 * MILLION).replace(text.NBSP, " ") in body
+    assert '<p class="figure">2 zamówienia</p>' in body
+
+
+@pytest.mark.parametrize("path", ["/dane", "/jakosc"])
+def test_the_method_and_quality_pages_lead_to_the_list(publish, path):
+    assert get(publish(), path)[1].count(f'<a href="{PATH}">') == 1
 
 
 def test_an_assumed_currency_is_said_at_its_award_only(publish):

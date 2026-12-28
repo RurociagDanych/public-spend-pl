@@ -562,60 +562,12 @@ def test_entries_of_one_name_link_each_other(publish):
         assert "Ten sam zapis" not in get(app, f"/zamawiajacy/{other}")[1]
 
 
-@pytest.mark.parametrize(
-    ("over", "words"),
-    [
-        (0, None),
-        (1, "bez 1 zamówienia powyżej limitu"),
-        (2, "bez 2 zamówień powyżej limitu"),
-        (22, "bez 22 zamówień powyżej limitu"),
-    ],
-)
-def test_the_card_says_what_the_limit_left_out_right_at_its_sum(publish, over, words):
-    status = {"value_status": "out_of_range"}
-    huge = [_award(n, 2 * 10**9, None, **status) for n in range(10, 10 + over)]
-    other = _award(2, 100, 100, source="bzp")
-    body = get(publish(award=[_award(1, 100, 100), other, *huge]), PAGE)[1]
-    cards = body.split('<div class="total ')[1:]
-    assert len(cards) == 2 and "powyżej limitu" not in cards[1].split("</div>")[0]
-    if words is None:
-        assert "powyżej limitu" not in body
-    else:
-        assert f'<p class="figure">100,00 zł</p><p class="detail">{words}</p>' in cards[0]
-
-
-def test_a_source_with_amounts_above_the_limit_only_says_so(publish):
-    award = _award(1, 2 * 10**9, None, value_status="out_of_range")
-    body = get(publish(award=[award]), PAGE)[1]
-    assert "brak kwoty do sumy. Zamówienia: 1, w tym powyżej limitu: 1.</p>" in body
-
-
-@pytest.mark.parametrize(
-    ("counted", "left_out", "words"),
-    [
-        (1, 0, "1 zamówienie"),
-        (2, 0, "2 zamówienia"),
-        (5, 0, "5 zamówień"),
-        (2, 1, "2 z 3 zamówień"),
-    ],
-)
-def test_a_card_names_all_rows_only_when_some_are_not_in_its_sum(publish, counted, left_out, words):
-    awards = [_award(n, 100, 100) for n in range(counted)]
-    awards += [_award(10 + n, 9, None, value_status="framework") for n in range(left_out)]
-    # In the list and in the sentence below, but in no card.
-    awards.append(_award(20, 9, None, value_status="no_value", currency=None))
-    body = get(publish(award=awards), PAGE)[1]
-    assert f'<p class="detail">W sumie: {words}</p>' in body
-    assert f"Zamówienia na liście: {len(awards)}. W sumach: {counted}." in body
-
-
 def test_an_amount_can_wrap_before_its_unit_and_never_inside_a_word(publish):
     app = publish(award=[_award(1, 37094, 37094, currency="EUR")])
     raw = b"".join(
         app({"REQUEST_METHOD": "GET", "PATH_INFO": PAGE}, lambda status, headers: None)
     ).decode()
-    for kind in ("figure", "amount"):
-        assert f'<p class="{kind}">37{text.NBSP}094,00 EUR</p>' in raw
+    assert f'<p class="amount">37{text.NBSP}094,00 EUR</p>' in raw
     assert ".figure, .amount, .charts li { overflow-wrap: normal; }" in CSS
 
 
@@ -649,52 +601,30 @@ def test_lots_of_a_notice_follow_their_numbers_over_the_pages(tmp_path, contract
 
 
 @pytest.mark.parametrize("contractors", [False, True])
-def test_the_counts_of_the_awards_add_up_with_rows_of_every_kind(tmp_path, contractors):
-    left_out = [
-        *[(status, 10, "PLN") for status in ("framework", "out_of_range", "repeated")],
-        *[(status, 10, "PLN") for status in ("also_in_ted", "same_amount")],
-        *[("joint_partner", None, "PLN"), ("no_value", None, "PLN"), ("no_value", None, None)],
-        *[("no_value", 9948, None)] * 3,
-    ]
-    counted = [
+def test_a_card_per_source_counts_every_award_and_names_its_period(tmp_path, contractors):
+    awards = [
         _award(1, 100, 100, published_on=date(2020, 2, 3)),
-        _award(2, 100, 100, published_on=date(2025, 12, 4)),
-        _award(3, 100, 100, currency="EUR", published_on=date(2024, 5, 6)),
-        _award(4, 100, 100, source="bzp"),
-    ]
-    # Older than every counted row, so a period that covers them would show.
-    uncounted = [
-        _award(n, value, None, value_status=status, currency=currency, source="bzp")
-        | {"published_on": date(2019, 1, 1)}
-        for n, (status, value, currency) in enumerate(left_out, 5)
+        # Whatever the currency or the status of the amount.
+        _award(2, 100, 100, currency="EUR", published_on=date(2025, 12, 4)),
+        _award(3, 9948, None, value_status="no_value", currency=None, source="bzp"),
+        _award(4, 10, None, value_status="framework", source="bzp"),
+        _award(5, None, None, value_status="no_value", source="bzp")
+        | {"published_on": date(2019, 1, 1)},
     ]
     path = tmp_path / "portal.duckdb"
-    _publish(path, ROWS | {"award": counted + uncounted})
+    _publish(path, ROWS | {"award": awards})
     body = get(Portal(path, today=lambda: TODAY, contractors=contractors), PAGE)[1]
-    awards = body.split("Udzielone zamówienia</h2>")[1]
-    sums = [int(n) for n in re.findall(r"W sumie: (\d+) (?:z \d+ )?zamówie", awards)]
-    total, summed, missing = map(
-        int,
-        re.search(r"na liście: (\d+)\. W sumach: (\d+)\. Poza sumami: (\d+) \(", awards).groups(),
+    section = body.split("Udzielone zamówienia</h2>")[1]
+    cards = re.findall(
+        r'<div class="total (\w+)">.*?class="figure">(.*?)</p><p class="detail">(.*?)</p></div>',
+        section,
     )
-    reasons = re.search(r"Poza sumami: \d+ \((.*)\)\.</p>", awards)[1].split("; ")
-    assert (total, summed, missing) == (15, sum(sums), len(left_out)) == (15, 4, 11)
-    assert awards.count('<li class="record ') == total
-    assert sum(int(reason.rsplit(": ")[1]) for reason in reasons) == missing
-    assert reasons[:2] == ["brak waluty: 3", "brak kwoty: 2"] and len(reasons) == 8
-    assert "umowa ramowa (pułap): 1" in reasons
-    periods = re.findall(r"Ogłoszenia: ([\d.]+ - [\d.]+)<", awards)
-    assert sorted(periods) == [
-        "03.02.2020 - 04.12.2025",
-        "05.01.2026 - 05.01.2026",
-        "06.05.2024 - 06.05.2024",
+    assert cards == [
+        ("ted", "2 zamówienia", "Ogłoszenia: 03.02.2020 - 04.12.2025"),
+        ("bzp", "3 zamówienia", "Ogłoszenia: 01.01.2019 - 05.01.2026"),
     ]
-    assert awards.count('<p class="status">brak waluty, poza sumą</p>') == 3
-    assert awards.count('<p class="status">brak kwoty</p>') == 2
-
-
-def test_nothing_is_said_of_missing_rows_when_all_are_in_the_sums(publish):
-    assert "Poza sumami" not in get(publish(award=[_award(1, 100, 100)]), PAGE)[1]
+    assert section.count('<li class="record ') == 5
+    assert section.count(text.BOTH_NOTE) == 1
 
 
 @pytest.mark.parametrize("contractors", [False, True])

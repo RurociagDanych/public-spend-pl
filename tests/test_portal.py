@@ -15,7 +15,7 @@ from public_spend.marts.publish import ALLOWED
 from public_spend.portal import outcomes, text
 from public_spend.portal.__main__ import serve
 from public_spend.portal.app import SECURITY_HEADERS, Portal
-from public_spend.portal.chart import _TOPS, _scale, _tick
+from public_spend.portal.chart import _scale
 from public_spend.portal.layout import METHOD
 from public_spend.portal.style import CSS
 from public_spend.privacy import MASKED
@@ -195,7 +195,7 @@ def test_probable_links_are_labelled_apart_and_absent_without_data(portal, tmp_p
 def test_figures_say_what_they_cover_and_never_invent_a_zero(portal):
     _, front, _ = get(portal, "/")
     assert "Ogłoszenia: 01.01.2026 - 07.01.2026" in front
-    assert "W sumie: 29 z 30 zamówień" in front
+    assert '<p class="figure">30 zamówień</p>' in front
     assert text.short_money(None) == "brak kwoty"
     probable = get(portal, f"/firmy/{KRS}")[1].split("Prawdopodobne powiązania")[1]
     assert "liczone do sumy" not in probable and "po nazwie, poza sumą" in probable
@@ -204,64 +204,60 @@ def test_figures_say_what_they_cover_and_never_invent_a_zero(portal):
 def test_charts_share_their_months_and_have_an_axis(tmp_path):
     path = tmp_path / "portal.duckdb"
     month = ROWS["monthly_summary"][0]
-    early = month | {"source": "bzp", "month": date(2025, 11, 1), "total_value": 250}
-    _publish(path, ROWS | {"monthly_summary": [month, early]})
+    early = month | {"source": "bzp", "month": date(2025, 11, 1), "records": 1250}
+    # An award counts whatever its currency, also without one.
+    other = [month | {"currency": currency, "records": 2} for currency in ("EUR", None)]
+    _publish(path, ROWS | {"monthly_summary": [month, *other, early]})
     _, front, _ = get(Portal(path, today=lambda: TODAY, contractors=True), "/")
     assert front.count('class="yaxis"') == 2 and "brak danych" in front
     # Each chart: first and last month on the axis and in its list.
     assert front.count("lis 2025</span>") == 4 and front.count("sty 2026</span>") == 4
     # One switch opens both lists, each under the name of its source.
     assert front.count("<details") == 1
-    charts, lists = front.split("<details><summary>Kwoty miesięczne</summary>")
+    charts, lists = front.split("<details><summary>Liczby miesięczne</summary>")
     lists = lists.split("</details>")[0]
-    assert charts.count("Liczby niżej, w części „Kwoty miesięczne”.") == 2
+    assert charts.count("Liczby niżej, w części „Liczby miesięczne”.") == 2
     assert lists.startswith('<div class="charts">') and lists.count("<ul>") == 2
     for source in ("ted", "bzp"):
         assert f'<div class="chart {source}"><h3>{text.SOURCES[source]}</h3><ul>' in lists
     # Each list holds the figures of its own source.
     ted, bzp = lists.split('<div class="chart bzp">')
-    for own, month_name, value in ((ted, "sty 2026", 16700), (bzp, "lis 2025", 250)):
-        amount = text.short_money(Decimal(value)).replace(text.NBSP, " ")
-        assert f"<span>{month_name}</span><span>{amount}</span>" in own
+    for own, month_name, value in ((ted, "sty 2026", "34"), (bzp, "lis 2025", "1 250")):
+        assert f"<span>{month_name}</span><span>{value}</span>" in own
         assert own.count("<span>brak danych</span>") == own.count("<li>") - 1
 
 
 @pytest.mark.parametrize(
     ("value", "top"),
     [
-        (Decimal("51.5e9"), "60e9"),
-        (Decimal("1e9"), "1e9"),
-        (Decimal("1000000001"), "1.5e9"),
-        (Decimal("2.4e6"), "2.5e6"),
-        (Decimal("6.1e6"), "8e6"),
-        (Decimal("8.1e6"), "10e6"),
-        (Decimal(0), "1"),
+        *((0, 2), (1, 2), (2, 2), (3, 4), (5, 6), (7, 8), (9, 10), (10, 10), (11, 20), (21, 30)),
+        *((101, 150), (201, 250), (15_001, 20_000), (24_000, 25_000), (81_000, 100_000)),
     ],
 )
-def test_the_axis_ends_at_a_round_figure_near_the_highest_bar(value, top):
-    assert _scale(value) == Decimal(top)
+def test_the_axis_ends_at_a_round_number_near_the_highest_bar(value, top):
+    assert _scale(value) == top
 
 
-def test_the_highest_bar_fills_two_thirds_and_the_axis_is_exact():
-    assert all(Decimal(n) / _scale(Decimal(n)) > Decimal("0.66") for n in range(1, 2000))
-    labels = {_tick(Decimal(n)).replace(text.NBSP, " ") for n in ("60e9", "30e9", "1.25e9", "75e7")}
-    assert labels == {"60 mld zł", "30 mld zł", "1,25 mld zł", "750 mln zł"}
+def test_the_axis_never_has_half_an_award():
+    tops = {n: _scale(n) for n in range(30_000)}
+    assert all(top >= n and top % 2 == 0 for n, top in tops.items())
+    # Small numbers have fewer round tops with a whole middle.
+    assert all(n / top > 0.66 for n, top in tops.items() if n > 20)
 
 
-@pytest.mark.parametrize("power", range(13))
-def test_every_label_of_the_axis_is_exact(power):
-    units = {"zł": 1, "mln": 10**6, "mld": 10**9}
-    for value in (top.scaleb(power) / part for top in _TOPS for part in (1, 2)):
-        label = _tick(value).replace(text.NBSP, "")
-        figure, unit = re.fullmatch(r"(\d+(?:,\d\d?)?)(zł|mln|mld)(?:zł)?", label).groups()
-        assert Decimal(figure.replace(",", ".")) * units[unit] == value
+def test_a_chart_of_one_award_has_whole_labels(tmp_path):
+    path = tmp_path / "portal.duckdb"
+    _publish(path, ROWS | {"monthly_summary": [ROWS["monthly_summary"][0] | {"records": 1}]})
+    front = get(Portal(path, today=lambda: TODAY), "/")[1]
+    axis = '<div class="yaxis"><span>2</span><span>1</span><span>0</span></div>'
+    assert axis in front and 'height="60"' in front
+    assert '<p class="figure">1 zamówienie</p>' in front
 
 
-@pytest.mark.parametrize("path", ["/", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"])
-def test_sums_carry_two_short_notes_and_the_data_page_every_rule(portal, path):
-    _, body, _ = get(portal, path)
+def test_the_sums_of_a_company_carry_two_short_notes_and_the_data_page_every_rule(portal):
+    _, body, _ = get(portal, f"/firmy/{KRS}")
     short = "".join(f"<li>{note}</li>" for note in text.SUM_NOTES)
-    link = '<li><a href="/dane#sumy">Jak liczymy sumy</a></li>'
+    link = '<li><a href="/dane#sumy">Jak traktujemy kwoty</a></li>'
     assert body.count(f'<ul class="notes">{short}{link}</ul>') == 1
     assert not any(note in body for note in text.AWARD_NOTES)
     _, data, _ = get(portal, "/dane")
@@ -276,7 +272,7 @@ def test_the_data_page_keeps_every_caveat_moved_there(tmp_path, contractors):
     for caveat in (
         "sum TED i BZP nie należy dodawać do siebie",
         "Nie przeliczamy walut",
-        "Umowa ramowa podaje pułap, nie wydatek",
+        "pułap, czyli najwyższą kwotę, a nie wydatek",
         outcomes.SIMILAR_NOTE,
         outcomes.AVERAGE_NOTE,
         outcomes.PAST_NOTE,
@@ -289,7 +285,7 @@ def test_the_data_page_keeps_every_caveat_moved_there(tmp_path, contractors):
     ):
         assert body.count(caveat) == 1, caveat
     assert (text.PRIVACY_NOTE in body) == (text.GRANT_LIMIT_NOTE in body) == contractors
-    joint = "liczą się raz" if contractors else "Oferta wspólna liczy się"
+    joint = "liczą się raz" if contractors else "Kwota oferty wspólnej liczy się raz"
     assert joint in body
 
 
@@ -301,10 +297,12 @@ def test_links_to_the_data_page_lead_to_a_section(tmp_path, contractors):
     app = Portal(path, today=lambda: TODAY, contractors=contractors)
     pages = [get(app, page)[1] for page in ("/", "/najnowsze", f"/zamawiajacy/{BUYER}")]
     front, newest, buyer = (set(re.findall(r'href="/dane#(\w+)"', page)) for page in pages)
-    assert front == {"sumy"} and newest == {"sumy", "slowniczek"}
+    assert front == {"slowniczek"} and newest == {"sumy", "slowniczek"}
     assert buyer == {"sumy", "slowniczek", "powtorki"}
     data = get(app, "/dane")[1]
     assert [data.count(f' id="{anchor}"') for anchor in METHOD] == [1] * len(METHOD)
+    # Addresses that were given out before stay valid.
+    assert {"slowniczek", "sumy", "laczenie", "porownanie", "powtorki", "prywatnosc"} <= set(METHOD)
     glossary = data.split('id="slowniczek"')[1].split("</ul>")[0]
     assert 0 < glossary.count("<li>") <= 8
 
@@ -327,7 +325,7 @@ def test_the_attribution_is_polish_and_keeps_the_licence_facts(tmp_path, contrac
 
 
 @pytest.mark.parametrize("contractors", [False, True])
-def test_the_overview_leads_from_the_search_to_the_sums(tmp_path, contractors):
+def test_the_overview_leads_from_the_search_to_the_numbers(tmp_path, contractors):
     path = tmp_path / "portal.duckdb"
     _publish(path, ROWS)
     body = get(Portal(path, today=lambda: TODAY, contractors=contractors), "/")[1]
@@ -338,7 +336,7 @@ def test_the_overview_leads_from_the_search_to_the_sums(tmp_path, contractors):
         "mogą wrócić</a>",
         "Kiedy urząd zwykle kupuje",
         "na tle podobnych",
-        "Sumy w złotych</h2>",
+        "Udzielone zamówienia</h2>",
     ]
     places = [body.index(part) for part in order]
     assert places == sorted(places)
@@ -369,19 +367,19 @@ def test_a_repaired_amount_says_so_at_its_award_only(tmp_path, contractors):
     assert "od 1 października do 31 grudnia 2022 r." in method
 
 
-def test_an_amount_above_the_limit_is_shown_at_the_award_and_not_in_the_sum(tmp_path):
+def test_an_amount_above_the_limit_is_shown_at_the_award_with_a_caution(tmp_path):
     path = tmp_path / "portal.duckdb"
     huge = _award(2, 2 * 10**9, None, value_status="out_of_range", summable_company_value=None)
     _publish(path, ROWS | {"award": [_award(1, 100, 100), huge]})
     _, body, _ = get(Portal(path), f"/zamawiajacy/{BUYER}")
     amount = text.money(Decimal(2 * 10**9)).replace(text.NBSP, " ")
-    assert amount in body and "powyżej limitu, poza sumą" in body
-    assert '<p class="figure">100,00 zł</p>' in body and "W sumie: 1 z 2 zamówień" in body
+    assert amount in body and body.count("kwota nietypowa, może być pomyłką") == 1
+    assert '<p class="figure">2 zamówienia</p>' in body
 
 
-def test_buyer_counts_a_joint_bid_once_and_pages_the_list(portal):
+def test_the_buyer_page_counts_all_awards_and_pages_the_list(portal):
     _, body, _ = get(portal, f"/zamawiajacy/{BUYER}")
-    assert "16 700,00 zł" in body and body.count(text.ENTRY_NOTE) == 1
+    assert '<p class="figure">30 zamówień</p>' in body and body.count(text.ENTRY_NOTE) == 1
     assert "Strona 1 z 2" in body and "Alfa &lt;Testowa&gt;" in body
     _, last, _ = get(portal, f"/zamawiajacy/{BUYER}", "u=999999")
     assert "Strona 2 z 2" in last and last.count('class="record ted"') == 5
@@ -461,10 +459,10 @@ def test_masked_parties_are_one_group_without_a_page_or_a_rank(tmp_path):
     buyers = [*ROWS["buyer"], {"buyer_id": "masked", "name": MASKED, "awards": 99}]
     _publish(path, ROWS | {"award": awards, "buyer": buyers})
     app = Portal(path, today=lambda: TODAY, contractors=True)
-    group = f"Podmioty z nazwą ukrytą, razem w tych sumach: {text.SOURCES['ted']}: 200,00 zł"
+    group = f"Podmioty z nazwą ukrytą, wliczone wyżej: {text.SOURCES['ted']}: 2. Kiedy ukrywamy"
     for page in ("/", f"/zamawiajacy/{BUYER}"):
         body = get(app, page)[1]
-        assert body.count(group + " (zamówienia: 2)") == 1
+        assert body.count(group) == 1
         assert '<a href="/dane#prywatnosc">Prywatność</a>' in body
     assert get(app, f"/zamawiajacy/{BUYER}")[1].count(text.MASKED_NAME) == 2
     # The ranking and the company search do not hold them, and there is no page to open.

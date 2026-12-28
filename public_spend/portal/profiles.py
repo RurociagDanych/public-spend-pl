@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from datetime import date
 from urllib.parse import quote
 
-from public_spend.portal import layout, outcomes, purchases, records, returns, text, unconfirmed
+from public_spend.portal import layout, outcomes, purchases, records, returns, text
 from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
@@ -56,11 +55,9 @@ def _uncounted(totals: list[dict]) -> Html | None:
     for source in dict.fromkeys(r["source"] for r in totals if r["source"] not in counted):
         rows = [r for r in totals if r["source"] == source]
         records_count = sum(r["records"] for r in rows)
-        joint = sum(r.get("joint", 0) for r in rows)
-        over = sum(r.get("over_limit", 0) for r in rows)
+        joint = sum(r["joint"] for r in rows)
         line = f"{text.SOURCES[source]}: brak kwoty do sumy. Zamówienia: {records_count}"
-        line += f", w tym z ofert wspólnych: {joint}" if joint else ""
-        lines.append(line + (f", w tym powyżej limitu: {over}." if over else "."))
+        lines.append(line + (f", w tym z ofert wspólnych: {joint}." if joint else "."))
     return tag("div", [tag("p", line) for line in lines], class_="empty") if lines else None
 
 
@@ -278,43 +275,6 @@ def _contents(outlook: bool) -> Html:
     return tag("nav", tag("ul", items), aria_label="Na tej stronie")
 
 
-def _orders(count: int) -> str:
-    noun = text.plural(count, "zamówienie", "zamówienia", "zamówień")
-    return f"{text.number(count)} {noun}"
-
-
-def _card(row: dict) -> Html:
-    """The sum of a buyer in one source and currency."""
-    counted, over = row["counted"], row["over_limit"]
-    if counted == row["records"]:
-        # "282 z 282" would read as the whole list, which can hold rows that are in no card.
-        in_sum = f"W sumie: {_orders(counted)}"
-    else:
-        in_sum = text.in_sum(counted, row["records"])
-    noun = "zamówienia" if over == 1 else "zamówień"
-    return layout.total(
-        row["source"],
-        text.short_money(row["value"], row["currency"]),
-        over and f"bez {text.number(over)} {noun} powyżej limitu",
-        unconfirmed.link(row["unconfirmed"], row["currency"]),
-        in_sum,
-        f"Ogłoszenia: {text.day(row['first'])} - {text.day(row['last'])}",
-    )
-
-
-def _unconfirmed_only(totals: list[dict]) -> list[Html]:
-    """The amounts that wait in a source and currency without a card."""
-    return [
-        tag(
-            "p",
-            f"{text.SOURCES[row['source']]}. ",
-            unconfirmed.link(row["unconfirmed"], row["currency"]),
-        )
-        for row in totals
-        if not row["counted"] and row["unconfirmed"] is not None
-    ]
-
-
 def _same_name(reader: Reader, found: dict) -> Html | None:
     """Links to the largest other entries under the very same name, whatever number they have."""
     rows = reader.rows(
@@ -338,29 +298,9 @@ def _same_name(reader: Reader, found: dict) -> Html | None:
         links += [
             "; " if links else "",
             tag("a", ", ".join(filter(None, facts)), href=href),
-            f" ({_orders(row['awards'])})",
+            f" ({text.awards(row['awards'])})",
         ]
     return tag("p", "Ten sam zapis nazwy ma też: ", links, ". To nie musi być ten sam urząd.")
-
-
-def _left_out(reader: Reader, buyer_id: str, count: int) -> Html | None:
-    """How many of the ``count`` rows of a buyer are in no sum, by reason; None without any."""
-    rows = reader.rows(
-        "select value_status, value from award where buyer_id = ? and summable_value is null",
-        buyer_id,
-    )
-    if not rows:
-        return None
-    reasons = "; ".join(
-        f"{text.VALUE_STATUS[status].removesuffix(', poza sumą')}: {text.number(number)}"
-        for status, number in Counter(map(text.value_status, rows)).most_common()
-    )
-    return tag(
-        "p",
-        f"Zamówienia na liście: {text.number(count)}. "
-        f"W sumach: {text.number(count - len(rows))}. "
-        f"Poza sumami: {text.number(len(rows))} ({reasons}).",
-    )
 
 
 def buyer(
@@ -372,25 +312,27 @@ def buyer(
         return None
     outcome = reader.one("select * from buyer_outcome where buyer_id = ?", buyer_id)
     totals = reader.rows(
-        "select source, currency, count(*) as records, sum(summable_value) as value, "
-        "count(summable_value) as counted, "
-        "count(*) filter (value_status = 'out_of_range') as over_limit, "
-        "sum(value) filter (value_status = 'unconfirmed') as unconfirmed, "
-        "min(published_on) filter (summable_value is not null) as first, "
-        "max(published_on) filter (summable_value is not null) as last "
-        "from award where buyer_id = ? "
-        "group by all order by source desc, currency",
+        "select source, count(*) as records, min(published_on) as first, "
+        "max(published_on) as last from award where buyer_id = ? "
+        "group by source order by source desc",
         buyer_id,
     )
     count = sum(row["records"] for row in totals)
-    figures = [_card(row) for row in totals if row["counted"]]
+    figures = [
+        layout.total(
+            row["source"],
+            text.awards(row["records"]),
+            f"Ogłoszenia: {text.day(row['first'])} - {text.day(row['last'])}",
+        )
+        for row in totals
+    ]
     current, limit, offset = layout.page_slice(parameters["u"], count)
     if contractors:
         rows = _awards(reader, "buyer_id", buyer_id, limit, offset)
         items = [records.award(row, _winner(row), company=False) for row in rows]
         masked = reader.rows(
-            f"select {layout.MASKED_SUMS} from award "
-            "where winner_name = ? and buyer_id = ? group by all order by all",
+            "select source, count(*) as records from award "
+            "where winner_name = ? and buyer_id = ? group by source order by source",
             MASKED,
             buyer_id,
         )
@@ -435,16 +377,14 @@ def buyer(
             "section",
             tag("h2", "Udzielone zamówienia", id="u"),
             figures and tag("div", figures, class_="totals"),
-            _uncounted(totals),
-            _unconfirmed_only(totals),
-            _left_out(reader, buyer_id, count),
             layout.masked_group(masked),
-            layout.sum_notes(),
             tag(
                 "p",
-                f"{text.ENTRY_NOTE} ",
+                f"{text.ENTRY_NOTE} {text.BOTH_NOTE} ",
                 note,
                 layout.method_link("slowniczek"),
+                ", ",
+                layout.method_link("sumy"),
                 class_="detail",
             ),
             records.listing(items)

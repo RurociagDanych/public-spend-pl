@@ -98,7 +98,7 @@ def test_an_entry_is_a_whole_notice_of_a_buyer(page):
     assert "<span>TED (duże przetargi ogłaszane w całej UE)</span>" in body
     assert "<span>BZP (krajowe przetargi)</span>" in body
     assert "https://ted.europa.eu/pl/notice/-/detail/1-2026" in body
-    assert "2 ogłoszenia</h2>" in body and "poza sumą</p>" not in body
+    assert "2 ogłoszenia</h2>" in body and 'class="status"' not in body
     assert "Najnowszy dzień w danych: 05.01.2026" in body
 
 
@@ -113,8 +113,8 @@ def test_amounts_outside_the_totals_are_marked(page):
     assert _numbers(body) == [1, 2, 3]
     assert _amounts(body) == ["100,00 zł", "bez kwoty", "bez kwoty"]
     assert re.findall(r'<p class="status">(.*?)</p>', body) == [
-        "część kwot poza sumą",
-        "kwota z ogłoszenia nie wchodzi do sum",
+        "bez części kwot z ogłoszenia",
+        "kwota jest w ogłoszeniu, ale może nie być wydatkiem",
     ]
 
 
@@ -128,7 +128,7 @@ def test_currencies_are_never_added(page):
     body = page(award=awards)
     assert _amounts(body) == ["100,00 zł", "2 000 001,00 EUR"]
     assert _headings(body)[0] == f"{cpv_name(ROADS)} i inne"
-    assert body.count("część kwot poza sumą") == 1
+    assert body.count("bez części kwot z ogłoszenia") == 1
     assert "Nic nie pasuje" in page("od=100000", award=awards)
 
 

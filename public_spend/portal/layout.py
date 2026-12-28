@@ -22,7 +22,7 @@ _NAV = (
 # The sections of the data page that other pages link to, by anchor.
 METHOD = {
     "slowniczek": "Słowniczek",
-    "sumy": "Jak liczymy sumy",
+    "sumy": "Jak traktujemy kwoty",
     "laczenie": "Jak łączymy wpisy zamawiających",
     "porownanie": "Jak porównujemy zamawiających",
     "powtorki": "Jak szukamy powtórek i stałych zakupów",
@@ -48,23 +48,14 @@ def stale_sources(status: list[dict], today: date, shown: set[str]) -> list[str]
     return phrases
 
 
-# The columns of ``masked_group``.
-MASKED_SUMS = "source, currency, count(*) as records, sum(summable_value) as value"
-
-
 def masked_group(rows: list[dict]) -> Html | None:
-    """One line on all masked winners together, or None when there are none."""
+    """One line with the number of rows of masked parties per source, or None without any."""
     if not rows:
         return None
-    parts = [
-        f"{text.SOURCES[row['source']]}: {text.short_money(row['value'], row['currency'])} "
-        f"({'projekty' if row['source'] == 'eu_funds' else 'zamówienia'}: "
-        f"{text.number(row['records'])})"
-        for row in rows
-    ]
+    parts = [f"{text.SOURCES[row['source']]}: {text.number(row['records'])}" for row in rows]
     return tag(
         "p",
-        f"{text.MASKED_GROUP}, razem w tych sumach: ",
+        f"{text.MASKED_GROUP}, wliczone wyżej: ",
         "; ".join(parts),
         ". Kiedy ukrywamy nazwę: ",
         method_link("prywatnosc"),
@@ -159,12 +150,12 @@ def empty(heading: str, *explanation: object) -> Html:
 
 
 def notes(*lines: object) -> Html:
-    """The caveats printed beside totals."""
+    """The caveats printed beside figures and lists."""
     return tag("ul", [tag("li", line) for line in lines], class_="notes")
 
 
 def sum_notes() -> Html:
-    """What a reader must know beside sums of awards, and the link to all the rules."""
+    """What a reader must know beside the sums of a company, and the link to all the rules."""
     return notes(*text.SUM_NOTES, method_link("sumy"))
 
 
@@ -176,18 +167,18 @@ def _breakable(amount: str) -> str:
     return re.sub(rf"(?<=\d){text.NBSP}(?=[^\d\s])", " ", amount)
 
 
-def total(source: str, amount: str, *detail: object) -> Html:
+def total(source: str, figure: str, *detail: object) -> Html:
     """One headline figure, marked with the colour of its source."""
     return tag(
         "div",
         tag("h3", text.SOURCES[source]),
-        tag("p", _breakable(amount), class_="figure"),
+        tag("p", _breakable(figure), class_="figure"),
         [tag("p", line, class_="detail") for line in detail if line],
         class_=f"total {source}",
     )
 
 
-def record(source: str, heading: object, amount: str, status: str | None, *facts: object) -> Html:
+def record(source: str, heading: object, amount: str, status: object, *facts: object) -> Html:
     """One row of a list: an award, a grant or a day to expect."""
     return tag(
         "li",

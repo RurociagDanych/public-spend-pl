@@ -43,10 +43,11 @@ SUM_NOTES = (
 ENTRY_NOTE = (
     "Jedno ogłoszenie może dać kilka zamówień: każdą część i każdego wykonawcę liczymy osobno."
 )
+BOTH_NOTE = "Ta sama umowa może być w TED i w BZP, więc tych liczb nie należy dodawać do siebie."
 GRANT_LIMIT_NOTE = "Bez projektów powyżej 10 mld zł (2,5 mld w innej walucie)."
 PRIVACY_NOTE = (
     "Nazwę z imieniem i nazwiskiem osoby zastępujemy napisem „nazwa ukryta”; kwota zostaje "
-    "w sumach. Oficjalne ogłoszenie może tę nazwę podawać."
+    "przy zamówieniu. Oficjalne ogłoszenie może tę nazwę podawać."
 )
 MASKED_NAME = "Osoba fizyczna lub jej firma (nazwa ukryta)"
 MASKED_GROUP = "Podmioty z nazwą ukrytą"
@@ -71,15 +72,15 @@ UNKNOWN_CODE = "Kod branży spoza słownika"
 TENDER_SOURCES = ("ted", "bzp")
 VALUE_STATUS = {
     "counted": "liczone do sumy",
-    "framework": "umowa ramowa (pułap), poza sumą",
-    "out_of_range": "powyżej limitu, poza sumą",
+    "framework": "umowa ramowa: pułap, nie wydatek",
+    "out_of_range": "kwota nietypowa, może być pomyłką",
     "joint_partner": "oferta wspólna, kwota przy innym wykonawcy",
-    "repeated": "powtórzone w nowszym ogłoszeniu, poza sumą",
-    "also_in_ted": "ta sama umowa w TED, poza sumą",
-    "same_amount": "ta sama kwota części przy innej umowie, poza sumą",
-    "unconfirmed": "czeka na weryfikację, poza sumą",
+    "repeated": "powtórzone w nowszym ogłoszeniu",
+    "also_in_ted": "ta sama umowa jest też w TED",
+    "same_amount": "ta sama kwota części także przy innej umowie",
+    "unconfirmed": "czeka na weryfikację",
     "no_value": "brak kwoty",
-    "no_currency": "brak waluty, poza sumą",
+    "no_currency": "brak waluty",
 }
 VALUE_REPAIRED = "cena wybranej oferty; ogłoszenie podaje inną kwotę, pewnie bez przecinka"
 CURRENCY_ASSUMED = "waluta przyjęta: wyniki z tego okresu zwykle jej nie podają"
@@ -87,11 +88,10 @@ CURRENCY_ASSUMED = "waluta przyjęta: wyniki z tego okresu zwykle jej nie podaj�
 UNCONFIRMED_NOTES = (
     "W TED część kwot z ogłoszeń od 24 lutego do 30 kwietnia 2026 r. jest zawyżona, nawet 100 lub "
     "1000 razy, a z ogłoszenia zwykle nie wynika, które. Dlatego kwota z tego okresu, która wynosi "
-    "co najmniej 100 mln zł i nie ma groszy, czeka na weryfikację i nie wchodzi do sum.",
+    "co najmniej 100 mln zł i nie ma groszy, czeka na weryfikację.",
     "W BZP część kwot z ogłoszeń od 1 października do 31 grudnia 2022 r. straciła przecinek. Gdy "
     "wartość umowy to od 90 do 110 razy cena wybranej oferty w tej samej walucie, ale nie równo "
-    "100 razy, nie wiemy, czy to ten błąd. Taka kwota też czeka na weryfikację i nie wchodzi "
-    "do sum.",
+    "100 razy, nie wiemy, czy to ten błąd. Taka kwota też czeka na weryfikację.",
 )
 UNCONFIRMED_CAVEAT = (
     "Są wśród nich także prawdziwe umowy na takie kwoty. Nie twierdzimy, że zamawiający popełnił "
@@ -146,14 +146,14 @@ def money(value: Decimal | None, currency: str | None = "PLN") -> str:
     return f"{number(value, 2)}{NBSP}{unit}"
 
 
-def short_money(value: Decimal | None, currency: str = "PLN", places: int = 1) -> str:
+def short_money(value: Decimal | None, currency: str = "PLN") -> str:
     """A headline amount rounded to millions or billions."""
     if value is None:
         return "brak kwoty"
     unit = "zł" if currency == "PLN" else currency
     for size, name in ((10**9, "mld"), (10**6, "mln")):
         if abs(value) >= size:
-            return f"{number(value / size, places)}{NBSP}{name}{NBSP}{unit}"
+            return f"{number(value / size, 1)}{NBSP}{name}{NBSP}{unit}"
     return money(value, currency)
 
 
@@ -182,6 +182,11 @@ def plural(count: int, one: str, few: str, many: str) -> str:
     if count == 1:
         return one
     return few if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14) else many
+
+
+def awards(count: int) -> str:
+    """A number of awards with its noun."""
+    return f"{number(count)} {plural(count, 'zamówienie', 'zamówienia', 'zamówień')}"
 
 
 def in_sum(counted: int, records: int, one: str = "zamówienia", many: str = "zamówień") -> str:

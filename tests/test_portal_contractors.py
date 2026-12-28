@@ -169,12 +169,13 @@ def test_the_award_list_names_the_purchase_and_keeps_the_rest(hidden):
     assert first.count(text.CONTRACTORS_LEFT_OUT) == 1
 
 
-def test_the_overview_searches_buyers_and_sums_tenders_only(hidden, shown):
+def test_the_overview_searches_buyers_and_counts_tenders_only(hidden, shown):
     _, body, _ = get(hidden, "/")
     assert 'action="/zamawiajacy"' in body and body.count('class="figure"') == 2
     assert "Jak publiczni zamawiający prowadzą przetargi</h1>" in body
     _, body, _ = get(shown, "/")
     assert 'action="/firmy"' in body and body.count('class="figure"') == 3
+    assert '<p class="figure">30 projektów</p><p class="detail">Lista z 01.01.2025</p>' in body
     assert "Jak publiczni zamawiający prowadzą przetargi</h1>" in body
 
 

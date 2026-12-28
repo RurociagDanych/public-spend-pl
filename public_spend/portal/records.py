@@ -5,6 +5,8 @@ from __future__ import annotations
 from public_spend.portal import layout, text
 from public_spend.portal.html import Html, tag
 
+# The page of the amounts that wait for a confirmation.
+UNCONFIRMED = "/weryfikacja"
 PROBABLE_STATUS = "powiązanie po nazwie, poza sumą"
 
 
@@ -16,6 +18,12 @@ def notice_link(source: str, notice_number: str | None) -> object:
     return tag("a", f"Ogłoszenie {source.upper()} {notice_number}", href=url, rel="noreferrer")
 
 
+def _beside_a_sum(key: str) -> str:
+    """The words of a status on a company page, where they also say what the sum lacks."""
+    words = text.VALUE_STATUS[key]
+    return words if key in ("counted", "joint_partner", "no_value") else f"{words}, poza sumą"
+
+
 def award(
     row: dict,
     heading: object,
@@ -24,12 +32,16 @@ def award(
     probable: bool = False,
     buyer: object = None,
 ) -> Html:
-    """One award row, with a status only when its amount is not counted.
+    """One award row, with a status when its amount needs a word of caution.
 
-    ``company`` words the status for a company total. ``buyer`` is for a list of several buyers.
+    ``company`` words the status for a company total. ``buyer`` is for the page of the amounts that
+    wait, where a status does not link to the page itself.
     """
     key = text.value_status(row)
-    status = None if key == "counted" else text.VALUE_STATUS[key]
+    words = _beside_a_sum(key) if company else text.VALUE_STATUS[key]
+    status = None if key == "counted" else words
+    if key == "unconfirmed" and buyer is None:
+        status = tag("a", status, href=UNCONFIRMED)
     if probable:
         status = PROBABLE_STATUS
     elif company and row["joint_bid"] and row["value_status"] in ("counted", "joint_partner"):
@@ -54,7 +66,7 @@ def award(
 
 def grant(row: dict, *, probable: bool = False) -> Html:
     """One EU Funds project, identified by its contract number."""
-    status = PROBABLE_STATUS if probable else text.VALUE_STATUS[text.value_status(row)]
+    status = PROBABLE_STATUS if probable else _beside_a_sum(text.value_status(row))
     return layout.record(
         "eu_funds",
         row["programme"] or "Program nieznany",

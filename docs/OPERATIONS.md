@@ -299,8 +299,9 @@ PUBLIC_SPEND_DATA_DIR=<data-directory> uv run python -m public_spend.portal [--p
 ```
 
 A read-only web app in Polish, named "Przetargownik", over `portal.duckdb`: overview, newest
-notices, buyer search, buyer, data and method, and [data quality](#quality-report). No JavaScript,
-cookies or outside assets, and no access log.
+notices, buyer search, buyer, amounts that wait for a confirmation (`/weryfikacja`), data and method,
+and [data quality](#quality-report) with the sums beside the reports of UZP. No JavaScript, cookies
+or outside assets, and no access log.
 
 `/najnowsze` lists the newest awards and the failed tenders that may come back, of all buyers and
 never with a contractor. Every filter is in the address, so a view can be saved: `widok=wroci`,

@@ -1,10 +1,10 @@
-"""The data quality page: every source by month, with what its checks found."""
+"""The data quality page: sums beside UZP, then every source by month with what its checks found."""
 
 from __future__ import annotations
 
 from itertools import groupby
 
-from public_spend.portal import layout, text
+from public_spend.portal import comparison, layout, text
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 
@@ -172,11 +172,13 @@ def quality(reader: Reader, contractors: bool) -> Html:
         tag("h1", "Jakość danych"),
         tag(
             "p",
-            "Co źródła wykazały, co z tego zostało i czego brakuje, miesiąc po miesiącu. "
+            "Jak nasze sumy mają się do sprawozdań UZP i czego brakuje w danych. "
             "Stan z ostatniej publikacji danych.",
             class_="lead",
         ),
         warning or None,
+        comparison.section(reader, contractors),
+        tag("h2", "Kontrola miesiąc po miesiącu"),
         layout.notes(
             dates,
             "Wiersz to jeden wpis odczytany ze źródła, w TED i BZP zwykle jedna część u jednego "

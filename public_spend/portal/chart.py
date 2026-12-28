@@ -1,39 +1,33 @@
-"""Monthly bars as inline SVG, and the same figures as a list."""
+"""Monthly bars as inline SVG, and the same numbers as a list."""
 
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 
 from public_spend.portal import text
 from public_spend.portal.html import Html, tag
 
 # The label of each chart sends the reader to this heading.
-AMOUNTS = "Kwoty miesięczne"
+COUNTS = "Liczby miesięczne"
 _HEIGHT = 120
 _STEP = 30
-# Close enough for the highest bar to fill at least two thirds of the chart.
-_TOPS = [Decimal(step) for step in ("1", "1.5", "2", "2.5", "3", "4", "5", "6", "8", "10")]
+# Tenths of a power of ten, close enough for a high bar to fill at least two thirds of the chart.
+_TOPS = (10, 15, 20, 25, 30, 40, 50, 60, 80, 100)
 
 
-def _scale(value: Decimal) -> Decimal:
-    """The next round figure at or above ``value``, for the top of the axis."""
-    if value <= 0:
-        return Decimal(1)
-    unit = Decimal(1).scaleb(value.adjusted())
-    return next(unit * step for step in _TOPS if unit * step >= value)
+def _scale(value: int) -> int:
+    """The next round number at or above ``value`` whose half, the middle label, is whole too."""
+    unit = 10 ** (len(str(value)) - 1)
+    return next(
+        unit * step // 10
+        for step in _TOPS
+        if unit * step >= 10 * value and unit * step % 20 == 0
+    )
 
 
-def _tick(value: Decimal) -> str:
-    """The exact figure of the axis: half of 2.5 must not read as 1.3."""
-    size = next((size for size in (10**9, 10**6) if value >= size), 1)
-    places = max(0, -(value / size).normalize().as_tuple().exponent)
-    return text.short_money(value, places=places)
-
-
-def bars(source: str, months: list[date], values: dict[date, Decimal | None]) -> Html:
+def bars(source: str, months: list[date], values: dict[date, int]) -> Html:
     """One bar per month of ``months``; a month without a value stays empty."""
-    top = _scale(max((values.get(month) or Decimal(0) for month in months), default=Decimal(0)))
+    top = _scale(max((values.get(month, 0) for month in months), default=0))
     width = _STEP * len(months)
     shapes = [
         tag("line", x1=0, x2=width, y1=y, y2=y, vector_effect="non-scaling-stroke")
@@ -41,7 +35,7 @@ def bars(source: str, months: list[date], values: dict[date, Decimal | None]) ->
     ]
     for index, month in enumerate(months):
         if values.get(month):
-            height = max(1, round(float(values[month] / top) * _HEIGHT))
+            height = max(1, round(values[month] / top * _HEIGHT))
             shapes.append(
                 tag("rect", x=index * _STEP + 3, y=_HEIGHT - height, width=_STEP - 6, height=height)
             )
@@ -53,8 +47,8 @@ def bars(source: str, months: list[date], values: dict[date, Decimal | None]) ->
             "div",
             tag(
                 "div",
-                tag("span", _tick(top)),
-                tag("span", _tick(top / 2)),
+                tag("span", text.number(top)),
+                tag("span", text.number(top // 2)),
                 tag("span", "0"),
                 class_="yaxis",
             ),
@@ -64,7 +58,7 @@ def bars(source: str, months: list[date], values: dict[date, Decimal | None]) ->
                 viewBox=f"0 0 {width} {_HEIGHT}",
                 preserveAspectRatio="none",
                 role="img",
-                aria_label=f"{title}, kwoty miesięczne. Liczby niżej, w części „{AMOUNTS}”.",
+                aria_label=f"{title}, zamówienia w miesiącach. Liczby niżej, w części „{COUNTS}”.",
             ),
             tag(
                 "p",
@@ -78,13 +72,13 @@ def bars(source: str, months: list[date], values: dict[date, Decimal | None]) ->
     )
 
 
-def amounts(source: str, months: list[date], values: dict[date, Decimal | None]) -> Html:
-    """The figures behind ``bars``, headed by the name of the source."""
+def counts(source: str, months: list[date], values: dict[date, int]) -> Html:
+    """The numbers behind ``bars``, headed by the name of the source."""
     items = [
         tag(
             "li",
             tag("span", text.month(month)),
-            tag("span", text.short_money(values[month]) if month in values else "brak danych"),
+            tag("span", text.number(values[month]) if month in values else "brak danych"),
         )
         for month in months
     ]
