@@ -641,6 +641,7 @@ def test_the_page_is_plain_warned_and_linked_from_the_overview(page):
     assert f'<a href="{PATH}" aria-current="page">Najnowsze</a>' in body
     front = page(path="/")
     assert re.search(r'</form><ul><li><a href="/najnowsze">', front)
+    assert "jak często wpływa tam tylko jedna oferta" in front and "ile firm" not in front
 
 
 @pytest.mark.parametrize(
@@ -659,11 +660,3 @@ def test_the_nouns_of_a_sum_are_in_the_genitive():
     assert text.in_sum(1, 1) == "W sumie: 1 z 1 zamówienia"
     assert text.in_sum(2, 3) == "W sumie: 2 z 3 zamówień"
     assert text.in_sum(0, 22, "projektu", "projektów") == "W sumie: 0 z 22 projektów"
-
-
-def test_the_ranking_of_the_overview_agrees_with_its_numbers(page):
-    front = page(path="/", buyer=[BUYERS[0] | {"awards": 9203}, BUYERS[1] | {"awards": 1}])
-    assert "<span>9 203 zamówienia</span>" in front and "<span>1 zamówienie</span>" in front
-    note = "Lista liczy wpisy, a jedna instytucja może mieć ich kilka."
-    assert front.index("</ol>") < front.index(note)
-    assert "jak często wpływa tam tylko jedna oferta" in front and "ile firm" not in front

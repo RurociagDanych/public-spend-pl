@@ -220,6 +220,47 @@ def test_the_title_starts_with_the_name_and_never_holds_the_query(tmp_path, cont
     assert title(f"/firmy/{KRS}") == f"{company} | Przetargownik"
 
 
+@pytest.mark.parametrize("contractors", [False, True])
+def test_a_shared_link_describes_its_page(tmp_path, contractors):
+    path = tmp_path / "portal.duckdb"
+    buyers = [
+        {"buyer_id": BUYER, "name": 'Gmina "<b>" & Testowa', "awards": 1},
+        {"buyer_id": "name:ab", "name": MASKED, "awards": 1},
+    ]
+    _publish(path, TABLES | {"buyer": buyers})
+    app = Portal(path, today=lambda: TODAY, contractors=contractors)
+
+    def described(path: str, query: str = "") -> str:
+        head = get(app, path, query)[1].split("</head>")[0]
+        title = re.search("<title>(.*?)</title>", head)[1]
+        description = re.search('<meta name="description" content="([^"]+)">', head)[1]
+        assert re.findall('<meta property="og:([a-z_]+)" content="([^"]*)">', head) == [
+            ("title", title),
+            ("description", description),
+            ("type", "website"),
+            ("site_name", "Przetargownik"),
+            ("locale", "pl_PL"),
+        ]
+        assert "http" not in head and not re.search(r"\d", description)
+        return description
+
+    own = described(PAGE)
+    assert own.startswith("Gmina &quot;&lt;b&gt;&quot; &amp; Testowa: ")
+    assert described("/zamawiajacy/name:ab").startswith("Zamawiający: ")
+    assert "tajemnica" not in described("/zamawiajacy", "q=tajemnica")
+    fixed = ["/", "/najnowsze", "/weryfikacja", "/zamawiajacy", "/dane", "/jakosc"]
+    fixed += ["/firmy", f"/firmy/{KRS}"] if contractors else []
+    descriptions = [described(page) for page in fixed]
+    assert len(set(descriptions)) == len(fixed) and max(map(len, descriptions)) <= 160
+
+
+def test_an_error_page_has_no_description(shown, tmp_path):
+    missing = Portal(tmp_path / "none")
+    answers = [get(shown, "/brak"), get(shown, "/", method="POST"), get(missing, "/")]
+    assert [status for status, *_ in answers] == [404, 405, 503]
+    assert not any("og:" in body or 'name="description"' in body for _, body, _ in answers)
+
+
 def test_quality_counts_still_add_up_without_the_masked_line(hidden, shown):
     kept = "<dt>Wiersze zachowane</dt><dd>{}</dd>"
     _, body, _ = get(hidden, "/jakosc")

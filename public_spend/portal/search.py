@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from itertools import combinations
 from urllib.parse import quote
 
 from public_spend.portal import layout, text
@@ -41,9 +42,12 @@ def _condition(
     if len(query) < MIN_LENGTH:
         return None
     words = query.split()[:MAX_WORDS]
-    clause = f"contains(folded, {_FOLDED.format('?')})"
-    matches = " and ".join([clause] * len(words))
-    return f"{key} in (select {key} from {names} where {matches})", words
+    return f"{key} in (select {key} from {names} where {_holds(words)})", words
+
+
+def _holds(words: list[str]) -> str:
+    """The clause for a folded name that contains each of ``words``."""
+    return " and ".join([f"contains(folded, {_FOLDED.format('?')})"] * len(words))
 
 
 def _without_office(query: str) -> str:
@@ -141,27 +145,72 @@ def _buyer_condition(query: str) -> tuple[str, list[str]] | None:
     return _condition(query, "buyer_id", "buyer_name", ("nip", "regon"))
 
 
-def _matching_buyers(reader: Reader, query: str) -> tuple[str, list[str], int] | None:
-    """A where clause, its values and the number of buyers; None when ``query`` is too short.
+def _in_town(typed: str) -> tuple[str, list[str]]:
+    """The clause for a buyer whose town is ``typed``, inflected too: Olsztyn for Olsztyna."""
+    word = _FOLDED.format("?")
+    clause = (
+        f"((starts_with({word}, town) and "
+        f"regexp_full_match(substr({word}, length(town) + 1), '{_ADDED}'))"
+        f" or (starts_with({word}, left(town, -1)) and "
+        f"regexp_full_match(right(town, 1) || substr({word}, length(town)), '{_CHANGED}')))"
+    )
+    return clause, [_BIALYSTOK.sub("Białystok", typed)] * 4
 
-    Unless it is a number, ``query`` can also be the town, inflected too: Olsztyn for Olsztyna.
-    """
+
+def _by_name_or_town(query: str) -> tuple[str, list[str]] | None:
+    """Buyers with every word in the name, or with the whole ``query`` as the number or town."""
     condition = _buyer_condition(query)
-    if condition is None:
+    if condition is None or _NUMBER.fullmatch(query):
+        return condition
+    town, typed = _in_town(query)
+    where = f"{condition[0]} or buyer_id in (select buyer_id from buyer_name where {town})"
+    return where, [*condition[1], *typed]
+
+
+def _by_name_and_town(query: str) -> tuple[str, list[str]] | None:
+    """Buyers whose town is a run of words of ``query`` and whose name has all the others."""
+    if _NUMBER.fullmatch(query):
         return None
-    where, values = condition
-    if not _NUMBER.fullmatch(query):
-        town, typed = _FOLDED.format("locality"), _FOLDED.format("?")
-        where += (
-            f" or (starts_with({typed}, {town}) and "
-            f"regexp_full_match(substr({typed}, length({town}) + 1), '{_ADDED}'))"
-            f" or (starts_with({typed}, left({town}, -1)) and "
-            f"regexp_full_match(right({town}, 1) || substr({typed}, length({town})), '{_CHANGED}'))"
-        )
-        values = [*values, *[_BIALYSTOK.sub("Białystok", query)] * 4]
-    where, values = f"({where}) and name <> ?", [*values, MASKED]
-    count = reader.one(f"select count(*) as n from buyer where {where}", *values)["n"]
-    return where, values, count
+    words = query.split()[:MAX_WORDS]
+    clauses, values = [], []
+    for start, end in combinations(range(len(words) + 1), 2):
+        before = words[:start]
+        # In "szpital w Opolu" the preposition belongs to the town, as after the words of an office.
+        if before and before[-1].lower() in ("w", "we"):
+            before.pop()
+        if others := before + words[end:]:
+            town, typed = _in_town(" ".join(words[start:end]))
+            clauses.append(f"({_holds(others)} and {town})")
+            values += [*others, *typed]
+    if not clauses:
+        return None
+    return f"buyer_id in (select buyer_id from buyer_name where {' or '.join(clauses)})", values
+
+
+def _starting_words(query: str) -> tuple[str, list[str]]:
+    """Buyers with every word at the start of a word of the name, or with ``query`` as the town."""
+    words = query.split()[:MAX_WORDS]
+    start = rf"regexp_matches(folded, '(^|\W)' || regexp_escape({_FOLDED.format('?')}))"
+    town, typed = _in_town(query)
+    where = f"({' and '.join([start] * len(words))}) or {town}"
+    return f"buyer_id in (select buyer_id from buyer_name where {where})", [*words, *typed]
+
+
+def _count(reader: Reader, where: str, values: list[str]) -> int:
+    found = f"select count(*) as n from buyer where ({where}) and name <> ?"
+    return reader.one(found, *values, MASKED)["n"]
+
+
+def _searched(reader: Reader, query: str) -> str:
+    """``query``, or what is left of it without the words of an office when only that is found."""
+    texts = [t for t in dict.fromkeys((query, _without_office(query))) if _by_name_or_town(t)]
+    # A name beside a town comes last: "Urząd Miasta Olsztyna" asks for the city, not only for a
+    # buyer called "Urząd Miasta" there.
+    for condition in (_by_name_or_town, _by_name_and_town):
+        for typed in texts:
+            if (found := condition(typed)) and _count(reader, *found):
+                return typed
+    return texts[-1]
 
 
 def search_buyers(reader: Reader, query: str, current: int) -> Html:
@@ -171,8 +220,7 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
         tag("h1", "Zamawiający"),
         layout.buyer_search_form(query),
     )
-    found, searched = _matching_buyers(reader, query), query
-    if found is None:
+    if _buyer_condition(query) is None:
         count = reader.one("select count(*) as n from buyer where name <> ?", MASKED)["n"]
         if not count:
             return join(head, layout.empty("Lista zamawiających jest jeszcze pusta."))
@@ -183,9 +231,12 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
                 f"Zamawiający w tym wydaniu danych: {text.number(count)}.",
             ),
         )
-    if not found[2] and (shorter := _without_office(query)) != query:
-        found, searched = _matching_buyers(reader, shorter) or found, shorter
-    where, values, count = found
+    searched = _searched(reader, query)
+    where, values = _by_name_or_town(searched)
+    both = _by_name_and_town(searched)
+    if both:
+        where, values = f"{where} or {both[0]}", [*values, *both[1]]
+    count = _count(reader, where, values)
     if not count:
         # The newest page looks for words in names, never for a register number.
         number = _NUMBER.fullmatch(searched)
@@ -195,8 +246,8 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
             tag("h2", "Brak wyników"),
             layout.empty(
                 "Nie znaleźliśmy takiego zamawiającego.",
-                "Wpisz samą miejscowość albo część nazwy. Szukamy tu zamawiających, a nie "
-                "przedmiotów zamówień: branże i województwa wybierzesz na stronie ",
+                "Wpisz część nazwy, miejscowość albo jedno i drugie. Szukamy tu zamawiających, a "
+                "nie przedmiotów zamówień: branże i województwa wybierzesz na stronie ",
                 tag("a", "Najnowsze", href=newest),
                 "." if number else ". Link przenosi tam wpisane słowa, ale one też mogą nic nie "
                 "znaleźć.",
@@ -220,13 +271,20 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
         order_values = [searched, *values_by_name, searched]
     else:
         order = f"{office} desc, {order}"
+    if both:
+        # A name beside a town goes after the whole text in the name or as the town, but before
+        # letters inside a word: "łódź" also stands in "Młodzieszyn".
+        whole, whole_values = _starting_words(searched)
+        order = f"({whole}) desc, ({both[0]}) desc, {order}"
+        order_values = [*whole_values, *both[1], *order_values]
 
     def items(limit: int, offset: int) -> list[Html]:
         rows = reader.rows(
             "select buyer_id, name, nip, regon, locality, voivodeship, awards, procedures "
             "from buyer left join buyer_outcome using (buyer_id) "
-            f"where {where} order by {order} limit ? offset ?",
+            f"where ({where}) and name <> ? order by {order} limit ? offset ?",
             *values,
+            MASKED,
             *order_values,
             limit,
             offset,

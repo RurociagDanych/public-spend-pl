@@ -12,9 +12,9 @@ what comes back, and when they buy again?
 
 ## Results
 
-Data to 2026-12-26; SQL for each number is in [docs/RESULTS.md](docs/RESULTS.md). BZP is the Polish
-bulletin of public tenders and TED the EU one. A lot is a part of a tender awarded on its own. A CPV
-code is the EU code for what is bought.
+Data to 2026-12-26; SQL for each number, except those on checking the amounts, is in
+[docs/RESULTS.md](docs/RESULTS.md). BZP is the Polish bulletin of public tenders and TED the EU one.
+A lot is a part of a tender awarded on its own. A CPV code is the EU code for what is bought.
 
 - **Size since 2021:** 2.07 million awards from BZP and TED, 1.5 million lot results from BZP (only
   BZP has them), 24,457 buyers in the portal.
@@ -35,6 +35,19 @@ code is the EU code for what is bought.
   |---|---|---|---|
   | 2025 | 219,332 / 219,410 | 2.96 / 2.96 | 35.7% / 35.8% |
   | 2026 to 10 September | 139,231 / 136,789 | 3.16 / 3.16 | 33.3% / 33.3% |
+
+- **Checking the amounts:** comparing yearly sums with the reports of the public procurement office
+  (UZP) led to two faults in the source notices:
+  - BZP, October to December 2022: 3,096 amounts were exactly 100 times the price of the chosen offer.
+    They were replaced by that price, which took the BZP sum of 2022 from 248.7 to 97.9 bn PLN.
+  - TED, 24 February to the end of April 2026: many large amounts, some contradicted inside their own
+    notice.
+
+  319 doubtful amounts are left out of the sums and listed on the portal. A daily check now alerts on
+  such a jump. Replayed on 2021 to 2026, it fires on the first day of the BZP fault and the second of
+  the TED fault, and at no other time; its thresholds were chosen on these two faults. The sums still
+  differ from those of UZP, for BZP 2024 by 36%, in part for reasons we cannot explain
+  ([live comparison](https://przetargownik.cytr.us/jakosc)).
 
 ```mermaid
 xychart-beta
@@ -136,9 +149,8 @@ of this repository.
 - The full KRS run is not finished, so most awards have no company page to link to.
 - 11% of BZP lots of the last 36 months are left out of the buyer pages, and they have one offer more
   often (51% against 33%, data to 2026-12-26).
-- The portal shows numbers of awards, not sums: ours differ from the yearly reports of the public
-  procurement office (UZP), in part for reasons we cannot explain. Its quality page compares the two
-  ([rules for totals](docs/DATA_MODEL.md#rules-for-totals)).
+- Because of the difference from UZP [above](#results), the overview and the buyer pages show numbers
+  of awards, not sums ([rules for totals](docs/DATA_MODEL.md#rules-for-totals)).
 - Some BZP results link to no contract notice ([shares by year](docs/DATA_MODEL.md#coverage-since-2021)).
 - The EU Funds lists give no tax number, so no grant is linked to a company.
 - The reuse terms of BZP are unclear ([details](docs/DATA_SOURCES.md#bzp)).

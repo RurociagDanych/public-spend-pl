@@ -1,9 +1,8 @@
-"""The front page: numbers of awards per source, twelve months and the busiest buyers."""
+"""The front page: numbers of awards per source and month by month."""
 
 from __future__ import annotations
 
 from datetime import date
-from urllib.parse import quote
 
 from public_spend.portal import layout, text
 from public_spend.portal.chart import COUNTS, bars, counts
@@ -89,7 +88,6 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
             ),
         ),
         _months(reader, today),
-        _buyers(reader),
     )
 
 
@@ -146,32 +144,3 @@ def _range(found: list[date]) -> list[date]:
     numbers = [m.year * 12 + m.month - 1 for m in found]
     first = max(min(numbers), max(numbers) - 11)
     return [date(n // 12, n % 12 + 1, 1) for n in range(first, max(numbers) + 1)]
-
-
-def _buyers(reader: Reader) -> Html | None:
-    rows = reader.rows(
-        "select buyer_id, name, awards from buyer where awards > 0 and name <> ? "
-        "order by awards desc, name limit 10",
-        MASKED,
-    )
-    if not rows:
-        return None
-    items = [
-        tag(
-            "li",
-            tag("a", row["name"], href=f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}"),
-            tag("span", text.awards(row["awards"])),
-        )
-        for row in rows
-    ]
-    return tag(
-        "section",
-        tag("h2", "Zamawiający z największą liczbą zamówień"),
-        tag(
-            "p",
-            "Zamówienia z TED i BZP razem; ta sama umowa może być w obu.",
-            class_="detail",
-        ),
-        tag("ol", items, class_="ranking"),
-        tag("p", "Lista liczy wpisy, a jedna instytucja może mieć ich kilka.", class_="detail"),
-    )

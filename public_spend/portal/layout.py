@@ -71,8 +71,31 @@ def masked_group(rows: list[dict]) -> Html | None:
     )
 
 
-def page(title: str, path: str, *body: object, contractors: bool, stale: list[str] = ()) -> str:
-    """A whole document; ``path`` marks the current section."""
+def _preview(title: str, description: str) -> Html:
+    """What a shared link shows. Without an address, as the portal does not know its own."""
+    properties = {
+        "title": title,
+        "description": description,
+        "type": "website",
+        "site_name": text.SITE,
+        "locale": "pl_PL",
+    }
+    return join(
+        tag("meta", name="description", content=description),
+        [tag("meta", property=f"og:{key}", content=value) for key, value in properties.items()],
+    )
+
+
+def page(
+    title: str,
+    path: str,
+    *body: object,
+    contractors: bool,
+    stale: list[str] = (),
+    description: str | None = None,
+) -> str:
+    """A whole document; ``path`` marks the current section. An error has no ``description``."""
+    title = f"{title} | {text.SITE}"
     links = [
         tag("li", tag("a", label, href=href, aria_current="page" if href == path else None))
         for href, label in _NAV
@@ -86,7 +109,8 @@ def page(title: str, path: str, *body: object, contractors: bool, stale: list[st
             "head",
             tag("meta", charset="utf-8"),
             tag("meta", name="viewport", content="width=device-width, initial-scale=1"),
-            tag("title", f"{title} | {text.SITE}"),
+            tag("title", title),
+            description and _preview(title, description),
             tag("link", rel="icon", href="data:,"),
             tag("link", rel="stylesheet", href="/style.css"),
         ),

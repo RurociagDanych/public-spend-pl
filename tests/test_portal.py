@@ -340,13 +340,15 @@ def test_the_overview_leads_from_the_search_to_the_numbers(tmp_path, contractors
     ]
     places = [body.index(part) for part in order]
     assert places == sorted(places)
+    # No list of buyers: it would add TED and BZP.
+    assert "Gmina Testowa" not in body and "<ol" not in body and "/zamawiajacy/" not in body
 
 
 def test_the_menu_and_long_words_fit_a_phone():
     phone = CSS.split("@media (max-width: 40rem)")[1]
     assert "header nav ul { display: grid; grid-template-columns: repeat(3, auto); }" in phone
     rule = re.search(r"\n([^\n]+) \{ overflow-wrap: anywhere; \}", CSS)[1]
-    assert rule.split(", ") == [".record h3", ".facts", ".ranking a", ".register dd", ".chips a"]
+    assert rule.split(", ") == [".record h3", ".facts", ".register dd", ".chips a"]
 
 
 @pytest.mark.parametrize("contractors", [False, True])
@@ -449,7 +451,7 @@ def test_a_missing_broken_or_old_file_is_a_designed_503(tmp_path, content):
     assert status == 503 and "Dane chwilowo niedostępne" in body
 
 
-def test_masked_parties_are_one_group_without_a_page_or_a_rank(tmp_path):
+def test_masked_parties_are_one_group_without_a_page(tmp_path):
     path = tmp_path / "portal.duckdb"
     masked = {"winner_name": MASKED, "winner_krs": None}
     awards = [
@@ -465,8 +467,7 @@ def test_masked_parties_are_one_group_without_a_page_or_a_rank(tmp_path):
         assert body.count(group) == 1
         assert '<a href="/dane#prywatnosc">Prywatność</a>' in body
     assert get(app, f"/zamawiajacy/{BUYER}")[1].count(text.MASKED_NAME) == 2
-    # The ranking and the company search do not hold them, and there is no page to open.
-    assert text.MASKED_NAME not in get(app, "/")[1]
+    # The company search does not hold them, and there is no page to open.
     assert get(app, "/zamawiajacy/masked")[0] == 404
     _, company, _ = get(app, f"/firmy/{KRS}")
     assert text.MASKED_NAME in company and "/zamawiajacy/masked" not in company
@@ -483,7 +484,7 @@ def test_an_empty_file_has_empty_states_and_a_rebuild_is_picked_up(tmp_path):
     assert "brak danych w tym wydaniu" in get(app, "/dane")[1]
     _publish(tmp_path / "new", ROWS)
     (tmp_path / "new").replace(path)
-    assert "Gmina Testowa" in get(app, "/")[1]
+    assert "30 zamówień" in get(app, "/")[1]
 
 
 def test_the_server_logs_neither_addresses_nor_search_terms(portal, capfd):

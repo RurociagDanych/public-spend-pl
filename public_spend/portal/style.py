@@ -88,10 +88,8 @@ line { stroke: var(--line); }
 summary { cursor: pointer; padding: .3rem 0; }
 .charts + details { margin-top: .5rem; }
 details ul { list-style: none; padding: 0; margin: 0; font-variant-numeric: tabular-nums; }
-details li, .ranking li { display: flex; justify-content: space-between; gap: 1rem;
+details li { display: flex; justify-content: space-between; gap: 1rem;
   padding: .3rem 0; border-bottom: 1px solid var(--line); }
-.ranking { padding: 0; list-style: none; }
-.ranking span { white-space: nowrap; color: var(--soft); }
 .said { max-width: 46rem; }
 h3.list { margin-top: 1.2rem; }
 .cmp { width: 100%; border-collapse: collapse; background: var(--card);
@@ -117,7 +115,7 @@ h3.list { margin-top: 1.2rem; }
 .facts { display: flex; flex-wrap: wrap; gap: .1rem .9rem; margin: .25rem 0 0; font-size: .875rem;
   color: var(--soft); width: 100%; }
 /* A flex or grid item is as wide as its longest word unless the word may break anywhere. */
-.record h3, .facts, .ranking a, .register dd, .chips a { overflow-wrap: anywhere; }
+.record h3, .facts, .register dd, .chips a { overflow-wrap: anywhere; }
 /* An amount wraps at a space or not at all, never inside its number or currency. */
 .figure, .amount, .charts li { overflow-wrap: normal; }
 /* Inline, so that the text after a link of two lines goes on in its last line. */

@@ -169,19 +169,39 @@ class Portal:
             if path == "/":
                 shown = {"ted", "bzp"} | ({"eu_funds"} if self.contractors else set())
                 title, section = "Przegląd", "/"
+                description = (
+                    "Jak polskie urzędy prowadzą przetargi: najnowsze zamówienia, wyniki "
+                    "przetargów i wyszukiwarka zamawiających, na podstawie ogłoszeń z BZP i TED."
+                )
                 body = overview(reader, self.today(), self.contractors)
             elif path == NEWEST:
                 title, section, shown = "Najnowsze", NEWEST, {"ted", "bzp"}
+                description = (
+                    "Co urzędy w całej Polsce ostatnio zamówiły i które nieudane przetargi mogą "
+                    "wrócić. Do wyboru branża, województwo i kwota."
+                )
                 current = _page_number(parameters, "s", _LIST_PAGES)
                 body = newest(reader, parameters, current, self.today())
             elif path == UNCONFIRMED:
                 title, section, shown = "Kwoty do weryfikacji", "", {"ted", "bzp"}
+                description = (
+                    "Kwoty zamówień, które czekają na weryfikację, bo pasują do znanych błędów w "
+                    "ogłoszeniach, i wyjaśnienie, skąd ta wątpliwość."
+                )
                 body = unconfirmed(reader, _page_number(parameters, "s", _LIST_PAGES))
             elif path in ("/firmy", "/zamawiajacy"):
                 if path == "/firmy":
                     title, shown, find = "Spółki", {"krs"}, search
+                    description = (
+                        "Znajdź spółkę z KRS po nazwie lub numerze i zobacz jej zamówienia "
+                        "publiczne i projekty unijne."
+                    )
                 else:
                     title, shown, find = "Zamawiający", {"ted", "bzp"}, search_buyers
+                    description = (
+                        "Znajdź urząd, szkołę lub szpital po nazwie, miejscowości albo numerze i "
+                        "zobacz, co kupują i jak kończą się ich przetargi."
+                    )
                 section = path
                 body = find(
                     reader,
@@ -190,17 +210,30 @@ class Portal:
                 )
             elif path == "/dane":
                 title, section = "Dane i metoda", "/dane"
+                description = (
+                    "Skąd pochodzą dane, jak je przetwarzamy i łączymy, czego w nich brakuje i "
+                    "gdzie zgłosić błąd."
+                )
                 body = method(reader, self.contact_url, self.contractors)
             elif path == "/jakosc":
                 title, section = "Jakość danych", "/jakosc"
+                description = (
+                    "Jak nasze sumy mają się do sprawozdań Urzędu Zamówień Publicznych i czego "
+                    "brakuje w danych."
+                )
                 body = quality(reader, self.contractors)
             elif company_id:
                 title, section = _name(reader, "company", "krs", company_id[1]) or "Spółka", ""
+                description = "Zamówienia publiczne i projekty unijne jednej spółki z rejestru KRS."
                 body = company(reader, company_id[1], lists)
                 shown = {"krs"} | _sources(reader, "winner_krs", company_id[1])
             else:
                 title = _name(reader, "buyer", "buyer_id", buyer_id[1]) or "Zamawiający"
                 section = "/zamawiajacy"
+                description = (
+                    f"{title}: przetargi i zamówienia tego zamawiającego według ogłoszeń z BZP "
+                    "i TED."
+                )
                 body = buyer(reader, buyer_id[1], lists, self.today(), self.contractors)
                 if body is None and (joined := _joined_buyer(reader, buyer_id[1])):
                     raise _Moved(f"/zamawiajacy/{joined}")
@@ -209,7 +242,14 @@ class Portal:
         if body is None:
             return self._not_found()
         stale = layout.stale_sources(status, self.today(), shown)
-        document = layout.page(title, section, body, contractors=self.contractors, stale=stale)
+        document = layout.page(
+            title,
+            section,
+            body,
+            contractors=self.contractors,
+            stale=stale,
+            description=description,
+        )
         return 200, _HTML, document
 
     def _error(

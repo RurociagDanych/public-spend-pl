@@ -359,7 +359,7 @@ def test_a_search_without_results_is_repeated_without_the_office(publish, query,
 def test_other_searches_are_not_repeated(publish, query, found):
     body = get(publish(buyer=PURDA), "/zamawiajacy", urlencode({"q": query}))[1]
     assert _found(body) == found and "Pokazujemy wyniki dla" not in body
-    assert ("Wpisz samą miejscowość albo część nazwy." in body) != bool(found)
+    assert ("Wpisz część nazwy, miejscowość albo jedno i drugie." in body) != bool(found)
     link = f'na stronie <a href="/najnowsze?{urlencode({"q": query})}">Najnowsze</a>'
     assert (link in body) != bool(found)
 
@@ -477,6 +477,78 @@ def test_the_town_alone_finds_what_the_office_in_it_finds(publish):
     assert _found(get(app, "/zamawiajacy", "q=Olsztyn")[1]) == []
     assert _found(get(app, "/zamawiajacy", "q=Olsztynku")[1]) == []
     assert _found(get(app, "/zamawiajacy", "q=Olsztynek")[1]) == ["name:4"]
+
+
+HOSPITALS = [
+    {"name": "Szpital Testowy", "locality": "Białystok", "awards": 90},
+    {"name": "Szkoła Testowa", "locality": "Białystok", "awards": 80},
+    {"name": "Szpital w Białymstoku", "locality": "Białystok", "awards": 2},
+    {"name": "Szpital Miejski", "locality": "Nowy Sącz", "awards": 5},
+    {"name": "Nowy Szpital", "locality": "Sącz", "awards": 4},
+    {"name": "Szpital Łąkowy", "locality": "Stary Sącz", "awards": 3},
+    {"name": "Szpital bez siedziby", "awards": 99},
+    {"name": "Urząd Miasta", "locality": "Olsztyn", "awards": 1},
+    {"name": "Szkoła Purda", "locality": "Olsztyn", "awards": 70},
+    {"name": MASKED, "locality": "Białystok", "awards": 999},
+]
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("szpital białystok", [0, 2]),
+        ("BIALYSTOK Szpital", [0, 2]),
+        # A name that holds every word goes before a name beside its town.
+        ("szpital bialymstoku", [2, 0]),
+        ("szpital w Białymstoku", [2, 0]),
+        ("testowy szpital białegostoku", [0]),
+        ("szpital nowy sącz", [3, 4]),
+        ("Nowy Sącz szpital", [3, 4]),
+        ("miejski nowy sacz szpital", [3]),
+        ("szpital nowy sączu", [3, 4]),
+        ("lakowy Stary Sącz", [5]),
+        # The words of a town stand together and in their order.
+        ("sącz miejski nowy", []),
+        ("szpital nigdzie", []),
+        ("szpital białystok nigdzie", []),
+        ("szpital białys", []),
+        ("masked białystok", []),
+        # An office with its town still means the town, not only a buyer of that name in it.
+        ("Urząd Miasta Olsztyna", [7, 8]),
+        ("Urząd Miasta szkoła Olsztyn", [8]),
+    ],
+)
+def test_a_name_is_found_together_with_its_town(publish, query, found):
+    buyers = [row | {"buyer_id": f"name:{n:02x}"} for n, row in enumerate(HOSPITALS)]
+    body = get(publish(buyer=buyers), "/zamawiajacy", urlencode({"q": query}))[1]
+    assert [int(buyer_id.removeprefix("name:"), 16) for buyer_id in _found(body)] == found
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        # Whole words, also after a sign, then the town, then letters inside "Młodzieszyn".
+        ("dom pomocy łódź", [3, 2, 1, 0]),
+        ("łódź dom pomocy", [3, 2, 1, 0]),
+        ('"dom pomocy', [3]),
+        # Signs with a meaning in patterns are only letters of a name.
+        ("dom % łódź", []),
+        ("dom .* łódź", []),
+        ("dom (pomocy łódź", []),
+        ("dom \\ łódź", []),
+        ("dom ' łódź", []),
+    ],
+)
+def test_a_name_beside_a_town_goes_before_letters_inside_a_word(publish, query, found):
+    rows = [
+        {"name": "Dom Pomocy w Młodzieszynie", "locality": "Młodzieszyn", "awards": 99},
+        {"name": "Dom Pomocy", "locality": "Łódź", "awards": 1},
+        {"name": "Dom Pomocy nr 2", "locality": "Łódź", "awards": 2},
+        {"name": 'Zespół "Dom Pomocy" (Łódź)', "locality": "Zgierz", "awards": 1},
+    ]
+    buyers = [row | {"buyer_id": f"name:{n}"} for n, row in enumerate(rows)]
+    body = get(publish(buyer=buyers), "/zamawiajacy", urlencode({"q": query}))[1]
+    assert _found(body) == [f"name:{n}" for n in found]
 
 
 @pytest.mark.parametrize("query", ["Olsztyn", "olsztyn"])
