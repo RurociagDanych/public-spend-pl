@@ -60,6 +60,12 @@ is not personal data. This is the project's reading, not legal advice.
   proves to be an entity this covers a first name with any possible surname elsewhere in the name,
   initials on either side of a surname, and names in another alphabet.
   A word with the ending of a surname alone, with no first name or initial beside it, masks nothing.
+- The same party is searched again for a first name written wrongly. Words glued together are split
+  where a capital follows a small letter ("UsługiJan Testowy"). A word with one letter doubled, left
+  out or swapped with the next one ("Annna", "Andzej", "Piort") counts as a first name directly
+  beside a word with a typical surname ending. "Polska" and other country words, "Lider",
+  "Konsorcjum", "Inżynierska" and "Multimedia" are no surnames here. This search changes nothing for
+  a proven entity or a buyer whose name opens like an institution.
 - A general or limited partnership that lists its partners before or after its legal form is one
   entity and is stored in full.
 - Contact data, addresses and long numbers inside a name are cut off with all that follows them.
@@ -80,6 +86,10 @@ is not personal data. This is the project's reading, not legal advice.
   first name with fewer than 50 bearers in the PESEL register only beside a word with the ending of
   a surname. In a test on 200,000 random pairs of registered first names and the 2,000 commonest
   surnames of each sex, drawn by frequency, about 0.5% passed.
+- **Miswritten persons.** Still shown: two mistakes in one first name, a wrong or an extra letter
+  other than a double, a misspelled inflected or rare first name, one written with fewer than five
+  letters ("Ewwa"), a misspelled one beside a surname without a typical ending, and words glued
+  together in capitals or small letters only.
 - **A surname alone** ("Auto-Naprawa Testowski") is shown on purpose, without numbers.
 - **Trust in the source.** A person joined to a company name before its legal form is kept, and so is
   a sole trader whose name opens like an institution or whom the publisher calls a public body, when

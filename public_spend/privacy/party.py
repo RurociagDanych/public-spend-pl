@@ -12,7 +12,12 @@ from collections.abc import Container, Mapping
 from enum import Enum
 
 from public_spend.privacy.identifiers import has_pesel, normalise_nip, normalise_regon
-from public_spend.privacy.person import Person, find_person, may_name_person
+from public_spend.privacy.person import (
+    Person,
+    find_person,
+    may_name_miswritten_person,
+    may_name_person,
+)
 from public_spend.privacy.records import Reason
 from public_spend.privacy.text import clean, fold, squash
 from public_spend.privacy.trade_words import TRADE_WORDS
@@ -417,6 +422,11 @@ def judge(
         return Standing.ENTITY, kept
     folded = fold(name)
     if _SOLE_TRADER.search(folded) or may_name_person(folded) or len(kept) > _MAX_UNPROVEN:
+        return Standing.PERSON, ""
+    # Only here, not in _is_entity: a guess at a spelling does not outweigh the proof of an entity,
+    # nor take the page from a buyer that opens like an institution.
+    institution = buyer and (_OPENING.match(folded) or _BUYER.match(folded))
+    if not institution and may_name_miswritten_person(name):
         return Standing.PERSON, ""
     kept = _without_address(kept, name[len(kept) :])
     if not re.search(r"\w", kept):

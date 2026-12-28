@@ -11,9 +11,12 @@ from __future__ import annotations
 import re
 import unicodedata
 from enum import Enum
+from itertools import pairwise
+from string import ascii_lowercase
 
 from public_spend.privacy.first_names import ALSO_GENITIVE, FEMALE, MALE
 from public_spend.privacy.rare_names import RARE_NAMES
+from public_spend.privacy.text import fold
 from public_spend.privacy.trade_words import TRADE_WORDS
 
 
@@ -80,6 +83,18 @@ _LAST_INITIAL = re.compile(
     r"([^\W\d_]{3,}),? (?!s\. ?[ack]\b|a\. ?s\b)[a-z]\.(?: ?[a-z]\.)?(?: ?([^\W\d_]{2,}))?"
 )
 _BARE_INITIAL = re.compile(r"(?:[a-z] ([^\W\d_]{3,})|([^\W\d_]{3,}) [a-z])")
+# Where a capital follows a small letter: "UslugiJan".
+_GLUED = re.compile(r"(?<=[a-zß-öø-ÿąćęłńśźż])(?=[A-ZÀ-ÖØ-ÞĄĆĘŁŃŚŹŻ])")
+# Beside a misspelled first name only these endings make a surname, or trade names would match.
+_LIKELY_SURNAME = re.compile(r"(?:(?:s|c|dz)k[ia]|wicz|czyk|iak|czak|ek|uk)$")
+# Countries and words of trades and consortia, no surname for this search only: in TRADE_WORDS they
+# would unmask names. Adjectives such as "wloska" are left out: they are surnames too.
+_NEVER_SURNAME = re.compile(
+    r"\b(?:polsk[ai]|europejsk[ai]|austria|czechy|deutschland|espana|france|germany|italia|niemcy"
+    r"|slowacja|ukraina|inzyniersk[ai]|multimedia|lider(?:a|em)?|konsorcj\w+)\b"
+)
+# The trade word that stands in for them, so that the words around it do not become neighbours.
+_NO_SURNAME = "firma"
 
 
 def _words(folded: str) -> list[str]:
@@ -207,3 +222,50 @@ def may_name_person(folded: str) -> bool:
         if near & _ALSO_SURNAME:
             return True
     return False
+
+
+def _unglue(match: re.Match[str]) -> str:
+    """Split "UslugiJan" and drop parts under three letters: the "i" of "iTestex" is no initial."""
+    parts = _GLUED.split(match[0])
+    if len(parts) == 1 or fold(match[0]) in TRADE_WORDS:
+        return match[0]
+    return " ".join(part for part in parts if len(part) > 2)
+
+
+def _is_misspelled_name(word: str) -> bool:
+    """True when one letter doubled, left out or swapped with the next one hides a first name."""
+    if len(word) < 5 or not _is_free(word):
+        return False
+    pairs = [(word[:at], word[at], word[at + 1], word[at + 2 :]) for at in range(len(word) - 1)]
+    return (
+        any(a == b and head + a + tail in _NOMINATIVE for head, a, b, tail in pairs)
+        or any(head + b + a + tail in _NOMINATIVE for head, a, b, tail in pairs)
+        or any(
+            word[:at] + letter + word[at:] in _NOMINATIVE
+            for at in range(len(word) + 1)
+            for letter in ascii_lowercase
+        )
+    )
+
+
+def _is_likely_surname(word: str) -> bool:
+    return _is_free(word) and any(
+        len(part) > 5 and _LIKELY_SURNAME.search(part) for part in word.split("-")
+    )
+
+
+def may_name_miswritten_person(name: str) -> bool:
+    """The wider search for a first name glued to another word or with one letter wrong.
+
+    Takes the text before folding: only a capital after a small letter shows where words are glued.
+    """
+    apart = _WORD.sub(_unglue, name)
+    folded = _NEVER_SURNAME.sub(_NO_SURNAME, fold(apart))
+    if apart != name and may_name_person(folded):
+        return True
+    words = _words(_JOINED.sub(_split_joined, folded))
+    return any(
+        (_is_likely_surname(right) and _is_misspelled_name(left))
+        or (_is_likely_surname(left) and _is_misspelled_name(right))
+        for left, right in pairwise(words)
+    )
