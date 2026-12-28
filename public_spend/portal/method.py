@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import unquote, urlsplit
 
-from public_spend.portal import layout, outcomes, text
+from public_spend.portal import layout, outcomes, text, unconfirmed
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 
@@ -224,6 +224,16 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
             "100 razy za duża. Gdy ogłoszenie jest z okresu od 1 października do 31 grudnia "
             "2022 r., a wartość umowy to dokładnie 100 razy cena wybranej oferty w tej samej "
             "walucie, pokazujemy i liczymy tę cenę. Przy takim zamówieniu jest o tym dopisek.",
+            *text.UNCONFIRMED_NOTES,
+            join(
+                f"{text.UNCONFIRMED_CAVEAT} Lista: ",
+                tag("a", unconfirmed.HEADING, href=unconfirmed.PATH),
+                ".",
+            ),
+            "Do 11 czerwca 2021 r. wyniki BZP zwykle podawały kwotę bez waluty. Kwoty bez waluty "
+            "z ogłoszeń od 1 stycznia do 11 czerwca 2021 r. liczymy jako złote, a przy zamówieniu "
+            "jest o tym dopisek. Bez waluty i poza sumami zostaje 15 ogłoszeń: 14 podaje szacunek "
+            "w innej walucie, a w jednym kwota przeczy szacunkowi.",
             "Inne błędne kwoty poniżej limitu pozostają w sumach.",
             joint,
             "Umowa ramowa podaje pułap, nie wydatek.",

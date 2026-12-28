@@ -231,9 +231,16 @@ unit_tests:
           - {award_id: shared_second, row_id: 'f:8', own_status: counted, joint_bid: false, value: 7}
           - {award_id: own_first, row_id: 'f:9', own_status: counted, joint_bid: false, value: 8}
           - {award_id: own_second, row_id: 'f:10', own_status: counted, joint_bid: false, value: 8}
+          # A doubtful amount waits only where it would be summed.
+          - {award_id: doubtful, row_id: 'f:11', own_status: counted, joint_bid: false, value: 9, value_doubtful: true}
+          - {award_id: doubtful_ceiling, row_id: 'f:12', own_status: framework, joint_bid: false, value: 9, value_doubtful: true}
+          - {award_id: doubtful_copy, row_id: 'f:13', own_status: counted, joint_bid: false, value: 9, value_doubtful: true}
+          - {award_id: doubtful_first, row_id: 'f:14', own_status: counted, joint_bid: false, value: 9, value_doubtful: true}
+          - {award_id: doubtful_second, row_id: 'f:15', own_status: counted, joint_bid: false, value: 9, value_doubtful: true}
       - input: ref('int_award_in_ted')
         rows:
           - {award_id: copy}
+          - {award_id: doubtful_copy}
       - input: ref('int_award_repeated')
         rows:
           - {award_id: listed_again}
@@ -243,6 +250,8 @@ unit_tests:
           - {award_id: shared_second, place: 2, several_winners: true}
           - {award_id: own_first, place: 1, several_winners: false}
           - {award_id: own_second, place: 2, several_winners: false}
+          - {award_id: doubtful_first, place: 1, several_winners: true}
+          - {award_id: doubtful_second, place: 2, several_winners: true}
     expect:
       rows:
         - {award_id: plain, value_status: counted, summable_value: 1, summable_company_value: 1}
@@ -255,6 +264,11 @@ unit_tests:
         - {award_id: shared_second, value_status: same_amount, summable_value: null, summable_company_value: null}
         - {award_id: own_first, value_status: counted, summable_value: 8, summable_company_value: 8}
         - {award_id: own_second, value_status: same_amount, summable_value: null, summable_company_value: null}
+        - {award_id: doubtful, value_status: unconfirmed, summable_value: null, summable_company_value: null}
+        - {award_id: doubtful_ceiling, value_status: framework, summable_value: null, summable_company_value: null}
+        - {award_id: doubtful_copy, value_status: also_in_ted, summable_value: null, summable_company_value: null}
+        - {award_id: doubtful_first, value_status: unconfirmed, summable_value: null, summable_company_value: null}
+        - {award_id: doubtful_second, value_status: same_amount, summable_value: null, summable_company_value: null}
 
   - name: bzp_procedure_repeated_lots
     description: >

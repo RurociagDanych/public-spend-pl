@@ -21,6 +21,8 @@ from public_spend.portal.profiles import buyer, company
 from public_spend.portal.quality import quality
 from public_spend.portal.search import MAX_PAGE, search, search_buyers
 from public_spend.portal.style import CSS
+from public_spend.portal.unconfirmed import PATH as UNCONFIRMED
+from public_spend.portal.unconfirmed import unconfirmed
 from public_spend.privacy import MASKED
 
 MAX_QUERY_STRING = 1000
@@ -153,7 +155,7 @@ class Portal:
             return self._error(400, "Zbyt długie zapytanie", "Skróć wyszukiwane hasło.")
         parameters = parse_qs(query)
         company_id, buyer_id = _COMPANY.fullmatch(path), _BUYER.fullmatch(path)
-        fixed = ("/", NEWEST, "/firmy", "/zamawiajacy", "/dane", "/jakosc")
+        fixed = ("/", NEWEST, UNCONFIRMED, "/firmy", "/zamawiajacy", "/dane", "/jakosc")
         if not (path in fixed or company_id or buyer_id):
             return self._not_found()
         if not self.contractors and (path == "/firmy" or company_id):
@@ -172,6 +174,9 @@ class Portal:
                 title, section, shown = "Najnowsze", NEWEST, {"ted", "bzp"}
                 current = _page_number(parameters, "s", _LIST_PAGES)
                 body = newest(reader, parameters, current, self.today())
+            elif path == UNCONFIRMED:
+                title, section, shown = "Kwoty do weryfikacji", "", {"ted", "bzp"}
+                body = unconfirmed(reader, _page_number(parameters, "s", _LIST_PAGES))
             elif path in ("/firmy", "/zamawiajacy"):
                 if path == "/firmy":
                     title, shown, find = "Spółki", {"krs"}, search

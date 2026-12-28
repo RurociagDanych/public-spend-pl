@@ -1,7 +1,7 @@
 -- One row per notice, tender, lot and winner. Add up summable_value per buyer or month: it is null
--- for a framework agreement, an amount out of range, a contract that a later TED notice lists
--- again and a BZP row that TED also has. Add up summable_company_value per company: it also leaves
--- out joint bids, whose shares are not published.
+-- for a framework agreement, an amount out of range or unconfirmed, a contract that a later TED
+-- notice lists again and a BZP row that TED also has. Add up summable_company_value per company:
+-- it also leaves out joint bids, whose shares are not published.
 select
     award.award_id,
     award.source,
@@ -22,6 +22,7 @@ select
     award.value,
     award.currency,
     award.value_repaired,
+    award.currency_assumed,
     award.summable_value,
     award.summable_company_value,
     award.value_status

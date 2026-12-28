@@ -170,6 +170,11 @@ models:
           price of its chosen offer, which is a lost decimal comma. Always false for TED and for a
           BZP result landed before that price was read and not fetched again since.
         data_tests: [not_null]
+      - name: currency_assumed
+        description: >
+          The BZP notice, published from 2021-01-01 to 2021-06-11, states an amount without a
+          currency, as most of that time do, and currency is PLN by assumption. Always false for TED.
+        data_tests: [not_null]
       - name: summable_value
         description: Amount to add up per buyer or month; null unless value_status is counted.
       - name: summable_company_value
@@ -177,7 +182,9 @@ models:
           Amount to add up per company; also null for a joint bid and for an amount that several
           winners share.
       - name: value_status
-        description: counted, or the reason why the value enters no total.
+        description: >
+          counted, or the reason why the value enters no total. unconfirmed is an amount that may be
+          a known fault of its source, which the notice mostly neither proves nor rules out.
         data_tests:
           - not_null
           - accepted_values:
@@ -191,6 +198,7 @@ models:
                   - repeated
                   - also_in_ted
                   - same_amount
+                  - unconfirmed
 
   - name: buyer
     description: One row per buyer of a TED or BZP award. All masked buyers are one row, masked.
@@ -515,6 +523,11 @@ models:
         description: Sum of the EU parts; null for ted and bzp.
       - name: out_of_range_records
         description: Records left out of the total because the amount is below zero or too large.
+      - name: unconfirmed_records
+        description: Awards left out of the total because their amount is unconfirmed; zero for grants.
+        data_tests: [not_null]
+      - name: unconfirmed_value
+        description: Sum of the amounts of unconfirmed_records; null when there is none.
 
   - name: source_status
     description: One row per source with a landing file, on freshness and row counts.

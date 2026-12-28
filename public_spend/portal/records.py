@@ -16,10 +16,17 @@ def notice_link(source: str, notice_number: str | None) -> object:
     return tag("a", f"Ogłoszenie {source.upper()} {notice_number}", href=url, rel="noreferrer")
 
 
-def award(row: dict, heading: object, *, company: bool, probable: bool = False) -> Html:
+def award(
+    row: dict,
+    heading: object,
+    *,
+    company: bool,
+    probable: bool = False,
+    buyer: object = None,
+) -> Html:
     """One award row, with a status only when its amount is not counted.
 
-    ``company`` words the status for a company total.
+    ``company`` words the status for a company total. ``buyer`` is for a list of several buyers.
     """
     key = text.value_status(row)
     status = None if key == "counted" else text.VALUE_STATUS[key]
@@ -34,11 +41,13 @@ def award(row: dict, heading: object, *, company: bool, probable: bool = False) 
         heading,
         text.money(row["value"], row["currency"]),
         status,
+        buyer,
         f"Opublikowano {text.day(row['published_on'])}",
         row["lot_number"] is not None and f"część {row['lot_number']}",
         row["cpv"] and f"{text.CODE} {row['cpv']}",
         row["joint_bid"] and "oferta wspólna",
         row["value_repaired"] and text.VALUE_REPAIRED,
+        row["currency_assumed"] and text.CURRENCY_ASSUMED,
         notice_link(row["source"], row["notice_number"]),
     )
 

@@ -30,7 +30,7 @@ _TYPED = {
     "procedures lots awarded_lots offer_lots single_offer_lots cancelled_lots no_offer_lots "
     "over_budget_lots without_notice_number notice_not_found without_buyer buyer_without_award "
     "used returned_30 returned_90 failed_procedures test_year forecasts hit_30 returned "
-    "listed parsed kept masked dropped_malformed dropped_pesel dropped_mixed "
+    "unconfirmed_records listed parsed kept masked dropped_malformed dropped_pesel dropped_mixed "
     "dropped_no_legal_form dropped_other errors uncounted_files unreconciled_files out_of_range",
     "double": "value_empty_share party_empty_share cpv_empty_share date_empty_share linked_share "
     "single_offer_share similar_single_offer_share cancelled_share "
@@ -38,11 +38,11 @@ _TYPED = {
     "similar_over_budget_share median_days similar_median_days used_single_offer_share "
     "unused_single_offer_share",
     "decimal(20, 2)": "value eu_amount summable_value total_value total_eu_amount "
-    "summable_eu_amount summable_company_value",
+    "summable_eu_amount summable_company_value unconfirmed_value",
     "date": "registered_on published_on awarded_on concluded_on started_on ended_on month "
     "first_date last_date first_result_on last_result_on cancelled_on return_until first_on_1 "
     "first_on_2 first_on_3 expected_on",
-    "boolean": "joint_bid framework value_repaired",
+    "boolean": "joint_bid framework value_repaired currency_assumed",
 }
 TYPES = {column: kind for kind, columns in _TYPED.items() for column in columns.split()}
 
@@ -140,7 +140,10 @@ def get(app: Portal, path: str, query: str = "", method: str = "GET") -> tuple[i
 
 @pytest.mark.parametrize(
     "path",
-    ["/", "/firmy", "/zamawiajacy", "/dane", "/jakosc", f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"],
+    [
+        *("/", "/firmy", "/zamawiajacy", "/dane", "/jakosc", "/weryfikacja"),
+        *(f"/firmy/{KRS}", f"/zamawiajacy/{BUYER}"),
+    ],
 )
 def test_every_page_is_polish_secured_and_needs_no_script(portal, path):
     status, body, headers = get(portal, path)

@@ -2,7 +2,7 @@
 
 > Purpose: the published tables, the links between them and what enters a total.
 > Audience: reviewers and users of the published data.
-> Last reviewed: 2026-12-27
+> Last reviewed: 2026-12-28
 
 - [Flow](#flow)
 - [Privacy rules](#privacy-rules)
@@ -209,6 +209,23 @@ would be a guess and is not made.
   the repaired value. Any other difference stays as stated, since 6.4 is often a unit price. A
   result landed before 6.4 was read has no `offer_price` and is not repaired until its day is
   fetched again (`--replace`).
+- `currency_assumed`: a BZP result published from 2021-01-01 to 2021-06-11 with an amount and no
+  currency gets PLN: [most results of that time](DATA_SOURCES.md#known-source-faults) state none.
+  Every later rule sees the assumed currency. Fifteen notices stay without one and enter no total;
+  they are listed with the reason in `transform/macros/assumed_currency.sql`. The landing files keep
+  the missing currency.
+- `unconfirmed`: an amount that may be a known source fault, which its notice mostly neither proves
+  nor rules out. True contracts are among them. The rule comes last, so only a row that would be
+  `counted` gets this status:
+  - TED: in PLN, published from 2026-02-24 to 2026-04-30, at least 100,000,000 and a whole number.
+  - BZP: published from 2022-10-01 to 2022-12-31, 90 to 110 times the price of the chosen offer, both
+    included, in one currency, and that price above zero. Exactly 100 times is `value_repaired`
+    instead.
+
+  Such a row has no summable amount and keeps its `value`; `monthly_summary` has their number and sum
+  as `unconfirmed_records` and `unconfirmed_value`. Smaller amounts, those with grosze and other
+  ratios stay in the totals even when wrong. A BZP result without an `offer_price` cannot be tested.
+  A BZP copy of an unconfirmed TED row stays `also_in_ted`, so neither is summed.
 - `framework`: a framework agreement gives a ceiling, not spending, so a row marked as one
   enters no total. BZP rows take the mark of the result notice (field 2.1); that of the contract
   notice is stored but not used yet. A BZP result landed before the mark was read counts as not

@@ -2,7 +2,7 @@
 
 > Purpose: record the publisher, terms and limits of every source before anything is collected.
 > Audience: contributors, reviewers and users of the published data.
-> Last reviewed: 2026-12-22
+> Last reviewed: 2026-12-28
 
 - [Status of the outputs](#status-of-the-outputs)
 - [Attribution](#attribution)
@@ -125,8 +125,15 @@ Biuletyn Zamowien Publicznych, read through the e-Zamowienia API.
   price of the chosen offer (field 6.4, section VI) of the same lot is right: "8098537,77 PLN".
   Correct notices stand on the same days, and 6.4 is often a unit price, so neither the date nor a
   difference alone proves the fault. The parser reads both; the
-  [repair rule](DATA_MODEL.md#rules-for-totals) is `value_repaired`.
-
+  [repair rule](DATA_MODEL.md#rules-for-totals) is `value_repaired`. A value 90 to 110 times that
+  price, but not exactly 100 times, may have the same fault or be right. It is not repaired but left
+  out of the totals as `unconfirmed`.
+- No currency in early 2021: result notices published until 2021-06-11 mostly give the amount
+  without a currency; from March to May 2021 about 120 awards state PLN. All 8,957 original notices
+  with an amount and no currency from 2021-01-01 to that day were read: 7,203 state their estimate
+  in PLN only, 1,740 state none and 14 name another currency. PLN is assumed (`currency_assumed`)
+  except for those 14 and for one whose amount is 1,960 times its own estimate.
+  For the 1,740 nothing in the notice supports the assumption.
 
 ## TED
 
@@ -148,6 +155,10 @@ Tenders Electronic Daily, the supplement to the Official Journal of the European
   issue holds their eForms XML.
 - Limits: the fair usage policy on that page allows 600 notice views or downloads from one IP in
   less than 6 minutes and 700 HTTP requests a minute. This project sends at most one a second.
+- Known fault: some notices published from 2026-02-24 to 2026-04-30 state amounts too high, even 100
+  or 1000 times, and the notice mostly does not tell which. Whole amounts in
+  PLN of at least 100,000,000 from these weeks are left out of the totals as
+  [`unconfirmed`](DATA_MODEL.md#rules-for-totals); smaller wrong ones stay in.
 - Date checked: 2026-12-22.
 
 ## First names

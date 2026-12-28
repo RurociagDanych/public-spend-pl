@@ -19,6 +19,16 @@ with rows as (
         value,
         currency,
         false as value_repaired,
+        false as currency_assumed,
+        -- In these weeks some amounts are too high, even 100 or 1000 times, and the notice mostly
+        -- does not tell which.
+        coalesce(
+            currency = 'PLN'
+            and published_on between date '2026-02-24' and date '2026-04-30'
+            and value >= 100000000
+            and value = trunc(value),
+            false
+        ) as value_doubtful,
         winner_name,
         winner_nip,
         notice_value,
@@ -44,6 +54,8 @@ with rows as (
         value,
         currency,
         value_repaired,
+        currency_assumed,
+        value_doubtful,
         winner_name,
         winner_nip,
         null,
@@ -132,6 +144,8 @@ select
     keyed.value,
     keyed.currency,
     keyed.value_repaired,
+    keyed.currency_assumed,
+    keyed.value_doubtful,
     keyed.notice_value,
     keyed.notice_currency,
     case

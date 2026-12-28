@@ -326,8 +326,33 @@ COMMAS = {
     "day_before": ("1234", "12.34", {"published_on": date(2022, 9, 30)}, "1234", False, "counted"),
     "day_after": ("1234", "12.34", {"published_on": date(2023, 1, 1)}, "1234", False, "counted"),
     "equal": ("55.55", "55.55", {}, "55.55", False, "counted"),
-    "near_miss": ("9999", "100", {}, "9999", False, "counted"),
-    "just_above": ("10001", "100", {}, "10001", False, "counted"),
+    "near_miss": ("9999", "100", {}, "9999", False, "unconfirmed"),
+    "just_above": ("10001", "100", {}, "10001", False, "unconfirmed"),
+    "90_times": ("9000", "100", {}, "9000", False, "unconfirmed"),
+    "110_times": ("11000", "100", {}, "11000", False, "unconfirmed"),
+    "below_90": ("8999.99", "100", {}, "8999.99", False, "counted"),
+    "above_110": ("11000.01", "100", {}, "11000.01", False, "counted"),
+    "doubtful_first_day": (
+        *("9500", "100", {"published_on": date(2022, 10, 1)}, "9500", False, "unconfirmed"),
+    ),
+    "doubtful_last_day": (
+        *("9500", "100", {"published_on": date(2022, 12, 31)}, "9500", False, "unconfirmed"),
+    ),
+    "doubtful_day_before": (
+        *("9500", "100", {"published_on": date(2022, 9, 30)}, "9500", False, "counted"),
+    ),
+    "doubtful_day_after": (
+        *("9500", "100", {"published_on": date(2023, 1, 1)}, "9500", False, "counted"),
+    ),
+    "doubtful_other_currency": (
+        *("9500", "100", {"offer_currency": "EUR"}, "9500", False, "counted"),
+    ),
+    "doubtful_in_euro": (
+        *("9500", "100", {"currency": "EUR", "offer_currency": "EUR"}),
+        *("9500", False, "unconfirmed"),
+    ),
+    "doubtful_framework": ("9500", "100", {"framework": True}, "9500", False, "framework"),
+    "doubtful_zero_price": ("9500", "0", {}, "9500", False, "counted"),
     # The largest amount the privacy filter lets through must not overflow the comparison.
     "largest": ("9" * 14, "9" * 14, {}, "9" * 14, False, "out_of_range"),
     "other_ratio": ("53980996", "5398099.68", {}, "53980996", False, "counted"),
@@ -344,7 +369,95 @@ COMMAS = {
         },
         *("500", True, "also_in_ted"),
     ),
+    # Doubtful, but the contract of TED 201 all the same.
+    "doubtful_in_ted": (
+        *("500", "5.10"),
+        {
+            "buyer": {"name": "Gmina Przykładowa", "nip": nip(70)},
+            "winner": {"name": "Alfa sp. z o.o.", "nip": nip(1)},
+        },
+        *("500", False, "also_in_ted"),
+    ),
 }
+
+SPRING = date(2026, 3, 10)
+# case: (value, other fields, status) of the TED notices from 301 on, all of buyer 77
+SPRING_AMOUNTS = {
+    "at_the_limit": ("100000000", {}, "unconfirmed"),
+    "below": ("99999999", {}, "counted"),
+    "above": ("640000000", {}, "unconfirmed"),
+    "with_grosze": ("100000000.50", {}, "counted"),
+    "day_before": ("200000000", {"published_on": date(2026, 2, 23)}, "counted"),
+    "first_day": ("200000000", {"published_on": date(2026, 2, 24)}, "unconfirmed"),
+    "last_day": ("200000000", {"published_on": date(2026, 4, 30)}, "unconfirmed"),
+    "day_after": ("200000000", {"published_on": date(2026, 5, 1)}, "counted"),
+    "other_currency": ("200000000", {"currency": "EUR"}, "counted"),
+    "framework": ("200000000", {"framework": True}, "framework"),
+}
+
+
+def _spring_amounts() -> list[Record]:
+    """The cases of ``SPRING_AMOUNTS``, a joint bid and one amount of two winners."""
+    alfa, beta = ("Alfa sp. z o.o.", 1), ("Beta sp. z o.o.", 2)
+    shared = {
+        "published_on": SPRING,
+        "buyer": {"name": "Gmina Wiosenna", "nip": nip(77), "country": "POL"},
+    }
+    return [
+        *(
+            row
+            for number, (value, extra, _) in enumerate(SPRING_AMOUNTS.values(), 301)
+            for row in _contract_award(number, [alfa], **shared | {"value": value} | extra)
+        ),
+        *_contract_award(321, [alfa, beta], **shared, value="300000000", tenderers=2),
+        *_contract_award(322, [alfa], **shared, value="150000000"),
+        *_contract_award(322, [beta], **shared, value="150000000", tender_id="TEN-0002"),
+    ]
+
+
+_NO_CURRENCY = date(2021, 6, 11)
+# notice number: (value, other fields, published currency, assumed, status)
+CURRENCIES = {
+    "2021/BZP 00000001/01": ("5", {}, "PLN", True, "counted"),
+    "2021/BZP 00000002/01": (
+        *("5", {"published_on": date(2021, 1, 1)}, "PLN", True, "counted"),
+    ),
+    "2021/BZP 00000003/01": (
+        *("5", {"published_on": date(2021, 6, 12)}, None, False, "no_value"),
+    ),
+    "2020/BZP 00000004/01": (
+        *("5", {"published_on": date(2020, 12, 31)}, None, False, "no_value"),
+    ),
+    "2021/BZP 00000005/01": ("5", {"currency": "EUR"}, "EUR", False, "counted"),
+    "2021/BZP 00000006/01": (None, {}, None, False, "no_value"),
+    "2021/BZP 00000007/01": ("2000000000", {}, "PLN", True, "out_of_range"),
+    # Another estimate, and an amount far from its own estimate.
+    "2021/BZP 00014144/01": ("5", {}, None, False, "no_value"),
+    "2021/BZP 00036328/01": ("5", {}, None, False, "no_value"),
+    # The contract of TED 201.
+    "2021/BZP 00000008/01": (
+        "500",
+        {
+            "buyer": {"name": "Gmina Przykładowa", "nip": nip(70)},
+            "winner": {"name": "Alfa sp. z o.o.", "nip": nip(1)},
+        },
+        *("PLN", True, "also_in_ted"),
+    ),
+}
+
+
+def _without_currency() -> list[Record]:
+    """The cases of ``CURRENCIES``, of buyer 78 unless they say otherwise."""
+    shared = {
+        "published_on": _NO_CURRENCY,
+        "currency": None,
+        "buyer": {"name": "Gmina Bez Waluty", "nip": nip(78)},
+        "winner": {"name": "Nieznana sp. z o.o."},
+    }
+    return [
+        _bzp_copy(0, **shared | {"notice_number": number, "value": value} | extra)
+        for number, (value, extra, *_) in CURRENCIES.items()
+    ]
 
 
 def _comma(number: int, value: str | None, price: str | None, **extra) -> Record:
@@ -379,6 +492,9 @@ def _lost_commas() -> list[Record]:
         # Published again with the right value.
         _comma(202, "666", "6.66", **again),
         _comma(203, "6.66", "6.66", **again),
+        # A doubtful joint bid.
+        _comma(204, "9500", "100", **joint),
+        _comma(204, None, None, **joint, currency=None, winner={"name": "Druga sp. z o.o."}),
     ]
 
 
@@ -443,6 +559,7 @@ def data_dir(tmp_path_factory):
         *_stated(212, [alfa, beta], "15", total="30"),
         *_stated(213, [("Anna Testowa", 1), ("Jan Testowy", 2)], "16", total="99"),
         *_stated(214, [alfa, beta], "17", total="34", currency="EUR"),
+        *_spring_amounts(),
     ]
     _land(path, Source.TED, Partition.of_day(DAY), [*awards, *contracts, awards[0]])
     _land(path, Source.TED, Partition.of_day(date(2026, 1, 6)), [])
@@ -478,6 +595,7 @@ def data_dir(tmp_path_factory):
             *_recurring(),
             *(notice, award, *copies, *masked, Drop(Source.BZP, Reason.MALFORMED)),
             *_lost_commas(),
+            *_without_currency(),
             # Two notices listed, one unreadable; the other files have no source count.
             *(
                 privacy.bzp_counter({"counter": name, "count": count})
@@ -745,7 +863,63 @@ def test_a_repaired_value_stays_in_its_lot_and_row_and_marks_a_repeated_result(d
         ("2022/BZP 00000201", 1, Decimal("9.99"), True, "counted"),
         ("2022/BZP 00000201", 1, None, False, "joint_partner"),
         ("2022/BZP 00000203", 1, Decimal("6.66"), False, "counted"),
+        ("2022/BZP 00000204", 1, Decimal(9500), False, "unconfirmed"),
+        ("2022/BZP 00000204", 1, None, False, "joint_partner"),
     ]
+
+
+def test_a_large_whole_amount_of_spring_2026_in_ted_is_unconfirmed(data_dir):
+    query = (
+        "select notice_number, value, value_status, summable_value, summable_company_value "
+        f"from award where buyer_id = 'nip:{nip(77)}' and notice_number < '320-2026'"
+    )
+    found = {number: rest for number, *rest in _published(data_dir, query)}
+    assert len(found) == len(SPRING_AMOUNTS)
+    for number, (case, (value, _, status)) in enumerate(SPRING_AMOUNTS.items(), 301):
+        summed = Decimal(value) if status == "counted" else None
+        assert found[f"{number}-2026"] == [Decimal(value), status, summed, summed], case
+
+
+def test_an_unconfirmed_amount_of_several_rows_waits_once(data_dir):
+    query = (
+        "select notice_number, value_status, summable_value, summable_company_value from award "
+        "where notice_number in ('321-2026', '322-2026') order by all"
+    )
+    assert _published(data_dir, query) == [
+        ("321-2026", "joint_partner", None, None),
+        ("321-2026", "unconfirmed", None, None),
+        ("322-2026", "same_amount", None, None),
+        ("322-2026", "unconfirmed", None, None),
+    ]
+
+
+def test_months_hold_the_unconfirmed_amounts_beside_the_total(data_dir):
+    query = (
+        "select month, total_value, unconfirmed_records, unconfirmed_value from monthly_summary "
+        "where source = 'ted' and currency = 'PLN' and month > date '2026-01-01' order by month"
+    )
+    million = Decimal(10**6)
+    assert _published(data_dir, query) == [
+        (date(2026, 2, 1), 200 * million, 1, 200 * million),
+        (date(2026, 3, 1), Decimal("199999999.50"), 4, 1190 * million),
+        (date(2026, 4, 1), None, 1, 200 * million),
+        (date(2026, 5, 1), 200 * million, 0, None),
+    ]
+    query = (
+        "select currency, unconfirmed_records, unconfirmed_value from monthly_summary "
+        "where source = 'bzp' and month = date '2022-11-01' order by currency"
+    )
+    assert _published(data_dir, query) == [("EUR", 1, 9500), ("PLN", 5, 49500), (None, 0, None)]
+
+
+def test_a_missing_currency_is_assumed_only_in_early_2021(data_dir):
+    query = (
+        "select notice_number, currency, currency_assumed, value_status from award "
+        "where notice_number < '2022' and source = 'bzp'"
+    )
+    found = {number: tuple(rest) for number, *rest in _published(data_dir, query)}
+    assert found == {number: tuple(case[2:]) for number, case in CURRENCIES.items()}
+    assert _published(data_dir, "select count(*) from award where currency_assumed") == [(4,)]
 
 
 def test_one_amount_of_several_named_winners_of_a_ted_lot_is_summed_once(data_dir):
@@ -808,8 +982,8 @@ def test_buyer_and_company_totals(data_dir):
         "select buyer.awards, sum(summable_value)::int from award join buyer using (buyer_id) "
         f"where buyer.nip = '{nip(70)}' group by all"
     )
-    # The marked and the repaired BZP copy are awards of the buyer, but add nothing to the sum.
-    assert _published(data_dir, query) == [(28, 1514)]
+    # The BZP copies of TED 201 and the marked one are awards of the buyer, but add nothing to it.
+    assert _published(data_dir, query) == [(30, 1514)]
     query = (
         "select awards_won, grants_received, sum(summable_company_value)::int from company "
         f"join award on winner_krs = krs where krs = '{krs(1)}' and buyer_id = 'nip:{nip(70)}' "
@@ -839,7 +1013,7 @@ def test_grants_and_months_leave_out_amounts_out_of_range(data_dir):
     ]
     query = (
         "select source, total_value::int, out_of_range_records from monthly_summary "
-        "where currency = 'PLN' and month >= date '2026-01-01' order by all"
+        "where currency = 'PLN' and month = date '2026-01-01' order by all"
     )
     assert _published(data_dir, query) == [
         ("bzp", 587, 0),

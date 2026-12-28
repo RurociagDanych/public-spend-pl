@@ -15,6 +15,18 @@ with marked as (
     left join {{ ref('int_award_in_ted') }} as in_ted using (award_id)
     left join {{ ref('int_award_repeated') }} as repeated using (award_id)
     left join {{ ref('int_award_same_amount') }} as same_amount using (award_id)
+),
+
+-- Last of all rules: only an amount that would be summed can wait for a confirmation.
+judged as (
+    select
+        * replace (
+            case
+                when value_status = 'counted' and value_doubtful then 'unconfirmed'
+                else value_status
+            end as value_status
+        )
+    from marked
 )
 
 select
@@ -37,8 +49,9 @@ select
     value,
     currency,
     value_repaired,
+    currency_assumed,
     case when value_status = 'counted' then value end as summable_value,
     case when value_status = 'counted' and not joint_bid and not several_winners then value end
         as summable_company_value,
     value_status
-from marked
+from judged

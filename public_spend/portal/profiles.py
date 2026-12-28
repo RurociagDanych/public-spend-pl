@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import date
 from urllib.parse import quote
 
-from public_spend.portal import layout, outcomes, purchases, records, returns, text
+from public_spend.portal import layout, outcomes, purchases, records, returns, text, unconfirmed
 from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
@@ -36,7 +36,8 @@ def _purchases(reader: Reader, buyer_id: str, limit: int, offset: int) -> list[d
     """One page of the awards of a buyer, newest first, without a column on the contractor."""
     return reader.rows(
         "select source, notice_number, lot_number, cpv, published_on, joint_bid, value, currency, "
-        f"value_repaired, value_status from award where buyer_id = ?{_ORDER} limit ? offset ?",
+        "value_repaired, currency_assumed, value_status "
+        f"from award where buyer_id = ?{_ORDER} limit ? offset ?",
         buyer_id,
         limit,
         offset,
@@ -295,9 +296,23 @@ def _card(row: dict) -> Html:
         row["source"],
         text.short_money(row["value"], row["currency"]),
         over and f"bez {text.number(over)} {noun} powyżej limitu",
+        unconfirmed.link(row["unconfirmed"], row["currency"]),
         in_sum,
         f"Ogłoszenia: {text.day(row['first'])} - {text.day(row['last'])}",
     )
+
+
+def _unconfirmed_only(totals: list[dict]) -> list[Html]:
+    """The amounts that wait in a source and currency without a card."""
+    return [
+        tag(
+            "p",
+            f"{text.SOURCES[row['source']]}. ",
+            unconfirmed.link(row["unconfirmed"], row["currency"]),
+        )
+        for row in totals
+        if not row["counted"] and row["unconfirmed"] is not None
+    ]
 
 
 def _same_name(reader: Reader, found: dict) -> Html | None:
@@ -360,6 +375,7 @@ def buyer(
         "select source, currency, count(*) as records, sum(summable_value) as value, "
         "count(summable_value) as counted, "
         "count(*) filter (value_status = 'out_of_range') as over_limit, "
+        "sum(value) filter (value_status = 'unconfirmed') as unconfirmed, "
         "min(published_on) filter (summable_value is not null) as first, "
         "max(published_on) filter (summable_value is not null) as last "
         "from award where buyer_id = ? "
@@ -420,6 +436,7 @@ def buyer(
             tag("h2", "Udzielone zamówienia", id="u"),
             figures and tag("div", figures, class_="totals"),
             _uncounted(totals),
+            _unconfirmed_only(totals),
             _left_out(reader, buyer_id, count),
             layout.masked_group(masked),
             layout.sum_notes(),

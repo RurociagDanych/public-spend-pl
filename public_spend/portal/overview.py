@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from urllib.parse import quote
 
-from public_spend.portal import layout, text
+from public_spend.portal import layout, text, unconfirmed
 from public_spend.portal.chart import AMOUNTS, amounts, bars
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
@@ -42,6 +42,7 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
         for row in reader.rows(
             "select source, sum(total_value) filter (currency = 'PLN') as value, "
             "sum(total_eu_amount) filter (currency = 'PLN') as eu, "
+            "sum(unconfirmed_value) filter (currency = 'PLN') as unconfirmed, "
             "sum(records) as records, "
             "coalesce(sum(counted_records) filter (currency = 'PLN'), 0) as counted "
             "from monthly_summary group by source"
@@ -70,6 +71,7 @@ def overview(reader: Reader, today: date, contractors: bool) -> Html:
                 row["records"],
                 *(("projektu", "projektów") if source == "eu_funds" else ()),
             ),
+            unconfirmed.link(row["unconfirmed"]),
             source == "eu_funds" and f"w tym z UE: {text.short_money(row['eu'])}",
         )
         for source in sources
@@ -116,12 +118,15 @@ def _period(source: str, span: dict | None) -> str | None:
 
 def _months(reader: Reader, today: date) -> Html:
     values: dict[str, dict[date, object]] = {}
+    waiting = set()
     for row in reader.rows(
-        "select source, month, total_value from monthly_summary "
+        "select source, month, total_value, unconfirmed_value from monthly_summary "
         "where source in ('ted', 'bzp') and currency = 'PLN' and month <= ?",
         today,
     ):
         values.setdefault(row["source"], {})[row["month"]] = row["total_value"]
+        if row["unconfirmed_value"] is not None:
+            waiting.add(row["month"])
     months = _range([month for found in values.values() for month in found])
     # A source that stopped before the range has no chart; the warning at the top names it.
     drawn = [
@@ -138,6 +143,7 @@ def _months(reader: Reader, today: date) -> Html:
             "p",
             "Według daty publikacji ogłoszenia. Skrajne miesiące mogą być niepełne; brak słupka "
             "to brak danych. Każdy wykres ma własną skalę pionową.",
+            not waiting.isdisjoint(months) and " Bez kwot, które czekają na weryfikację.",
             class_="detail",
         ),
         tag("div", charts, class_="charts") if charts else layout.empty("Brak miesięcy."),

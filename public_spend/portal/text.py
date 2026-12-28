@@ -77,10 +77,26 @@ VALUE_STATUS = {
     "repeated": "powtórzone w nowszym ogłoszeniu, poza sumą",
     "also_in_ted": "ta sama umowa w TED, poza sumą",
     "same_amount": "ta sama kwota części przy innej umowie, poza sumą",
+    "unconfirmed": "czeka na weryfikację, poza sumą",
     "no_value": "brak kwoty",
     "no_currency": "brak waluty, poza sumą",
 }
 VALUE_REPAIRED = "cena wybranej oferty; ogłoszenie podaje inną kwotę, pewnie bez przecinka"
+CURRENCY_ASSUMED = "waluta przyjęta: wyniki z tego okresu zwykle jej nie podają"
+# Why an amount is unconfirmed, one rule per line; the dates and limits are those of the marts.
+UNCONFIRMED_NOTES = (
+    "W TED część kwot z ogłoszeń od 24 lutego do 30 kwietnia 2026 r. jest zawyżona, nawet 100 lub "
+    "1000 razy, a z ogłoszenia zwykle nie wynika, które. Dlatego kwota z tego okresu, która wynosi "
+    "co najmniej 100 mln zł i nie ma groszy, czeka na weryfikację i nie wchodzi do sum.",
+    "W BZP część kwot z ogłoszeń od 1 października do 31 grudnia 2022 r. straciła przecinek. Gdy "
+    "wartość umowy to od 90 do 110 razy cena wybranej oferty w tej samej walucie, ale nie równo "
+    "100 razy, nie wiemy, czy to ten błąd. Taka kwota też czeka na weryfikację i nie wchodzi "
+    "do sum.",
+)
+UNCONFIRMED_CAVEAT = (
+    "Są wśród nich także prawdziwe umowy na takie kwoty. Nie twierdzimy, że zamawiający popełnił "
+    "błąd."
+)
 COMPANY_STATUS = {
     "active": "aktywna",
     "liquidation": "w likwidacji",

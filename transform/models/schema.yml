@@ -4,7 +4,8 @@ models:
   - name: stg_bzp_award
     description: >
       BZP results, one row per winner and lot; superseded marks a repeated result, value_repaired an
-      amount whose lost decimal comma was put back.
+      amount whose lost decimal comma was put back, value_doubtful one that may have lost it and
+      currency_assumed one published without a currency and taken as PLN.
   - name: stg_bzp_contract_notice
     description: BZP contract notices, one row per notice number with its version.
   - name: stg_ted_award

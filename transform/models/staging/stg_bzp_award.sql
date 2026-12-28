@@ -32,19 +32,38 @@ select
 from awards
 ),
 
+assumed as (
+    select * replace (case when currency_assumed then 'PLN' else currency end as currency)
+    from (
+        select
+            *,
+            {{ lacks_only_currency('notice_number', 'published_on', 'value', 'currency') }}
+                as currency_assumed
+        from staged
+    )
+),
+
 -- In autumn 2022 many notices lost the decimal comma of the contract value. Correct ones stand on
--- the same days, so only exactly 100 times the price of the chosen offer proves the loss.
+-- the same days, so only exactly 100 times the price of the chosen offer proves the loss. A value
+-- near that is doubtful: the comma may be lost and the price not be that of the whole contract.
 compared as (
     select
-        *,
+        * exclude (comparable),
+        coalesce(comparable and value = offer_price * 100, false) as value_repaired,
         coalesce(
+            comparable
+            and value <> offer_price * 100
+            and value between offer_price * 90 and offer_price * 110,
+            false
+        ) as value_doubtful
+    from (
+        select
+            *,
             published_on between date '2022-10-01' and date '2022-12-31'
             and currency = offer_currency
-            and offer_price > 0
-            and value = offer_price * 100,
-            false
-        ) as value_repaired
-    from staged
+            and offer_price > 0 as comparable
+        from assumed
+    )
 ),
 
 repaired as (
