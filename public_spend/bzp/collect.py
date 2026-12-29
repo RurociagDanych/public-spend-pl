@@ -1,10 +1,11 @@
-"""Fetch the contract and result notices of one publication day into filtered items.
+"""Fetch the contract, result and change notices of one publication day into filtered items.
 
 A day is complete only when the notices listed per type are as many as ``notice/stats`` counts
 and all of them were published on that day, which the service cuts in UTC. A day window is
 sent without a UTC offset: ``stats`` misreads an offset.
-Contract notices are kept as first published; later changes, such as a moved deadline, are
-published as notices of another type, which is not read.
+A contract notice is landed as the service gives it on the day of the fetch: the service changes
+its deadline for offers silently. A later move is read from the notice of the change, a type of its
+own that is listed from ``CHANGES_FROM`` on. Changes of anything else are counted and not landed.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from collections.abc import Callable, Container, Iterable, Iterator
 from datetime import UTC, date, datetime, timedelta
 
 from public_spend import privacy
+from public_spend.bzp.change import parse_change
 from public_spend.bzp.contract import parse_contract
 from public_spend.bzp.party import buyer
 from public_spend.bzp.result import Result, Unreadable, parse_result
@@ -25,6 +27,10 @@ from public_spend.privacy import Drop, Record
 URL = "https://ezamowienia.gov.pl/mo-board/api/v1/notice"
 CONTRACT = "ContractNotice"
 RESULT = "TenderResultNotice"
+CHANGE = "NoticeUpdateNotice"
+# Moves published earlier are not read: a contract notice fetched since then already holds them. One
+# fetched before must be fetched again, or its deadline can be an old one.
+CHANGES_FROM = date(2026, 12, 1)
 HISTORY_DAYS = 365
 PAGE_SIZE = 100
 _MAX_PAGES = 200
@@ -73,8 +79,9 @@ def list_notices(client: Client, day: date, notice_type: str) -> list[dict]:
 
 
 def count_notices(client: Client, first: date, last: date) -> int:
-    """How many notices of the read types BZP counts from ``first`` to ``last``, both included.
+    """How many contract and result notices BZP counts from ``first`` to ``last``, both included.
 
+    Changes are left out, as in the counter ``listed_notices``: older days were landed without them.
     The recorded excess of the days in ``KNOWN_COUNT_ERRORS`` is taken off.
     """
     window = _window(first) | {"PublicationDateTo": _window(last)["PublicationDateTo"]}
@@ -88,15 +95,16 @@ def _excess(day: date) -> int:
 
 
 def day_notices(client: Client, day: date) -> list[dict]:
-    """Every notice of both types published on ``day``, as the service gave it.
+    """Every notice of the read types published on ``day``, as the service gave it.
 
     Each is ``{"type", "counted", "notice"}``. ``counted`` is how many of the type the statistics
     state, so that a stored day gives the same ``source_count_excess`` as the fetched one.
     Raises ``Incomplete`` when two listings differ from the statistics other than as recorded in
     ``KNOWN_COUNT_ERRORS``, or on a notice of another day.
     """
+    kinds = (RESULT, CONTRACT, CHANGE) if day >= CHANGES_FROM else (RESULT, CONTRACT)
     for _ in range(2):
-        listed = {kind: list_notices(client, day, kind) for kind in (RESULT, CONTRACT)}
+        listed = {kind: list_notices(client, day, kind) for kind in kinds}
         rows = json.loads(client.get(f"{URL}/stats", _window(day), isolated=True))
         counted = {row["noticeType"]: row["numberOfNotices"] for row in rows}
         if any(_published(n) != day for notices in listed.values() for n in notices):
@@ -135,6 +143,21 @@ def _contract(notice: dict, counts: Counter, known_ids: Container[str]) -> Itera
             period = lot["period"]
             counts["unknown_period"] += bool(period) and not (period["unit"] or period["to"])
             counts["unknown_criterion"] += sum(c["kind"] == "unknown" for c in lot["criteria"])
+    yield item
+
+
+def _change(notice: dict, counts: Counter) -> Iterator[Record | Drop]:
+    counts["change_notices"] += 1
+    try:
+        parsed = parse_change(notice)
+    except Exception:
+        # The message could quote the notice.
+        counts["unread_deadline_change"] += 1
+        return
+    if parsed is None:
+        return
+    item = privacy.bzp_deadline_change(parsed)
+    counts["unread_deadline_change"] += isinstance(item, Drop)
     yield item
 
 
@@ -201,18 +224,22 @@ def collect(
 
     ``notices`` gives what ``day_notices`` does, from the network or from a stored file.
     """
-    listed: dict[str, list[dict]] = {CONTRACT: [], RESULT: []}
+    listed: dict[str, list[dict]] = {CONTRACT: [], RESULT: [], CHANGE: []}
     counted: dict[str, int] = {}
     for original in notices(client, partition.day):
         listed[original["type"]].append(original["notice"])
         counted[original["type"]] = original["counted"]
-    found = sum(map(len, listed.values()))
-    counts: Counter[str] = Counter(source_count_excess=sum(counted.values()) - found)
+    excess = sum(counted.values()) - sum(map(len, listed.values()))
+    counts: Counter[str] = Counter(source_count_excess=excess)
+    # The changes have a counter of their own, see ``count_notices``.
+    found = len(listed[CONTRACT]) + len(listed[RESULT])
     yield privacy.bzp_counter({"counter": "listed_notices", "count": found})
     for notice in listed[CONTRACT]:
         yield from _contract(notice, counts, known_ids)
     for notice in listed[RESULT]:
         yield from _result(notice, counts, known_ids)
+    for notice in listed[CHANGE]:
+        yield from _change(notice, counts)
     for name, number in sorted(counts.items()):
         if number:
             yield privacy.bzp_counter({"counter": name, "count": number})

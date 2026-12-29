@@ -2,7 +2,7 @@
 
 > Purpose: the published tables, the links between them and what enters a total.
 > Audience: reviewers and users of the published data.
-> Last reviewed: 2026-12-28
+> Last reviewed: 2026-12-29
 
 - [Flow](#flow)
 - [Privacy rules](#privacy-rules)
@@ -13,6 +13,7 @@
 - [Seat of a buyer](#seat-of-a-buyer)
 - [Buyer outcomes](#buyer-outcomes)
 - [Returns of failed procedures](#returns-of-failed-procedures)
+- [Open tenders](#open-tenders)
 - [Yearly purchases](#yearly-purchases)
 - [Links to companies](#links-to-companies)
 
@@ -32,6 +33,7 @@ erDiagram
     buyer ||--o| buyer_outcome : "buyer_id"
     buyer ||--o| buyer_return : "buyer_id"
     buyer ||--o{ open_return : "buyer_id"
+    buyer |o--o{ open_tender : "buyer_id"
     buyer ||--o{ purchase_calendar : "buyer_id"
 ```
 
@@ -69,6 +71,11 @@ is not personal data. This is the project's reading, not legal advice.
 - A general or limited partnership that lists its partners before or after its legal form is one
   entity and is stored in full.
 - Contact data, addresses and long numbers inside a name are cut off with all that follows them.
+- The title of a BZP contract notice is the only free text that is stored. It is left empty when the
+  search for a first name and surname finds a person in it, inflected or not, or when it holds an
+  e-mail address, a phone number or a PESEL, or is longer than 300 characters. A patron after "im." is
+  no person here either. The wider searches for unproven parties are not used on titles. About 3% of
+  titles have a person found in them, nearly always a street or a patron by mistake.
 - A known number counts only when every NIP and REGON given is known. It does not override a
   person's name, sole trader or civil partnership wording, or a second party in the name.
 - A masked party is linked to no company, has no page, and is in no search or ranking. Its values
@@ -94,6 +101,12 @@ is not personal data. This is the project's reading, not legal advice.
 - **Trust in the source.** A person joined to a company name before its legal form is kept, and so is
   a sole trader whose name opens like an institution or whom the publisher calls a public body, when
   no first name in the nominative gives it away.
+- **Titles.** The title of an open tender can hold a name that the search misses: a surname alone, also
+  after "Pan" or "Pani", a glued or misspelled first name, two initials before a surname or one after
+  a name, a look-alike letter of another alphabet, some cases such as "Janowi", and an inflected name
+  or an initial anywhere after "im.". An e-mail address or phone number in an
+  unusual spelling can pass too. The same title is in the official notice anyway. The published table
+  drops it when the deadline has passed; the internal landing files keep it.
 - **Over-masking.** A trade name that looks like a person's is masked: about 11% of the names of
   registered companies would be without their legal form.
 - **Unproven companies.** A company written without its legal form is stored without numbers unless
@@ -125,6 +138,7 @@ column list is in `public_spend/marts/publish.py`. A full build reads all landin
 | `return_rate` | reason why BZP procedures ended: how many there were and how many were announced again ([rules](#returns-of-failed-procedures)) |
 | `buyer_return` | buyer with settled failed procedures: how many, and how many were announced again |
 | `open_return` | failed procedure that may still be announced again |
+| `open_tender` | BZP tender whose deadline for offers has not passed ([rules](#open-tenders)) |
 | `purchase_calendar` | buyer and CPV class bought every year around the same day, with the day to expect next ([rules](#yearly-purchases)) |
 | `calendar_accuracy` | past year: how often the rule of `purchase_calendar` would have been right |
 | `grant` | project of the newest EU Funds lists |
@@ -327,8 +341,8 @@ seat, not where the work is done.
 ## Buyer outcomes
 
 `buyer_outcome` says how the BZP procedures of a buyer ended. Lot results and procedures stay
-internal: only sums are published, with one approved exception, the table
-[`open_return`](#returns-of-failed-procedures).
+internal: only sums are published, with two approved exceptions, the tables
+[`open_return`](#returns-of-failed-procedures) and [`open_tender`](#open-tenders).
 
 - A procedure is a contract notice that a lot result names, matched by the number without its
   version. Buyer, order type and CPV division come from the newest version of the notice, the day of
@@ -383,10 +397,40 @@ in the same window, of buyers with a NIP.
   with a row in `buyer`. One without a CPV code stays until its 90 days are over, since its return
   cannot be found.
 
-`open_return` is the ONE approved exception to publishing lot results as sums only. Its columns are
+`open_return` is one of the two approved exceptions to publishing lot results as sums only. Its columns are
 the number of the contract notice, the buyer and its voivodeship, the CPV code, the day and reason of
 the failure and the end of the wait. It holds no contractor, no lot and no number of offers. Another column, or another
 table with a row per procedure, needs a new approval of the owner.
+
+## Open tenders
+
+`open_tender` has one row per BZP contract notice, without its version, whose current deadline for
+offers is not before the newest publication day in the data. It is the second approved exception to
+publishing procedures as sums only.
+
+- Its columns are the notice number, the buyer id, name, town and voivodeship, the CPV code, the
+  title, the number of lots, the estimate and its currency, the day of announcement, the day and time
+  of the deadline and the day on which it was last moved. It holds no contractor, no result of a lot
+  and no number of offers. Another column needs a new approval of the owner.
+- The current deadline is that of the newest [notice of a change](DATA_SOURCES.md#moved-deadlines),
+  else the landed one. The landed one holds every move up to the day of the fetch, so a change can be
+  older than it. The two cannot be told apart, and the newest change is right in both cases. A move
+  that is not landed, because its day is missing or [landed before moves were read](OPERATIONS.md#bzp)
+  or its notice is unreadable, can leave an older deadline in the table; with an earlier move landed,
+  even when the contract notice was fetched after it. `missing_days` of `source_status` shows only
+  the first of these.
+- Times are those of Warsaw. The day of the last move is known only for changes published from
+  2026-12-01 on.
+- The content is that of the newest version of the notice, the day of announcement that of the first.
+- `buyer_id` is empty when the notice gives no NIP or the buyer has no row in `buyer`, which holds
+  buyers with an award only. The name is that of the notice, and so are town and voivodeship when it
+  gives them; else they are those of `buyer`.
+- Left out are tenders with a masked buyer and those whose every lot is awarded or cancelled. One with
+  some lots cancelled, or with an unresolved lot, stays.
+- The title follows the [privacy rules](#privacy-rules) and is published only while the tender is
+  open.
+- A notice landed before titles and hours were read has neither until its day is fetched again or
+  rebuilt from [kept originals](OPERATIONS.md#original-notices).
 
 ## Yearly purchases
 

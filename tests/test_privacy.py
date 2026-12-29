@@ -370,6 +370,11 @@ INPUTS = {
         "published_on": "2026-12-01",
         "buyer": party(),
     },
+    privacy.bzp_deadline_change: {
+        "changed_notice_number": NUMBER,
+        "published_at": "2026-12-01T09:00:00.5",
+        "offer_deadline_at": "2026-12-22T10:00:00",
+    },
     privacy.bzp_award: lot(party()),
     privacy.bzp_lot_outcome: lot(party()),
     privacy.ted_award: lot(party()) | {"publication_number": "1-2026"},
@@ -383,6 +388,55 @@ def test_award_keeps_normalised_allowlisted_values():
     assert record.fields["value"] == Decimal("123.45")
     assert record.fields["published_on"] == date(2026, 12, 1)
     assert set(record.fields) == ALLOWED[Source.BZP, "award"]
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Remont dachu szkoły podstawowej w Testowie",
+        "Przebudowa szkoły im. Jana Testowego",
+        # Dates, case numbers, CPV codes and amounts are no phone numbers.
+        "Dostawa energii 01.01.2027-31.12.2027",
+        "Dostawa energii w latach 2027-2028, ZP.271.12.2026",
+        "Usługi sprzątania 90910000-9, etap 2",
+    ],
+)
+def test_a_title_without_a_person_or_contact_data_is_kept(title):
+    record = privacy.bzp_notice(INPUTS[privacy.bzp_notice] | {"title": title})
+    assert record.fields["title"] == title
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Remont dachu: Anna Testowa",
+        "Usługi opieki dla Anny Testowej",
+        "Remont dachu, osoba" + "@" + "example.com",
+        "Remont dachu, 000 111 222",
+        "Remont dachu, 000111222",
+        "Remont dachu, (00) 111 22 33",
+        "Remont dachu, 000-11-22-33",
+        "Remont dachu, +48 000\u00a0111\u2013222",
+        "Remont dachu, tel. 111 22 33",
+        f"Remont dachu {PESEL}",
+        "Remont dachu " * 30,
+        "Remont\x00dachu",
+        " ",
+        7,
+        None,
+    ],
+)
+def test_a_title_that_may_name_a_person_or_holds_contact_data_is_not_stored(title):
+    record = privacy.bzp_notice(INPUTS[privacy.bzp_notice] | {"title": title})
+    assert record.fields["title"] is None
+
+
+@pytest.mark.parametrize(
+    "value", ["2026-12-22", "2026-12-22T10:00:00Z", "2026-02-30T10:00:00", PERSON, 7, None]
+)
+def test_a_moved_deadline_needs_a_day_and_time_without_an_offset(value):
+    parsed = INPUTS[privacy.bzp_deadline_change] | {"offer_deadline_at": value}
+    assert privacy.bzp_deadline_change(parsed) == Drop(Source.BZP, Reason.MALFORMED)
 
 
 @pytest.mark.parametrize("build", [privacy.bzp_award, privacy.bzp_notice])
@@ -542,7 +596,10 @@ def test_no_output_holds_a_key_outside_the_allowlist():
             if isinstance(result, Record):
                 records += 1
                 assert set(result.fields) == ALLOWED[result.source, result.kind]
-                assert not {"title", "email"} & set(result.fields)
+                assert "email" not in result.fields
+                # Only a contract notice has a title, and none that names a person.
+                assert result.fields.get("title") in (None, NUMBER, COMPANY, "1", "cancelled",
+                                                      "2026-12-01")  # fmt: skip
     assert records > 100
 
 

@@ -8,6 +8,15 @@ models:
       currency_assumed one published without a currency and taken as PLN.
   - name: stg_bzp_contract_notice
     description: BZP contract notices, one row per notice number with its version.
+  - name: stg_bzp_deadline_change
+    description: Moved deadlines for offers of BZP contract notices, one row per notice of a change.
+    columns:
+      - name: changed_notice_number
+        data_tests: [not_null]
+      - name: published_at
+        data_tests: [not_null]
+      - name: offer_deadline_at
+        data_tests: [not_null]
   - name: stg_ted_award
     description: TED results, one row per winner and lot; superseded marks a corrected notice.
   - name: stg_eu_funds_project

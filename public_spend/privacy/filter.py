@@ -167,6 +167,8 @@ def bzp_notice(parsed: Mapping, known_ids: Container[str]) -> Record:
         "buyer_type": values.procedure_type,
         "lot_count": values.count,
         "offer_deadline": values.iso_date,
+        "offer_deadline_at": values.clock_time,
+        "title": values.title,
         "deposit_required": values.flag,
         "performance_bond_required": values.flag,
         "variants_allowed": values.flag,
@@ -178,6 +180,17 @@ def bzp_notice(parsed: Mapping, known_ids: Container[str]) -> Record:
     fields |= contract_parts(parsed)
     fields |= _party(parsed.get("buyer"), "buyer", known_ids)
     return seal(Source.BZP, "contract_notice", fields)
+
+
+@_guarded(Source.BZP)
+def bzp_deadline_change(parsed: Mapping, known_ids: Container[str]) -> Record:
+    """The moved deadline for offers of a BZP contract notice; both times are those of Warsaw."""
+    rules = {
+        "changed_notice_number": values.bzp_notice_number,
+        "published_at": values.clock_time,
+        "offer_deadline_at": values.clock_time,
+    }
+    return seal(Source.BZP, "deadline_change", _read(parsed, rules, tuple(rules)))
 
 
 @_guarded(Source.BZP)

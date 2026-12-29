@@ -1,0 +1,92 @@
+version: 2
+
+# Which tenders are open and until when, see docs/DATA_MODEL.md. A row states only the columns its
+# case needs; the others are null.
+unit_tests:
+  - name: open_tender_takes_the_newest_deadline
+    description: >
+      The newest change decides, also when it is earlier than the landed deadline. The newest
+      publication day is 2026-12-28, that of a result; a deadline on that day is still open.
+    model: open_tender
+    given:
+      - input: ref('int_bzp_notice')
+        rows:
+          - {notice_key: 2026/BZP 00000001, notice_number: 2026/BZP 00000001/01, announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000002, notice_number: 2026/BZP 00000002/01, announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000003, notice_number: 2026/BZP 00000003/01, announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000004, notice_number: 2026/BZP 00000004/01, announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000005, notice_number: 2026/BZP 00000005/01, announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000006, notice_number: 2026/BZP 00000006/01, announced_on: 2026-12-01}
+      - input: ref('stg_bzp_contract_notice')
+        rows:
+          # Not moved, and landed before the hour was read.
+          - {notice_number: 2026/BZP 00000001/01, buyer_name: Gmina Testowa, lot_count: 1, published_on: 2026-12-01, offer_deadline: 2026-12-28}
+          - {notice_number: 2026/BZP 00000002/01, buyer_name: Gmina Testowa, lot_count: 1, published_on: 2026-12-01, offer_deadline: 2026-12-27, offer_deadline_at: '2026-12-27 10:00:00'}
+          # Moved past the newest day, twice, and before it.
+          - {notice_number: 2026/BZP 00000003/01, buyer_name: Gmina Testowa, lot_count: 1, published_on: 2026-12-01, offer_deadline: 2026-12-10, offer_deadline_at: '2026-12-10 10:00:00'}
+          - {notice_number: 2026/BZP 00000004/01, buyer_name: Gmina Testowa, lot_count: 1, published_on: 2026-12-01, offer_deadline: 2027-01-20, offer_deadline_at: '2027-01-20 10:00:00'}
+          - {notice_number: 2026/BZP 00000005/01, buyer_name: Gmina Testowa, lot_count: 1, published_on: 2026-12-01, offer_deadline: 2027-01-20, offer_deadline_at: '2027-01-20 10:00:00'}
+          # No deadline at all.
+          - {notice_number: 2026/BZP 00000006/01, buyer_name: Gmina Testowa, lot_count: 1, published_on: 2026-12-01}
+      - input: ref('stg_bzp_deadline_change')
+        rows:
+          - {changed_notice_number: 2026/BZP 00000003, published_at: '2026-12-08 09:00:00', offer_deadline_at: '2027-01-05 10:00:00'}
+          - {changed_notice_number: 2026/BZP 00000004, published_at: '2026-12-08 09:00:00', offer_deadline_at: '2027-01-20 10:00:00'}
+          - {changed_notice_number: 2026/BZP 00000004, published_at: '2026-12-08 15:00:00', offer_deadline_at: '2027-01-04 00:00:00'}
+          - {changed_notice_number: 2026/BZP 00000005, published_at: '2026-12-09 09:00:00', offer_deadline_at: '2026-12-22 10:00:00'}
+      - input: ref('stg_bzp_lot_outcome')
+        rows:
+          - {row_id: 'f:1', published_on: 2026-12-28}
+      - input: ref('int_bzp_procedure')
+        rows: []
+      - input: ref('buyer')
+        rows: []
+    expect:
+      rows:
+        - {notice_number: 2026/BZP 00000001/01, deadline_on: 2026-12-28, deadline_time: null, deadline_moved_on: null}
+        - {notice_number: 2026/BZP 00000003/01, deadline_on: 2027-01-05, deadline_time: '10:00:00', deadline_moved_on: 2026-12-08}
+        - {notice_number: 2026/BZP 00000004/01, deadline_on: 2027-01-04, deadline_time: '00:00:00', deadline_moved_on: 2026-12-08}
+
+  - name: open_tender_leaves_out_decided_and_masked_ones
+    description: >
+      A tender goes when every lot is awarded or cancelled, and with a masked or missing buyer name.
+      A buyer without a row in buyer keeps its name and seat.
+    model: open_tender
+    given:
+      - input: ref('int_bzp_notice')
+        rows:
+          - {notice_key: 2026/BZP 00000001, notice_number: 2026/BZP 00000001/01, buyer_id: 'nip:1', announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000002, notice_number: 2026/BZP 00000002/01, buyer_id: 'nip:1', announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000003, notice_number: 2026/BZP 00000003/01, buyer_id: 'nip:1', announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000004, notice_number: 2026/BZP 00000004/01, buyer_id: 'nip:1', announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000005, notice_number: 2026/BZP 00000005/01, buyer_id: 'nip:2', announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000006, notice_number: 2026/BZP 00000006/01, announced_on: 2026-12-01}
+          - {notice_key: 2026/BZP 00000007, notice_number: 2026/BZP 00000007/01, announced_on: 2026-12-01}
+      - input: ref('stg_bzp_contract_notice')
+        rows:
+          # Every lot cancelled; one awarded and one cancelled; one of two cancelled; one unresolved.
+          - {notice_number: 2026/BZP 00000001/01, buyer_name: Gmina Testowa, lot_count: 2, published_on: 2026-12-01, offer_deadline: 2027-01-05}
+          - {notice_number: 2026/BZP 00000002/01, buyer_name: Gmina Testowa, lot_count: 2, published_on: 2026-12-01, offer_deadline: 2027-01-05}
+          - {notice_number: 2026/BZP 00000003/01, buyer_name: Gmina Testowa, lot_count: 2, published_on: 2026-12-01, offer_deadline: 2027-01-05}
+          - {notice_number: 2026/BZP 00000004/01, buyer_name: Gmina Testowa, buyer_locality: Inne, buyer_voivodeship: lubuskie, lot_count: 1, published_on: 2026-12-01, offer_deadline: 2027-01-05}
+          - {notice_number: 2026/BZP 00000005/01, buyer_name: Gmina Nowa, buyer_locality: Nowe, buyer_voivodeship: opolskie, lot_count: 1, published_on: 2026-12-01, offer_deadline: 2027-01-05}
+          - {notice_number: 2026/BZP 00000006/01, buyer_name: '[masked]', lot_count: 1, published_on: 2026-12-01, offer_deadline: 2027-01-05}
+          - {notice_number: 2026/BZP 00000007/01, lot_count: 1, published_on: 2026-12-01, offer_deadline: 2027-01-05}
+      - input: ref('stg_bzp_deadline_change')
+        rows: []
+      - input: ref('stg_bzp_lot_outcome')
+        rows: []
+      - input: ref('int_bzp_procedure')
+        rows:
+          - {notice_key: 2026/BZP 00000001, awarded_lots: 0, cancelled_lots: 2, unresolved_lots: 0}
+          - {notice_key: 2026/BZP 00000002, awarded_lots: 1, cancelled_lots: 1, unresolved_lots: 0}
+          - {notice_key: 2026/BZP 00000003, awarded_lots: 0, cancelled_lots: 1, unresolved_lots: 0}
+          - {notice_key: 2026/BZP 00000004, awarded_lots: 0, cancelled_lots: 0, unresolved_lots: 1}
+      - input: ref('buyer')
+        rows:
+          - {buyer_id: 'nip:1', name: Gmina Inna, locality: Testowo, voivodeship: opolskie}
+    expect:
+      rows:
+        - {notice_number: 2026/BZP 00000003/01, buyer_id: 'nip:1', buyer_name: Gmina Testowa, buyer_locality: Testowo, buyer_voivodeship: opolskie, lots: 2}
+        - {notice_number: 2026/BZP 00000004/01, buyer_id: 'nip:1', buyer_name: Gmina Testowa, buyer_locality: Inne, buyer_voivodeship: lubuskie, lots: 1}
+        - {notice_number: 2026/BZP 00000005/01, buyer_id: null, buyer_name: Gmina Nowa, buyer_locality: Nowe, buyer_voivodeship: opolskie, lots: 1}

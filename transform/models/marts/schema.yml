@@ -371,7 +371,7 @@ models:
   - name: open_return
     description: >
       One row per failed procedure that was not announced again and whose 90 days are not over
-      within the data. The one approved exception to publishing lot results as sums only: it holds no
+      within the data. An approved exception to publishing lot results as sums only: it holds no
       contractor, lot or number of offers, and none may be added.
     columns:
       - name: notice_number
@@ -404,6 +404,62 @@ models:
                 values: [no_offers, over_budget]
       - name: return_until
         description: Last day on which a new notice counts as a return, 90 days after cancelled_on.
+
+  - name: open_tender
+    description: >
+      One row per BZP contract notice, without its version, whose deadline for offers is not before
+      the newest publication day in the data. The second approved exception to publishing procedures
+      as sums only: no column may be added. Left out are tenders with a masked buyer and those whose
+      every lot is awarded or cancelled.
+    columns:
+      - name: notice_number
+        description: Number of the newest version of the contract notice, for the official link.
+        data_tests: [not_null, unique]
+      - name: buyer_id
+        description: >
+          Key of buyer; null when the notice gives no NIP or the buyer has no row there, as one
+          without an award.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('buyer')
+                field: buyer_id
+      - name: buyer_name
+        description: Name of the buyer as the notice gives it.
+        data_tests: [not_null]
+      - name: buyer_locality
+        description: >
+          Town of the seat that the notice gives for the buyer, else that of buyer; null when
+          neither is known.
+      - name: buyer_voivodeship
+        description: Voivodeship of the seat by the same rule.
+      - name: cpv
+        description: Code of the subject in the EU procurement vocabulary; null when not stated.
+      - name: title
+        description: >
+          Title of the order as published. Null when it may name a person or holds contact data, and
+          for a notice landed before titles were read and not fetched again or rebuilt since.
+      - name: lots
+        description: Number of lots, 1 for an undivided tender.
+      - name: estimate
+        description: Estimated value of the whole order as published, in currency; null when not stated.
+      - name: currency
+        description: ISO code of estimate; null when not stated.
+      - name: announced_on
+        description: Day on which the first version of the notice was published.
+      - name: deadline_on
+        description: >
+          Current last day for offers: that of the newest notice that moved it, else the one the
+          service gave when the notice was fetched.
+        data_tests: [not_null]
+      - name: deadline_time
+        description: >
+          Time of that day in Warsaw; null when unknown, as for a notice landed before the hour was
+          read.
+      - name: deadline_moved_on
+        description: >
+          Day on which the newest notice that moved the deadline was published; null when none is
+          landed. Those from before 2026-12-01 are not read.
 
   - name: purchase_calendar
     description: >

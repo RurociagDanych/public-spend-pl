@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from public_spend.privacy.identifiers import has_pesel
-from public_spend.privacy.text import clean, fold
+from public_spend.privacy.person import find_person
+from public_spend.privacy.text import clean, fold, squash
 
 _VOIVODESHIPS = {
     fold(name): name
@@ -35,6 +36,14 @@ _STREET = re.compile(r"(?<!\w)(?:ul|al|os|pl|ulica|aleja|osiedle|plac)(?!\w)")
 _CITATION = re.compile(
     r"\bart\.? ?(\d{1,3}[a-z]?)(?: ust\.? ?\d{1,2})?(?: pkt\.? ?(\d{1,2}))?(?!\w)"
 )
+# How phone numbers are grouped; a date or a case number such as "271.12.2026" is not.
+_PHONE = re.compile(
+    r"(?<!\d)(?:\(?0?\d{2}\)?[ .-]?\d{3}[ .-]?\d{2}[ .-]?\d{2}|\d{3}[ .-]?\d{3}[ .-]?\d{3}"
+    r"|\d{3}[ -]\d{2}[ -]\d{2}[ -]\d{2})(?!\d)"
+    r"|(?:\+|(?<!\d)00)\d(?:[ .()-]*\d){8,}"
+    r"|(?<!\w)(?:tel|telefon|fax|faks|kom)\b[.:]* ?[+(]?\d",
+    re.IGNORECASE,
+)
 
 Validator = Callable[[object], object]
 
@@ -60,6 +69,29 @@ def iso_date(value: object) -> date | None:
         return date.fromisoformat(text[:10])
     except ValueError:
         return None
+
+
+def clock_time(value: object) -> datetime | None:
+    """A day and time as a clock shows them, so without a UTC offset."""
+    text = value if isinstance(value, str) else ""
+    shape = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?"
+    if not re.fullmatch(shape, text, re.ASCII):
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def title(value: object) -> str | None:
+    """The title of an order, unless it may name a person or holds contact data or a PESEL."""
+    text = clean(value)
+    if not text:
+        return None
+    plain = squash(text)
+    if "@" in plain or _PHONE.search(plain) or has_pesel(plain) or find_person(fold(plain)):
+        return None
+    return text
 
 
 def amount(value: object) -> Decimal | None:
@@ -161,7 +193,7 @@ counter = _matching(
     r"listed_notices|fail_notice|result_notices|contract_notices(?:_dropped)?|lots|lots_(?:awarded|cancelled|unresolved)|awards"
     r"|section7_(?:blocks|parsed)|block_no_value|fail_contract_notice"
     r"|fail_result_(?:contractors|outcome|block|lot|notice)"
-    r"|result_no_outcome|source_count_excess"
+    r"|result_no_outcome|source_count_excess|change_notices|unread_deadline_change"
     r"|unknown_(?:basis|period|criterion)"
 )
 country = _matching(r"[A-Z]{2,3}")

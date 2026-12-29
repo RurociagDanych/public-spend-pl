@@ -8,7 +8,13 @@ select
     {{ field('cpv') }} as cpv,
     {{ amount('value') }} as value,
     {{ field('currency') }} as currency,
+    {{ field('title') }} as title,
+    try_cast({{ field('lot_count') }} as integer) as lot_count,
+    try_cast({{ field('offer_deadline') }} as date) as offer_deadline,
+    -- Null in files landed before the hour was read.
+    try_cast({{ field('offer_deadline_at') }} as timestamp) as offer_deadline_at,
     {{ party('buyer') }},
+    {{ field('buyer_locality') }} as buyer_locality,
     {{ field('buyer_voivodeship') }} as buyer_voivodeship
 from ({{ landing('bzp') }})
 where kind = 'contract_notice'

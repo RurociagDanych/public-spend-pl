@@ -1,4 +1,4 @@
-"""Read the values that both notice types write the same way."""
+"""Read the values that the notice types write the same way."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from public_spend.bzp.page import Item
 
+_WARSAW = ZoneInfo("Europe/Warsaw")
 _CPV = re.compile(r"(?<!\d)\d{8}-\d(?!\d)")
 _MONEY = re.compile(r"(\d+(?: \d{3})*(?:[.,]\d+)?)(?: ?([A-Z]{3}))?")
 _SUBJECTS = {"umowy ramowej": True, "zamówienia publicznego": False}
@@ -40,4 +41,15 @@ def warsaw_date(timestamp: object) -> str | None:
         return None
     if not moment.tzinfo:
         return moment.date().isoformat()
-    return moment.astimezone(ZoneInfo("Europe/Warsaw")).date().isoformat()
+    return moment.astimezone(_WARSAW).date().isoformat()
+
+
+def warsaw_time(timestamp: object) -> str | None:
+    """The clock time in Poland of an API timestamp, or None when it states no UTC offset."""
+    try:
+        moment = datetime.fromisoformat(timestamp)
+    except (TypeError, ValueError):
+        return None
+    if not moment.tzinfo:
+        return None
+    return moment.astimezone(_WARSAW).replace(tzinfo=None).isoformat()

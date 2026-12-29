@@ -2,7 +2,7 @@
 
 > Purpose: record the publisher, terms and limits of every source before anything is collected.
 > Audience: contributors, reviewers and users of the published data.
-> Last reviewed: 2026-12-28
+> Last reviewed: 2026-12-29
 
 - [Status of the outputs](#status-of-the-outputs)
 - [Attribution](#attribution)
@@ -107,6 +107,24 @@ Biuletyn Zamowien Publicznych, read through the e-Zamowienia API.
   integration page says access to the BZP API is anonymous.
 - Personal data: the platform terms say that contact data in notices can include personal data.
 - Date checked: 2026-12-22.
+
+### Moved deadlines
+
+- `submittingOffersDate` of a contract notice is the deadline for offers in UTC. The service changes
+  it silently when the deadline moves, while the body of the notice keeps the first one. A landed
+  deadline is right on the day of the fetch and grows old after it.
+- A move is also published as a notice of type `NoticeUpdateNotice`; there are 240 to 340 a day for
+  changes of every kind. Field 3.1 names the kind of the changed notice, 3.2 its number without a
+  version, and each 3.4.1 one change as text. A moved deadline names field 8.1 with the old and the
+  new time in Warsaw. Of 719 changes of contract notices in three days, 653 had one (measured
+  2026-12-29). A deadline can move more than once, and to an earlier time.
+- These notices are read for days from 2026-12-01 on (`CHANGES_FROM` in `public_spend/bzp/collect.py`):
+  the contract notices of all days before were fetched again on 2026-12-29. Only the number of the
+  changed notice, the time of publication and the new deadline are landed. A day is complete only
+  when their list agrees with the statistics too.
+- `change_notices` counts them per day, `unread_deadline_change` those that move a deadline, or may do
+  so, in a form that cannot be read. Neither is part of `listed_notices`, which the month check
+  compares with the statistics.
 
 ### Known source faults
 

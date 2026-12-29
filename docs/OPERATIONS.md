@@ -269,7 +269,11 @@ The first command lands the contract and result notices of the last 365 finished
 publication day in UTC, at 24 requests a minute. A rerun resumes it. A day whose
 list differs from the statistics of the publisher, or holds a notice of another day, is not written;
 the run goes on and exits 1, and the next run asks for that day again. The second command refetches the last seven days manually; the daily run already does this.
-A contract notice is kept as first published, so a deadline may have changed later.
+A contract notice holds the deadline of the day of the fetch. From 2026-12-01 on the first command also
+lands [later moves](DATA_SOURCES.md#moved-deadlines) of a deadline as `deadline_change` rows. A day from
+then on that an older version landed holds no moves and no `change_notices` counter, and no check
+reports it. Neither a rerun nor a rebuild from its older originals adds them: refetch such days once
+with `--last <days> --replace`.
 
 Result notices give one `award` row per lot and winner and one internal `lot_outcome` row per lot,
 also for cancelled lots. A row of a joint bid is flagged `joint_bid` and only

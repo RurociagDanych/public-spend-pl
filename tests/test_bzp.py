@@ -605,6 +605,8 @@ def test_contract_notice_keeps_the_listed_fields_only():
         "lot_count": 2,
         "lots": [lot, second],
         "offer_deadline": date(2026, 1, 20),
+        "offer_deadline_at": datetime(2026, 1, 20, 0, 30),
+        "title": PLANTED[4],
         "deposit_required": True,
         "performance_bond_required": False,
         "variants_allowed": False,
@@ -612,7 +614,135 @@ def test_contract_notice_keeps_the_listed_fields_only():
         "value": Decimal("2001"),
         "currency": "PLN",
     }
-    assert not any(text in str(row) for text in PLANTED)
+    assert not any(text in str(row | {"title": None}) for text in PLANTED)
+
+
+@pytest.mark.parametrize(
+    ("stated", "day", "at"),
+    [
+        ("2026-12-22T09:00:00Z", date(2026, 12, 22), datetime(2026, 12, 22, 10)),
+        ("2026-07-01T08:00:00Z", date(2026, 7, 1), datetime(2026, 7, 1, 10)),
+        ("2026-12-21T23:00:00Z", date(2026, 12, 22), datetime(2026, 12, 22)),
+        ("2026-07-01T22:00:00Z", date(2026, 7, 2), datetime(2026, 7, 2)),
+        # Without an offset the day is taken as written, but the hour could be of either clock.
+        ("2026-07-01T08:00:00", date(2026, 7, 1), None),
+        (None, None, None),
+    ],
+)
+def test_the_deadline_is_landed_with_its_hour_in_warsaw(stated, day, at):
+    (row,) = records(run(Api(contract(submittingOffersDate=stated))), "contract_notice")
+
+    assert (row["offer_deadline"], row["offer_deadline_at"]) == (day, at)
+
+
+CHANGE_DAY = date(2026, 12, 18)
+MOVED = "8.1. Termin składania ofert Przed zmianą: 2026-12-18 10:00 Po zmianie: 2027-01-05 10:00"
+OTHER_FIELD = "5.4. Nazwa i opis warunków Przed zmianą: 8.1. nic Po zmianie: " + PERSON
+
+
+def change(*texts, kind="Ogłoszenie o zamówieniu", number=CONTRACT[:17], own=1, **extra):
+    """A notice that changes another one, with one item per change."""
+    body = section("I", "ZAMAWIAJĄCY") + section("III", "ZMIANA OGŁOSZENIA")
+    body += h3("3.1.) Rodzaj zmienianego ogłoszenia:", kind)
+    body += h3("3.2.) Numer zmienianego ogłoszenia w BZP:", number)
+    for text in texts:
+        body += h3("3.4.) Identyfikator zmienianej sekcji:", "SEKCJA VIII")
+        body += h3("3.4.1.) Opis zmiany:") + paragraphs(text)
+    name = f"2026/BZP 0000050{own}/01"
+    published = {"publicationDate": "2026-12-18T08:00:00.5Z"}
+    return notice(name, "NoticeUpdateNotice", body, **published | extra)
+
+
+def announced(**extra):
+    return contract(publicationDate="2026-12-18T07:00:00Z", **extra)
+
+
+def test_a_moved_deadline_lands_the_number_and_two_times_only():
+    items = run(Api(announced(), change(OTHER_FIELD, MOVED)), CHANGE_DAY)
+
+    assert records(items, "deadline_change") == [
+        {
+            "changed_notice_number": "2026/BZP 00000001",
+            "published_at": datetime(2026, 12, 18, 9, 0, 0, 500000),
+            "offer_deadline_at": datetime(2027, 1, 5, 10),
+        }
+    ]
+    assert PERSON not in str([dict(i.fields) for i in items if isinstance(i, Record)])
+    assert counters(items)["change_notices"] == 1
+    assert "unread_deadline_change" not in counters(items)
+
+
+def test_every_move_is_landed_also_one_to_an_earlier_time():
+    earlier = MOVED.replace("2027-01-05 10:00", "2026-12-17 08:30")
+    later = {"publicationDate": "2026-12-18T12:00:00Z"}
+
+    items = run(Api(change(MOVED), change(earlier, own=2, **later)), CHANGE_DAY)
+
+    assert [row["offer_deadline_at"] for row in records(items, "deadline_change")] == [
+        datetime(2027, 1, 5, 10),
+        datetime(2026, 12, 17, 8, 30),
+    ]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        change(OTHER_FIELD),
+        change(),
+        change("8.10. Inne Przed zmianą: a Po zmianie: b"),
+        change("8.1.1. Inne Przed zmianą: a Po zmianie: b"),
+        change(MOVED, kind="Ogłoszenie o wyniku postępowania"),
+        change("8.1. Data zawarcia umowy: nic", kind="Ogłoszenie o wyniku postępowania"),
+    ],
+)
+def test_a_change_of_anything_else_is_counted_and_not_landed(other):
+    items = run(Api(other), CHANGE_DAY)
+
+    assert records(items, "deadline_change") == []
+    assert counters(items) == {"listed_notices": 0, "change_notices": 1}
+
+
+@pytest.mark.parametrize(
+    "unread",
+    [
+        change("8.1. Termin składania ofert: wkrótce"),
+        change(MOVED + " " + PERSON),
+        change(MOVED.replace("2027-01-05", "2027-02-30")),
+        change(MOVED, MOVED.replace("2027-01-05", "2027-01-06")),
+        change(MOVED, number=PERSON),
+        change(MOVED) | {"htmlBody": None},
+        change(MOVED) | {"htmlBody": "<p>nic</p>"},
+    ],
+)
+def test_a_moved_deadline_that_cannot_be_read_is_counted_and_not_guessed(unread):
+    items = run(Api(unread), CHANGE_DAY)
+
+    assert records(items, "deadline_change") == []
+    assert counters(items)["unread_deadline_change"] == 1
+    assert not any(name.startswith("fail_") for name in counters(items))
+
+
+def test_the_changes_must_agree_with_the_statistics_too():
+    stats = {"ContractNotice": 1, "NoticeUpdateNotice": 2}
+
+    with pytest.raises(collect.Incomplete):
+        run(Api(announced(), change(MOVED), stats=stats), CHANGE_DAY)
+
+
+def test_the_month_check_counts_a_day_with_changes_as_one_without():
+    api = Api(announced(), change(MOVED))
+    client = Client(Source.BZP, transport=api, sleep=lambda seconds: None)
+
+    listed = counters(run(api, CHANGE_DAY))["listed_notices"]
+
+    assert listed == collect.count_notices(client, CHANGE_DAY, CHANGE_DAY) == 1
+
+
+def test_changes_are_not_asked_for_on_days_before_they_are_needed():
+    day = collect.CHANGES_FROM - timedelta(days=1)
+    api = Api(stats={"NoticeUpdateNotice": 5})
+
+    assert counters(run(api, day)) == {"listed_notices": 0}
 
 
 def test_contract_notice_without_lots_is_one_lot():

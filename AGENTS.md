@@ -55,10 +55,15 @@ Setup enables the versioned hooks and downloads the pinned, checksum-verified gi
 - Change a rule together with a test, and measure on real rows what it masks. Print counts only.
   Bump `FILTER_VERSION` in `filter.py` and `filter_version` in `transform/dbt_project.yml`.
 - Never log parsed values or response bodies. `lot_outcome` records are internal: publish sums only.
-  The one approved exception is the mart `open_return`, a row per failed procedure not announced
-  again yet: notice number, buyer and its voivodeship, CPV code, day, reason and end of the wait.
-  Never a contractor, lot or number of offers. Any other column or row per procedure needs a new
-  owner approval.
+  Two marts are approved exceptions. `open_return`, a row per failed procedure not announced again
+  yet: notice number, buyer and its voivodeship, CPV code, day, reason and end of the wait.
+  `open_tender`, a row per tender whose deadline for offers has not passed: notice number, buyer id,
+  name, town and voivodeship, CPV code, title, number of lots, estimate and currency, day of
+  announcement, day and time of the deadline and the day it was last moved. A title is published
+  only while its tender is open. Never a contractor, lot result or number of offers. Any other
+  column or row per procedure needs a new owner approval.
+- That title is the only free text that is stored. `title` in `public_spend/privacy/values.py` leaves
+  it empty when it may name a person or holds an e-mail address, phone number or PESEL.
 - Known limits: [remaining risk](docs/DATA_MODEL.md#remaining-risk).
 - `first_names.py` and `rare_names.py` come from the PESEL register list, see
   [their source](docs/DATA_SOURCES.md#first-names).

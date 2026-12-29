@@ -22,6 +22,7 @@ from public_spend.pipeline import __main__ as command
 from public_spend.pipeline import backfill
 from public_spend.pipeline import daily as pipeline
 from public_spend.privacy import Source
+from public_spend.tally import tally
 from public_spend.ted import collect as ted
 
 DAY = date(2026, 1, 5)
@@ -176,6 +177,26 @@ def test_a_rebuild_keeps_the_count_error_the_statistics_had(tmp_path, monkeypatc
     landed(tmp_path, Source.BZP).unlink()
     assert rebuild(tmp_path, Source.BZP, monkeypatch) == (0, [])
     assert landed(tmp_path, Source.BZP).read_bytes() == fetched
+
+
+def test_changes_are_kept_and_a_day_kept_before_them_still_rebuilds(tmp_path, monkeypatch, keep):
+    monkeypatch.setattr(bzp, "CHANGES_FROM", DAY)
+    moved = test_bzp.change(test_bzp.MOVED, publicationDate="2026-01-05T08:00:00Z")
+    fetch(tmp_path, Source.BZP, test_bzp.Api(*BZP_NOTICES, moved))
+    fetched = landed(tmp_path, Source.BZP).read_bytes()
+    assert b"deadline_change" in gzip.decompress(fetched)
+    assert rebuild(tmp_path, Source.BZP, monkeypatch) == (0, [])
+    assert landed(tmp_path, Source.BZP).read_bytes() == fetched
+    listed = tally(landed(tmp_path, Source.BZP), Source.BZP).source
+
+    path = kept(tmp_path, Source.BZP)
+    lines = gzip.decompress(path.read_bytes()).splitlines(keepends=True)
+    assert json.loads(lines[-1])["type"] == bzp.CHANGE
+    path.write_bytes(gzip.compress(b"".join(lines[:-1])))
+    assert rebuild(tmp_path, Source.BZP, monkeypatch) == (0, [])
+    assert b"change" not in gzip.decompress(landed(tmp_path, Source.BZP).read_bytes())
+    found = tally(landed(tmp_path, Source.BZP), Source.BZP)
+    assert (found.source, found.reconciles) == (listed, True) == (2, True)
 
 
 def test_a_day_without_notices_is_kept_and_rebuilt(tmp_path, monkeypatch, keep):

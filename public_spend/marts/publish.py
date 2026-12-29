@@ -1,10 +1,16 @@
 """Copy the mart tables, and nothing else, into the file the portal reads.
 
-BZP lot results are published as sums only, with ONE approved exception: ``open_return`` has a row
-per failed procedure that has not come back yet. It gives the notice number, buyer and its
-voivodeship, CPV code, day, reason and end of the wait, and never a contractor, a lot or a number
-of offers. Another column or another table with a row per procedure needs a new approval of the
-owner.
+BZP procedures and lot results are published as sums only, with TWO approved exceptions:
+
+- ``open_return`` has a row per failed procedure that has not come back yet. It gives the notice
+  number, buyer and its voivodeship, CPV code, day, reason and end of the wait.
+- ``open_tender`` has a row per tender whose deadline for offers has not passed. It gives the notice
+  number, buyer id, name, town and voivodeship, CPV code, title, number of lots, estimate and its
+  currency, day of announcement, day and time of the deadline and the day it was last moved. A
+  title is published only while its tender is open.
+
+Neither gives a contractor, the result of a lot or a number of offers. Another column or another
+table with a row per procedure needs a new approval of the owner.
 """
 
 from __future__ import annotations
@@ -49,10 +55,15 @@ ALLOWED: dict[str, tuple[str, ...]] = {
     ),
     "return_rate": ("reason", "procedures", "returned_30", "returned_90"),
     "buyer_return": ("buyer_id", "failed_procedures", "returned_90"),
-    # The approved exception of the module docstring: do not add a column.
+    # The two approved exceptions of the module docstring: do not add a column.
     "open_return": (
         *("notice_number", "buyer_id", "buyer_voivodeship", "cpv", "cancelled_on", "reason"),
         "return_until",
+    ),
+    "open_tender": (
+        *("notice_number", "buyer_id", "buyer_name", "buyer_locality", "buyer_voivodeship"),
+        *("cpv", "title", "lots", "estimate", "currency", "announced_on"),
+        *("deadline_on", "deadline_time", "deadline_moved_on"),
     ),
     "purchase_calendar": (
         *("buyer_id", "cpv_class", "first_on_1", "first_on_2", "first_on_3", "expected_on"),

@@ -3,7 +3,7 @@
 import gzip
 import json
 import shutil
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal
 
 import duckdb
@@ -264,6 +264,43 @@ def _recurring() -> list[Record]:
         *(
             _notice(number, party, cpv="90910000-9", published_on=day)
             for number, day in enumerate(yearly, 710)
+        ),
+    ]
+
+
+def _tenders() -> list[Record]:
+    """Contract notices of ``DAY`` with a deadline, and the notices that moved one."""
+    known = {"name": "Gmina Nowa", "nip": nip(70), **SEAT}
+    unknown = {"name": "Gmina Inna", "nip": nip(88), **SEAT}
+    stated = {"published_on": DAY, "offer_deadline": "2026-01-02", "lot_count": 1}
+    whole = {
+        "title": "Remont dachu szkoły",
+        "cpv": "45000000-7",
+        "lot_count": 2,
+        "value": "1234.50",
+        "currency": "PLN",
+        "offer_deadline_at": "2026-01-02T10:00:00",
+    }
+    return [
+        # The first version is of another buyer and a day earlier.
+        _notice(800, unknown, **stated | {"published_on": date(2026, 1, 4)}),
+        _notice(800, known, 2, **stated | whole),
+        # Landed before titles and hours were read.
+        _notice(801, unknown, **stated | {"offer_deadline": DAY}),
+        _notice(802, known, **stated | {"offer_deadline": "2026-02-01"}),
+        *(
+            privacy.bzp_deadline_change(
+                {
+                    "changed_notice_number": f"2025/BZP {number:08d}",
+                    "published_at": published,
+                    "offer_deadline_at": moved,
+                }
+            )
+            for number, published, moved in (
+                (800, "2026-01-04T09:00:00.5", "2026-01-30T10:00:00"),
+                (800, "2026-01-05T09:00:00", "2026-01-20T12:30:00"),
+                (802, "2026-01-05T09:00:00", "2026-01-04T10:00:00"),
+            )
         ),
     ]
 
@@ -593,6 +630,7 @@ def data_dir(tmp_path_factory):
         lambda _: [
             *_outcomes(),
             *_recurring(),
+            *_tenders(),
             *(notice, award, *copies, *masked, Drop(Source.BZP, Reason.MALFORMED)),
             *_lost_commas(),
             *_without_currency(),
@@ -1128,6 +1166,22 @@ def test_returns_count_settled_procedures_and_list_the_open_ones(data_dir):
     ]
 
 
+def test_open_tenders_have_the_current_deadline_and_the_newest_version(data_dir):
+    # 802 was moved to a day before the newest one. The other notices state no deadline.
+    seat = ("Testowo", "opolskie")
+    assert _published(data_dir, "select * from open_tender order by notice_number") == [
+        (
+            *("2025/BZP 00000800/02", f"nip:{nip(70)}", "Gmina Nowa", *seat),
+            *("45000000-7", "Remont dachu szkoły", 2, Decimal("1234.5"), "PLN", date(2026, 1, 4)),
+            *(date(2026, 1, 20), time(12, 30), DAY),
+        ),
+        (
+            *("2025/BZP 00000801/01", None, "Gmina Inna", *seat),
+            *(None, None, 1, None, None, DAY, DAY, None, None),
+        ),
+    ]
+
+
 def test_the_seat_of_a_buyer_is_published_and_that_of_a_winner_not_even_staged(data_dir):
     query = (
         "select buyer_id, locality, voivodeship from buyer "
@@ -1338,7 +1392,8 @@ def test_award_and_grant_ids_are_stable_across_reordered_and_newer_files(tmp_pat
     empty = (0, 0, 0, 0, 0, 0, None, None)
     assert _published(tmp_path, "select * from outcome_coverage") == [empty]
     # Nor is a contract notice.
-    for table in ("buyer_return", "open_return", "purchase_calendar", "calendar_accuracy"):
+    empty_tables = ("buyer_return", "open_return", "purchase_calendar", "calendar_accuracy")
+    for table in (*empty_tables, "open_tender"):
         assert _published(tmp_path, f"select * from {table}") == [], table
     assert _published(tmp_path, "select * from return_rate order by reason") == [
         (reason, 0, 0, 0) for reason in ("awarded", "no_offers", "over_budget")

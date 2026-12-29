@@ -1,11 +1,11 @@
-"""Read one contract notice into the listed fields; free text never leaves this module."""
+"""Read one contract notice into the listed fields; of its free text only the title leaves."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
 
-from public_spend.bzp.fields import cpv_codes, framework, money, warsaw_date
+from public_spend.bzp.fields import cpv_codes, framework, money, warsaw_date, warsaw_time
 from public_spend.bzp.page import Item, read_items
 from public_spend.bzp.party import buyer
 
@@ -106,6 +106,7 @@ def parse_contract(notice: Mapping) -> dict[str, object]:
     return {
         "notice_number": notice.get("noticeNumber"),
         "notice_type": notice.get("noticeType"),
+        "title": notice.get("orderObject"),
         "published_on": warsaw_date(notice.get("publicationDate")),
         "cpv": codes[0] if codes else None,
         "cpv_additional": codes[1:],
@@ -116,6 +117,7 @@ def parse_contract(notice: Mapping) -> dict[str, object]:
         "lot_count": len(lots) or 1,
         "lots": [_lot(n, part) for n, part in lots.items()] or [_lot(1, subject)],
         "offer_deadline": warsaw_date(notice.get("submittingOffersDate")),
+        "offer_deadline_at": warsaw_time(notice.get("submittingOffersDate")),
         "value": amount,
         "currency": currency,
         "deposit_required": _flag(values.get("6.4")),
