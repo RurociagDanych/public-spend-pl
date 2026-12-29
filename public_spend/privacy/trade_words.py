@@ -1,8 +1,15 @@
-"""Words of trade and institution names that are no surname, folded.
+"""Words that name no person, folded: of trades and institutions, and ordinary ones in titles.
 
-Beside a first name such a word leaves the name without a surname ("Salon Anna"). A missing word
-only masks more names, so the list needs no completeness.
+Beside a first name a trade word leaves the name without a surname ("Salon Anna"). A missing word
+only masks more names, so neither list needs completeness.
 """
+
+# Also rare first names or a case of one. In a title they are none unless written like one. Not in
+# TRADE_WORDS, which hold for parties too: there they would unmask a party such as "Stan Testowy".
+ORDINARY_WORDS = frozenset(
+    "buraka feng gali inne inny lady lan lesie lewa ligi marca mariny min nir normy pole ram ran"
+    " raz sali stan tony van".split()
+)
 
 TRADE_WORDS = frozenset("""\
 abc administracji administracyjny advisory adwokacka adwokat agencja agro air akademia akademii

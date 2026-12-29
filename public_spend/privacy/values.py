@@ -8,7 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from public_spend.privacy.identifiers import has_pesel
-from public_spend.privacy.person import find_person
+from public_spend.privacy.person import title_names_person
 from public_spend.privacy.text import clean, fold, squash
 
 _VOIVODESHIPS = {
@@ -42,6 +42,14 @@ _PHONE = re.compile(
     r"|\d{3}[ -]\d{2}[ -]\d{2}[ -]\d{2})(?!\d)"
     r"|(?:\+|(?<!\d)00)\d(?:[ .()-]*\d){8,}"
     r"|(?<!\w)(?:tel|telefon|fax|faks|kom)\b[.:]* ?[+(]?\d",
+    re.IGNORECASE,
+)
+# A case number such as "WT.zp.25.612.2026" can hold the digit groups of a phone number.
+# Digits after a word for a phone, and nine digits before the year, are left to the phone search.
+_CASE_NUMBER = re.compile(
+    r"(?<=[^\W\d_]\.)(?<!\btel\.)(?<!\btelefon\.)(?<!\bfax\.)(?<!\bfaks\.)(?<!\bkom\.)"
+    r"(?<!\bnr\.)(?<!\bwew\.)(?<!\b[pt]\.)"
+    r"(?!\d{2,3}\.\d{3}\.\d{3,4}\.\d)\d{1,4}(?:\.\d{1,4}){0,2}\.20[23]\d(?!\.?\d)",
     re.IGNORECASE,
 )
 
@@ -89,7 +97,9 @@ def title(value: object) -> str | None:
     if not text:
         return None
     plain = squash(text)
-    if "@" in plain or _PHONE.search(plain) or has_pesel(plain) or find_person(fold(plain)):
+    if "@" in plain or _PHONE.search(_CASE_NUMBER.sub(" ", plain)) or has_pesel(plain):
+        return None
+    if title_names_person(plain):
         return None
     return text
 

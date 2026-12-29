@@ -63,19 +63,36 @@ is not personal data. This is the project's reading, not legal advice.
   initials on either side of a surname, and names in another alphabet.
   A word with the ending of a surname alone, with no first name or initial beside it, masks nothing.
 - The same party is searched again for a first name written wrongly. Words glued together are split
-  where a capital follows a small letter ("UsługiJan Testowy"). A word with one letter doubled, left
-  out or swapped with the next one ("Annna", "Andzej", "Piort") counts as a first name directly
+  where a capital follows a small letter ("UsługiJan Testowy"). A word with one letter too many, left
+  out or swapped with the next one ("Barabara", "Andzej", "Piort") counts as a first name directly
   beside a word with a typical surname ending. "Polska" and other country words, "Lider",
   "Konsorcjum", "Inżynierska" and "Multimedia" are no surnames here. This search changes nothing for
-  a proven entity or a buyer whose name opens like an institution.
+  a proven entity or a buyer whose name opens like an institution. In a name that holds a Polish
+  legal form anywhere, or "jawna", "komandytowa" or "wspólnicy", an extra letter counts only when it
+  is a doubled one.
 - A general or limited partnership that lists its partners before or after its legal form is one
   entity and is stored in full.
 - Contact data, addresses and long numbers inside a name are cut off with all that follows them.
 - The title of a BZP contract notice is the only free text that is stored. It is left empty when the
   search for a first name and surname finds a person in it, inflected or not, or when it holds an
   e-mail address, a phone number or a PESEL, or is longer than 300 characters. A patron after "im." is
-  no person here either. The wider searches for unproven parties are not used on titles. About 3% of
-  titles have a person found in them, nearly always a street or a patron by mistake.
+  no person here either. The wider searches for unproven parties are not used on titles.
+  Of 114,666 titles of 2026 the exceptions below cut the hidden ones from 6,429 (5.6%) to about
+  3,040 (2.7%).
+- Four exceptions hold for titles only; a person elsewhere in the same title still hides it:
+  - "m." is a place, not an initial, directly after w, we, z, ze, do, od, na, przez, dla, "k.",
+    terenie, granicy, granicach, obrębie or "gm. X,". A capital "M." is one only after w, we,
+    terenie, granicy, granicach and obrębie, because "dla M. Testowej" is a person.
+  - A small "r." directly after four digits is a year, not an initial.
+  - Up to three groups of digits and a year from 2020 to 2039, joined by dots and directly after a
+    letter with a dot ("WT.zp.25.612.2026"), are a case number, not a phone number. They are not
+    after "tel.", "telefon.", "fax.", "faks.", "kom.", "nr.", "wew.", "p." or "t.", nor when the
+    groups before the year are as long as those of a phone number ("000.111.222", "00.111.2233").
+  - Ordinary words that are also rare first names, such as "sali", "stan" and "pole"
+    (`ORDINARY_WORDS` in `public_spend/privacy/trade_words.py`), are a first name only when written
+    with a capital followed by small letters.
+- A street, square or other place named after a person with a first name hides the title on purpose,
+  except after "im.".
 - A known number counts only when every NIP and REGON given is known. It does not override a
   person's name, sole trader or civil partnership wording, or a second party in the name.
 - A masked party is linked to no company, has no page, and is in no search or ranking. Its values
@@ -93,10 +110,11 @@ is not personal data. This is the project's reading, not legal advice.
   first name with fewer than 50 bearers in the PESEL register only beside a word with the ending of
   a surname. In a test on 200,000 random pairs of registered first names and the 2,000 commonest
   surnames of each sex, drawn by frequency, about 0.5% passed.
-- **Miswritten persons.** Still shown: two mistakes in one first name, a wrong or an extra letter
-  other than a double, a misspelled inflected or rare first name, one written with fewer than five
-  letters ("Ewwa"), a misspelled one beside a surname without a typical ending, and words glued
-  together in capitals or small letters only.
+- **Miswritten persons.** Still shown: two mistakes in one first name, a wrong
+  letter, an extra letter other than a double in a name that also holds a legal form, a misspelled
+  inflected or rare first name, one written with fewer than five letters ("Ewwa"), a misspelled one
+  beside a surname without a typical ending, and words glued together in capitals or small letters
+  only.
 - **A surname alone** ("Auto-Naprawa Testowski") is shown on purpose, without numbers.
 - **Trust in the source.** A person joined to a company name before its legal form is kept, and so is
   a sole trader whose name opens like an institution or whom the publisher calls a public body, when
@@ -104,9 +122,12 @@ is not personal data. This is the project's reading, not legal advice.
 - **Titles.** The title of an open tender can hold a name that the search misses: a surname alone, also
   after "Pan" or "Pani", a glued or misspelled first name, two initials before a surname or one after
   a name, a look-alike letter of another alphabet, some cases such as "Janowi", and an inflected name
-  or an initial anywhere after "im.". An e-mail address or phone number in an
-  unusual spelling can pass too. The same title is in the official notice anyway. The published table
-  drops it when the deadline has passed; the internal landing files keep it.
+  or an initial anywhere after "im.". So can a person whose first name is one of the ordinary words,
+  written in capitals or small letters only ("STAN TESTOWY"), and one whose initial is written like
+  a place ("dla m. Testowej") or a year ("2027 r. Testowy"). An e-mail address or phone number in an
+  unusual spelling, or a phone number written like a case number, can pass too. The same title is in
+  the official notice anyway. The published table drops it when the deadline has passed; the internal
+  landing files keep it.
 - **Over-masking.** A trade name that looks like a person's is masked: about 11% of the names of
   registered companies would be without their legal form.
 - **Unproven companies.** A company written without its legal form is stored without numbers unless

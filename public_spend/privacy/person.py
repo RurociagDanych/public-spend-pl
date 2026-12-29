@@ -17,7 +17,7 @@ from string import ascii_lowercase
 from public_spend.privacy.first_names import ALSO_GENITIVE, FEMALE, MALE
 from public_spend.privacy.rare_names import RARE_NAMES
 from public_spend.privacy.text import fold
-from public_spend.privacy.trade_words import TRADE_WORDS
+from public_spend.privacy.trade_words import ORDINARY_WORDS, TRADE_WORDS
 
 
 class Person(Enum):
@@ -95,6 +95,17 @@ _NEVER_SURNAME = re.compile(
 )
 # The trade word that stands in for them, so that the words around it do not become neighbours.
 _NO_SURNAME = "firma"
+# "dla m. Testowo" is a place, "dla M. Testowej" a person: a capital "M." is a place only after the
+# words that no person follows.
+_PLACE = re.compile(
+    r"(?<!\w)((?:(?i:w|we|z|ze|do|od|na|przez|dla|terenie|granicy|granicach|obr[ęe]bie) |k\. ?"
+    r"|(?i:gm)\. ?[^\W\d_]+(?:[ -][^\W\d_]+)?, ?)(?=m)"
+    r"|(?i:w|we|terenie|granicy|granicach|obr[ęe]bie) )([mM])\."
+)
+# "w 2027 r. Testowo"; a capital "R." can be the initial of a person.
+_YEAR = re.compile(r"(?<!\d)(\d{4} ?r)\.")
+# Stands in for an ordinary word: no first name, but still a possible surname beside one.
+_NO_FIRST_NAME = "slowo"
 
 
 def _words(folded: str) -> list[str]:
@@ -156,6 +167,23 @@ def find_person(folded: str) -> Person | None:
     if _rare_name_and_surname(words):
         return Person.INFLECTED
     return found
+
+
+def _without_ordinary(match: re.Match[str]) -> str:
+    """Replace "sali" and "SALI"; "Stan" is written like a first name and stays."""
+    word = match[0]
+    ordinary = fold(word) in ORDINARY_WORDS and (word.islower() or word.isupper())
+    return _NO_FIRST_NAME if ordinary else word
+
+
+def title_names_person(title: str) -> bool:
+    """The search for the title of an order.
+
+    Takes the text before folding: capitals tell a name from an ordinary word.
+    """
+    # Without its dot a letter is no initial, but still parts the words around it.
+    text = _YEAR.sub(r"\1 ", _PLACE.sub(r"\1\2 ", title))
+    return find_person(fold(_WORD.sub(_without_ordinary, text))) is not None
 
 
 def _rare_name_and_surname(words: list[str]) -> bool:
@@ -232,10 +260,15 @@ def _unglue(match: re.Match[str]) -> str:
     return " ".join(part for part in parts if len(part) > 2)
 
 
-def _is_misspelled_name(word: str) -> bool:
-    """True when one letter doubled, left out or swapped with the next one hides a first name."""
+def _is_misspelled_name(word: str, extra_letter: bool) -> bool:
+    """True when one letter doubled, left out or swapped with the next one hides a first name.
+
+    With ``extra_letter`` any one letter too many counts, not only a doubled one.
+    """
     if len(word) < 5 or not _is_free(word):
         return False
+    if extra_letter and any(word[:at] + word[at + 1 :] in _NOMINATIVE for at in range(len(word))):
+        return True
     pairs = [(word[:at], word[at], word[at + 1], word[at + 2 :]) for at in range(len(word) - 1)]
     return (
         any(a == b and head + a + tail in _NOMINATIVE for head, a, b, tail in pairs)
@@ -254,7 +287,7 @@ def _is_likely_surname(word: str) -> bool:
     )
 
 
-def may_name_miswritten_person(name: str) -> bool:
+def may_name_miswritten_person(name: str, extra_letter: bool) -> bool:
     """The wider search for a first name glued to another word or with one letter wrong.
 
     Takes the text before folding: only a capital after a small letter shows where words are glued.
@@ -265,7 +298,7 @@ def may_name_miswritten_person(name: str) -> bool:
         return True
     words = _words(_JOINED.sub(_split_joined, folded))
     return any(
-        (_is_likely_surname(right) and _is_misspelled_name(left))
-        or (_is_likely_surname(left) and _is_misspelled_name(right))
+        (_is_likely_surname(right) and _is_misspelled_name(left, extra_letter))
+        or (_is_likely_surname(left) and _is_misspelled_name(right, extra_letter))
         for left, right in pairwise(words)
     )

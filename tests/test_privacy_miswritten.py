@@ -18,11 +18,12 @@ GLUED = [
     "Zakład JanaTestowego",
     "JanTestowy Polska",
 ]
-# One letter doubled, left out, or swapped with the next one.
+# One letter doubled, left out, swapped with the next one, or too many.
 MISSPELLED = [
     *("Annna Testowska", "Piiotr Testowski"),
     *("Andzej Testowski", "Tomsz Testowicz"),
     *("Ryszrad Testowski", "Piort Testowczyk"),
+    *("Barabara Testowska", "Szxymon Testowski"),
 ]
 MISSPELLED_PERSONS = [
     *MISSPELLED,
@@ -101,4 +102,71 @@ def test_a_buyer_that_opens_like_an_institution_is_not_masked_by_a_guess():
 def test_a_buyer_that_opens_like_an_institution_keeps_a_glued_patron():
     name = "Szpital im. JanaTestowego"
     assert judge({"name": name}, (), True) == (Standing.ENTITY, name)
+    assert judge({"name": name}) == (Standing.UNPROVEN, name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Gmina Majdan Testowski",
+        "Urząd Gminy Majdan Testowski",
+        "Gminny Ośrodek Kultury Majdan Testowski",
+        "Barabara Testowska sp. z o.o.",
+        "Majdan & Testowski sp.j.",
+        "Majdan Testowski Spółka jawna",
+        "Majdan, Testowski Spółka jawna",
+        "Dolina Testowska S.A.",
+    ],
+)
+def test_an_institution_or_legal_form_outweighs_an_extra_letter(name):
+    for buyer in (False, True):
+        assert judge({"name": name}, (), buyer) == (Standing.ENTITY, name)
+
+
+def test_an_extra_letter_masks_a_place_only_where_nothing_proves_an_entity():
+    name = "Majdan Testowski"
+    assert judge({"name": name}) == (Standing.PERSON, "")
+    assert judge({"name": name, "public_body": True}, (), True) == (Standing.ENTITY, name)
+    school = f"Szkoła Podstawowa {name}"
+    assert judge({"name": school}, (), True) == (Standing.ENTITY, school)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Spółka jawna Majdan Testowski",
+        "Majdan Testowski, Próbny Sp. z o.o.",
+        'PHU "MAJDAN" Testowicz Spółka Jawna',
+        "Firma Handlowa Majdan Testowski Sp. Jawna – Testniak",
+        "MAJDAN-BUD spółka jawna, Majdan Testowski, Próbna",
+        "Lider Konsorcjum: Majdan Testowski i Wspólnicy Testex Spółka Komandytowa",
+        # A misspelled form, and partners without one.
+        "Majdan Testowicz Spóła Jawna",
+        "Majdan Testowski i Wspólnicy",
+    ],
+)
+def test_a_legal_form_anywhere_in_the_name_outweighs_an_extra_letter(name):
+    assert judge({"name": name})[0] is not Standing.PERSON
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Spółka jawna Andzej Testowski",
+        "Spółka jawna Annna Testowska",
+        "Testex sp. z o.o. (lider), Andzej Testowski",
+        # A civil partnership is no legal form of an entity.
+        "Barabara Testowska s.c.",
+        "Testex, Barabara Testowska",
+    ],
+)
+def test_a_legal_form_does_not_outweigh_the_older_guesses(name):
+    assert judge({"name": name}) == (Standing.PERSON, "")
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Barabara Testowa", "Usługi Barabara", "Annxa Usługi Testowska", "Barxabxara Testowska"],
+)
+def test_an_extra_letter_needs_a_likely_surname_beside_it_and_no_second_mistake(name):
     assert judge({"name": name}) == (Standing.UNPROVEN, name)

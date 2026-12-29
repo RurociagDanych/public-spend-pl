@@ -258,6 +258,8 @@ _PARTNERSHIP = re.compile(
     r"(?<![\w.])(?:sp(?:\. ?| )[jk]\.?|sp\.? (?:jawna|komandytowa)"
     r"|spolka (?:jawna|komandytowa))(?!\w)"
 )
+# What is left of a form in "Spóła Jawna" or "Testowski i Wspólnicy". No proof of an entity.
+_PARTNERSHIP_WORD = re.compile(r"\b(?:jawna|komandytowa|wspolnicy)\b")
 _CONTACT = re.compile(r"@|www\.|https?:|(?<!\w)ul\.")
 
 
@@ -426,7 +428,10 @@ def judge(
     # Only here, not in _is_entity: a guess at a spelling does not outweigh the proof of an entity,
     # nor take the page from a buyer that opens like an institution.
     institution = buyer and (_OPENING.match(folded) or _BUYER.match(folded))
-    if not institution and may_name_miswritten_person(name):
+    # A legal form that proves no single entity above still outweighs the weakest guess, any letter
+    # too many.
+    has_form = _ANY_POLISH.search(folded) or _PARTNERSHIP_WORD.search(folded)
+    if not institution and may_name_miswritten_person(name, extra_letter=not has_form):
         return Standing.PERSON, ""
     kept = _without_address(kept, name[len(kept) :])
     if not re.search(r"\w", kept):
