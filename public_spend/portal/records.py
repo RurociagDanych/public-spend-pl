@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from public_spend.portal import layout, text
+from public_spend.portal.cpv import cpv_name
 from public_spend.portal.html import Html, tag
 
 # The page of the amounts that wait for a confirmation.
@@ -16,6 +17,13 @@ def notice_link(source: str, notice_number: str | None) -> object:
     if url is None:
         return "Ogłoszenie bez numeru"
     return tag("a", f"Ogłoszenie {source.upper()} {notice_number}", href=url, rel="noreferrer")
+
+
+def subject(code: str | None) -> str:
+    """What is bought, by its CPV code."""
+    if not code:
+        return "Przedmiot nieznany"
+    return cpv_name(code) or text.UNKNOWN_CODE
 
 
 def _beside_a_sum(key: str) -> str:

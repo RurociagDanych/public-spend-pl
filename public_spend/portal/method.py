@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import unquote, urlsplit
 
-from public_spend.portal import layout, outcomes, text, unconfirmed
+from public_spend.portal import layout, outcomes, tenders, text, unconfirmed
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
 
@@ -158,6 +158,31 @@ def _amounts() -> Html:
     )
 
 
+def _open_tenders() -> Html:
+    """Which tenders the list of open ones holds, how titles are hidden and deadlines followed."""
+    return join(
+        tag(
+            "p",
+            f"Zakładka „{tenders.HEADING}” na stronie „Najnowsze” i strony zamawiających pokazują "
+            "krajowe przetargi (BZP), w których można jeszcze złożyć ofertę. Przetarg znika "
+            "z listy najwyżej kilkanaście minut po terminie według czasu w Polsce, a gdy nie "
+            "podano godziny, po końcu dnia. Dane odświeżamy raz dziennie, w nocy.",
+        ),
+        layout.notes(
+            "Nie ma tam przetargów z TED ani takich, których wszystkie części są już "
+            "rozstrzygnięte.",
+            "Tytuł pokazujemy tylko, dopóki przetarg jest otwarty. Gdy może zawierać nazwisko "
+            "osoby albo dane kontaktowe, ukrywamy go i w jego miejscu podajemy branżę. Reguła bywa "
+            "zawodna: czasem ukrywa nazwę ulicy lub patrona, a samo nazwisko może przepuścić.",
+            "O zmianie terminu urząd publikuje osobne ogłoszenie. Czytamy takie ogłoszenia od "
+            "1 grudnia 2026 r. i podajemy termin z najnowszego oraz dzień, w którym się ukazało. "
+            "Gdy nie uda się go pobrać lub odczytać, na liście może zostać poprzedni termin.",
+            "Dopisek „Ten urząd” używa tych samych liczb co porównanie na stronie zamawiającego i "
+            "pomija różnice do 2 punktów procentowych.",
+        ),
+    )
+
+
 def _report(contact_url: str | None) -> str:
     if not contact_url:
         return "Adres do zgłaszania błędów nie został jeszcze podany dla tej instalacji."
@@ -215,13 +240,16 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
         gaps = (
             "Podmiot bez formy prawnej w nazwie, którego źródło nie wskazuje jako publiczny, "
             "pokazujemy bez NIP i REGON, więc nie powiążemy go ze spółką.",
-            "Nie pokazujemy tytułów zamówień ani projektów; treść jest w oficjalnym ogłoszeniu.",
+            "Tytuły mają tylko otwarte przetargi. Przy udzielonych zamówieniach, unieważnionych "
+            "przetargach i projektach ich nie pokazujemy; treść zamówienia jest w oficjalnym "
+            "ogłoszeniu.",
         )
     else:
         sources = text.TENDER_SOURCES
         gaps = (
             text.CONTRACTORS_LEFT_OUT,
-            "Nie pokazujemy tytułów zamówień; treść jest w oficjalnym ogłoszeniu.",
+            "Tytuły mają tylko otwarte przetargi. Przy udzielonych zamówieniach i unieważnionych "
+            "przetargach ich nie pokazujemy; treść jest w oficjalnym ogłoszeniu.",
         )
     return join(
         tag("h1", "Dane i metoda"),
@@ -270,6 +298,8 @@ def method(reader: Reader, contact_url: str | None, contractors: bool) -> Html:
             "kilku numerów NIP albo kilku województw, oraz wpisy z innym numerem REGON. Dlatego "
             "jeden urząd nadal może mieć kilka wpisów.",
         ),
+        _heading(tenders.ANCHOR),
+        _open_tenders(),
         _heading("porownanie"),
         tag(
             "p",

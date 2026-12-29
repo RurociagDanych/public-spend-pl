@@ -38,10 +38,11 @@ _TYPED = {
     "similar_over_budget_share median_days similar_median_days used_single_offer_share "
     "unused_single_offer_share",
     "decimal(20, 2)": "value eu_amount summable_value total_value total_eu_amount "
-    "summable_eu_amount summable_company_value unconfirmed_value",
+    "summable_eu_amount summable_company_value unconfirmed_value estimate",
     "date": "registered_on published_on awarded_on concluded_on started_on ended_on month "
     "first_date last_date first_result_on last_result_on cancelled_on return_until first_on_1 "
-    "first_on_2 first_on_3 expected_on",
+    "first_on_2 first_on_3 expected_on announced_on deadline_on deadline_moved_on",
+    "time": "deadline_time",
     "boolean": "joint_bid framework value_repaired currency_assumed",
 }
 TYPES = {column: kind for kind, columns in _TYPED.items() for column in columns.split()}
@@ -295,7 +296,8 @@ def test_links_to_the_data_page_lead_to_a_section(tmp_path, contractors):
     outlook = {"buyer_return": [{"buyer_id": BUYER, "failed_procedures": 6, "returned_90": 5}]}
     _publish(path, ROWS | outlook)
     app = Portal(path, today=lambda: TODAY, contractors=contractors)
-    pages = [get(app, page)[1] for page in ("/", "/najnowsze", f"/zamawiajacy/{BUYER}")]
+    awards = ("/najnowsze", "widok=udzielone")
+    pages = [get(app, *page)[1] for page in (("/",), awards, (f"/zamawiajacy/{BUYER}",))]
     front, newest, buyer = (set(re.findall(r'href="/dane#(\w+)"', page)) for page in pages)
     assert front == {"slowniczek"} and newest == {"sumy", "slowniczek"}
     assert buyer == {"sumy", "slowniczek", "powtorki"}
@@ -332,7 +334,8 @@ def test_the_overview_leads_from_the_search_to_the_numbers(tmp_path, contractors
     order = [
         "Sprawdź",
         'role="search"',
-        '<li><a href="/najnowsze">Najnowsze zamówienia</a></li>',
+        '<li><a href="/najnowsze">Otwarte przetargi: ',
+        '<li><a href="/najnowsze?widok=udzielone">Najnowsze zamówienia</a></li>',
         "mogą wrócić</a>",
         "Kiedy urząd zwykle kupuje",
         "na tle podobnych",

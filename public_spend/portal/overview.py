@@ -8,12 +8,13 @@ from public_spend.portal import layout, text
 from public_spend.portal.chart import COUNTS, bars, counts
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
-from public_spend.portal.newest import PATH, RETURNS, Filters
+from public_spend.portal.newest import AWARDS, PATH, RETURNS, Filters
 from public_spend.privacy import MASKED
 
 # The last two are sections of a buyer page, so they start with the choice of a buyer.
 _USES = (
-    ("Najnowsze zamówienia", PATH),
+    ("Otwarte przetargi: gdzie można teraz złożyć ofertę", PATH),
+    ("Najnowsze zamówienia", Filters(view=AWARDS).address()),
     ("Które unieważnione przetargi mogą wrócić", Filters(view=RETURNS).address()),
     ("Kiedy urząd zwykle kupuje: wybierz urząd", "/zamawiajacy"),
     ("Jak urząd wypada na tle podobnych przetargów: wybierz urząd", "/zamawiajacy"),

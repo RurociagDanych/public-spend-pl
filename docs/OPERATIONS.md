@@ -104,12 +104,16 @@ After `daily` and `backfill` one short notice names the problems that are open:
 - a source has been `deferred` in every daily run for 3 days. During a long `krs run` this is
   expected for KRS;
 - the published data of a source is older than the portal accepts, or absent;
-- the amounts of TED or BZP [look wrong](#amounts-that-look-wrong).
+- the amounts of TED or BZP [look wrong](#amounts-that-look-wrong);
+- `BZP has 7 unread deadline changes`: in the landing files of the last 7 days
+  [`unread_deadline_change`](DATA_SOURCES.md#moved-deadlines) is above 5, or above 5% of
+  `change_notices`, so the portal may show old deadlines. Files without the counters add nothing;
+- one of those landing files cannot be read.
 
 The URL gets a POST with JSON `{"text": "..."}`; redirects are not followed. The command is run
 without a shell, gets the text on standard input, and its output is discarded. If both are set,
-only the URL is used; with neither, nothing is sent. A notice holds source names, dates and fixed
-words, never a path, host or parsed value.
+only the URL is used; with neither, nothing is sent. A notice holds source names, dates, counts
+and fixed words, never a path, host or parsed value.
 
 A problem is sent when it appears, then again every 7 days while it lasts, and as new if it returns
 after it was gone (`pipeline/alerts.json`). One notice names up to 10; the rest follow after the next
@@ -329,12 +333,21 @@ notices, buyer search, buyer, amounts that wait for a confirmation (`/weryfikacj
 and [data quality](#quality-report) with the sums beside the reports of UZP. No JavaScript, cookies
 or outside assets, and no access log.
 
-`/najnowsze` lists the newest awards and the failed tenders that may come back, of all buyers and
-never with a contractor. Every filter is in the address, so a view can be saved: `widok=wroci`,
-`dni=3|7|30`, `od=100000|1000000|10000000` (PLN), `powod=no_offers|over_budget` and
-`b=<CPV division>`, which can repeat; any other value means the default. `q=<words>` keeps the
-entries whose buyer name, buyer town or CPV names hold every word, or a word with another short
-ending. The days count back from the newest award in the data, so an old file still shows entries.
+`/najnowsze` lists the open tenders, the newest awards and the failed tenders that may come back, of
+all buyers and never with a contractor. Every filter is in the address, so a view can be saved:
+
+- `widok=otwarte|udzielone|wroci`. Without it the open tenders are shown, but an address with `dni` or
+  `od` leads to the awards, which were the default before;
+- open tenders: `czas=7|14`, the least days left, and `sort=termin` for the nearest deadline first;
+- awards: `dni=3|7|30` and `od=100000|1000000|10000000` (PLN). The days count back from the newest
+  award in the data, so an old file still shows entries;
+- failed tenders: `powod=no_offers|over_budget`;
+- all views: `b=<CPV division>` and `w=<voivodeship>`, which can repeat, and `q=<words>`. It keeps the
+  entries whose buyer name, buyer town, CPV names or, for open tenders, title hold every word, or a
+  word with another short ending.
+
+Any other value means the default. A tender is left out once its deadline has passed in Warsaw time,
+which is checked on every request; a proxy that keeps pages delays that by as long as it keeps them.
 
 | Variable | Effect |
 |---|---|

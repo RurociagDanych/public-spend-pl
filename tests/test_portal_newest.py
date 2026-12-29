@@ -23,6 +23,7 @@ from public_spend.privacy import MASKED
 from public_spend.privacy.values import voivodeship
 
 PATH = "/najnowsze"
+AWARDS = f"{PATH}?widok=udzielone"
 OTHER = "nip:0000000001"
 LAST = date(2026, 1, 5)
 ROADS, DESIGN, FOOD = "45233120-6", "71320000-7", "15000000-8"
@@ -45,6 +46,9 @@ def page(tmp_path):
             _publish(tmp_path / f"{len(published)}.duckdb", ROWS | {"buyer": BUYERS} | tables)
         database = tmp_path / f"{published.index(tables) + 1}.duckdb"
         app = Portal(database, today=lambda: TODAY, contractors=contractors)
+        # Most tests here are of the awards; those of the default view are of the open tenders.
+        if path == PATH and "widok=" not in query:
+            query = f"widok=udzielone&{query}"
         status, body, _ = get(app, path, query)
         assert status == 200
         return unescape(body)
@@ -191,8 +195,8 @@ def test_several_categories_find_a_notice_by_any_with_its_whole_amount(page):
     assert _counts(body) == {"45": 1, "71": 1, "15": 1, "33": 1}
     assert _counts(page("b=45&od=100000", award=awards)) == {}
     assert "</strong>Roboty budowlane i Żywność</summary>" in body and "<details>" in body
-    assert f'<a href="{PATH}?b=15" aria-label="Usuń branżę: Roboty budowlane">' in body
-    assert f'<a href="{PATH}">wyczyść</a>' in body
+    assert f'<a href="{AWARDS}&b=15" aria-label="Usuń branżę: Roboty budowlane">' in body
+    assert f'<a href="{AWARDS}">wyczyść</a>' in body
     assert f'<a href="{PATH}?widok=wroci&b=45&b=15">Może wrócić</a>' in body
     assert "</strong>wybrane: 3</summary>" in page("b=45&b=15&b=71", award=awards)
     plain = page(award=awards)
@@ -259,10 +263,10 @@ def test_each_count_follows_the_other_filters_only(page):
 def test_chosen_voivodeships_are_named_linked_and_kept_by_the_views(page):
     body = page("w=brak&w=lodzkie&b=15", award=REGIONAL)
     assert "<strong>Województwo: </strong>łódzkie i nieznane</summary>" in body
-    assert f'<a href="{PATH}?b=15&w=brak" aria-label="Usuń województwo: łódzkie">' in body
+    assert f'<a href="{AWARDS}&b=15&w=brak" aria-label="Usuń województwo: łódzkie">' in body
     assert ">woj. łódzkie ×</a>" in body and ">woj. nieznane ×</a>" in body
-    assert f'<a href="{PATH}?w=lodzkie&w=brak" aria-label="Usuń branżę: Żywność">' in body
-    assert f'<a href="{PATH}">wyczyść</a>' in body
+    assert f'<a href="{AWARDS}&w=lodzkie&w=brak" aria-label="Usuń branżę: Żywność">' in body
+    assert f'<a href="{AWARDS}">wyczyść</a>' in body
     assert f'<a href="{PATH}?widok=wroci&b=15&w=lodzkie&w=brak">Może wrócić</a>' in body
     assert "bez branży, województwa lub kwoty" in page("w=opolskie", award=REGIONAL)
 
@@ -377,7 +381,7 @@ def test_what_may_be_bought_already_has_a_heading_on_each_of_its_pages(page, pat
 def test_entries_without_a_voivodeship_are_counted_and_linked(page):
     awards = [*REGIONAL, *(_lot(n, 1, 5, DESIGN) for n in range(5, 9))]
     body = page("w=slaskie&dni=30", award=awards)
-    link = f'<a href="{PATH}?dni=30&w=slaskie&w=brak">Pokaż także te</a>'
+    link = f'<a href="{AWARDS}&dni=30&w=slaskie&w=brak">Pokaż także te</a>'
     assert f"Kolejne 5 ogłoszeń nie ma województwa. {link}</p>" in body
     assert body.index("2 ogłoszenia</h2>") < body.index("Kolejne 5") < body.index("<h3")
     # The other filters apply, also when nothing else is left.
@@ -412,7 +416,7 @@ def test_the_other_view_carries_the_filters_without_using_them(page):
     assert "Nic nie pasuje" in awards
     returns = page("widok=wroci&dni=30&od=100000", **tables)
     assert _returned(returns) == [1] and 'class="chips"' not in returns
-    assert f'<a href="{PATH}?dni=30&od=100000">Udzielone zamówienia</a>' in returns
+    assert f'<a href="{AWARDS}&dni=30&od=100000">Udzielone zamówienia</a>' in returns
     # The form keeps them as well.
     for name, value in (("widok", "wroci"), ("dni", "30"), ("od", "100000")):
         assert returns.count(f'<input type="hidden" name="{name}" value="{value}">') == 1
@@ -421,7 +425,7 @@ def test_the_other_view_carries_the_filters_without_using_them(page):
 
 def test_clearing_drops_the_carried_filters_and_keeps_the_visible_ones(page):
     query = "b=45&w=slaskie&dni=30&od=100000&powod=no_offers"
-    assert f'<a href="{PATH}?dni=30&od=100000">wyczyść</a>' in page(query)
+    assert f'<a href="{AWARDS}&dni=30&od=100000">wyczyść</a>' in page(query)
     returns = page(f"widok=wroci&{query}")
     assert f'<a href="{PATH}?widok=wroci&powod=no_offers">wyczyść</a>' in returns
 
@@ -437,7 +441,8 @@ def test_paging_keeps_every_filter(page):
     first = page("w=brak&w=slaskie&b=45&b=15&dni=30&od=100000", award=awards)
     assert "30 ogłoszeń</h2>" in first and "Strona 1 z 2" in first
     link = re.search(r'<a href="/najnowsze\?([^"#]+)#s">Następna', first)[1]
-    assert link == "dni=30&od=100000&b=45&b=15&w=slaskie&w=brak&s=2" and 'id="s"' in first
+    kept = "dni=30&od=100000&b=45&b=15&w=slaskie&w=brak"
+    assert link == f"widok=udzielone&{kept}&s=2" and 'id="s"' in first
     second = page(link, award=awards)
     assert _numbers(first) + _numbers(second) == list(range(30, 0, -1))
     assert "Strona 2 z 2" in page(link.replace("s=2", "s=999"), award=awards)
@@ -446,10 +451,10 @@ def test_paging_keeps_every_filter(page):
 @pytest.mark.parametrize(
     "query",
     [
-        "widok=x&dni=8&od=5&powod=y&b=99&s=0",
+        "dni=8&od=5&powod=y&b=99&s=0",
         "dni=-3&od=1e9&b=4&b=455&b=ab&s=-1",
         "dni=%00&od=%27+or+1%3D1+--&b=%27&b=%D9%A4%D9%A5&s=x",
-        "dni=&od=&b=&w=&widok=&s=&%FF=%FF&&&=",
+        "dni=&od=&b=&w=&s=&%FF=%FF&&&=",
         "w=%C5%9Bl%C4%85skie&w=SLASKIE&w=nieznane&w=slaskie%00&w=%27",
     ],
 )
@@ -463,7 +468,8 @@ def test_every_choice_fits_in_one_address(page, letter):
     # A field counts its length in UTF-16 units.
     typed = letter * (MAX_TYPED * 2 // len(letter.encode("utf-16-le")))
     ticked = [f"{c.parameter}={value}" for c in (BRANCHES, REGIONS) for value in c.names]
-    chosen = ["widok=udzielone&dni=30&od=10000000&powod=over_budget", *ticked]
+    selects = "czas=14&sort=termin&dni=30&od=10000000&powod=over_budget"
+    chosen = [f"widok=udzielone&{selects}", *ticked]
     query = "&".join([*chosen, urlencode({"q": typed})])
     assert len(query) + len("&s=100000") < MAX_QUERY_STRING
     body = page(query, award=[_lot(1, 1, 5)])
@@ -562,11 +568,12 @@ def test_the_word_works_with_the_other_filters(page):
     assert _numbers(body) == [3]
     assert _counts(body, "w") == {"lodzkie": 1, "brak": 1} and _counts(body) == {}
     assert "Kolejne 1 ogłoszenie nie ma województwa. " in body
-    assert f'<a href="{PATH}?w=lodzkie&w=brak&q=szko%C5%82a">Pokaż także to</a>' in body
+    assert f'<a href="{AWARDS}&w=lodzkie&w=brak&q=szko%C5%82a">Pokaż także to</a>' in body
     assert f'<a href="{PATH}?widok=wroci&w=lodzkie&q=szko%C5%82a">Może wrócić</a>' in body
-    assert f'<a href="{PATH}?w=lodzkie" aria-label="Usuń słowo: szkoła">słowo: szkoła ×</a>' in body
-    assert f'<a href="{PATH}?q=szko%C5%82a" aria-label="Usuń województwo: łódzkie">' in body
-    assert f'<a href="{PATH}">wyczyść</a>' in body
+    removal = 'aria-label="Usuń słowo: szkoła">słowo: szkoła ×</a>'
+    assert f'<a href="{AWARDS}&w=lodzkie" {removal}' in body
+    assert f'<a href="{AWARDS}&q=szko%C5%82a" aria-label="Usuń województwo: łódzkie">' in body
+    assert f'<a href="{AWARDS}">wyczyść</a>' in body
     assert _counts(page("q=szko%C5%82a", **NAMED)) == {"45": 1, "71": 1}
     # Unlike the period, the word is a filter of both views, so it is no hidden field.
     returns = page("widok=wroci&q=szko%C5%82a&w=lodzkie", **NAMED)
@@ -579,7 +586,7 @@ def test_paging_keeps_the_word(page):
     awards = [_lot(n, 1, n) for n in range(1, 31)]
     first = page("q=+drogi++testowa", award=awards)
     link = re.search(r'<a href="/najnowsze\?([^"#]+)#s">Następna', first)[1]
-    assert link == "q=drogi+testowa&s=2"
+    assert link == "widok=udzielone&q=drogi+testowa&s=2"
     assert len(_numbers(page(link, award=awards))) == 5
 
 
@@ -596,7 +603,7 @@ def test_the_word_field_explains_itself_and_what_it_leaves_out(page, view):
     assert "Nie szukamy słów krótszych niż 3 znaki: „w”, „1”." in body
     assert "Szukamy najwyżej 6 słów, więc pomijamy: „fff”." in body
     assert f"Szukaliśmy „dróg”, „aaa”, „bbb”, „ccc”, „ddd”, „eee” tylko {places}, " in body
-    assert "a nie w tytułach zamówień, bo portal ich nie ma." in body
+    assert "a nie w tytułach, bo ta lista ich nie ma." in body
     assert "Lista nie jest" not in body
     assert "tytułach" not in page(f"widok={view}&w=opolskie", **NAMED)
     # Too short to filter is said, and there is nothing to take away.

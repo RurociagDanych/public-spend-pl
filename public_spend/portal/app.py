@@ -6,9 +6,10 @@ import re
 import sys
 import traceback
 from collections.abc import Callable, Iterable
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs
+from zoneinfo import ZoneInfo
 
 from public_spend.portal import layout
 from public_spend.portal.data import Database, Reader, Unavailable
@@ -69,6 +70,11 @@ def _name(reader: Reader, table: str, key: str, value: str) -> str | None:
     return row and row["name"]
 
 
+def _warsaw_now() -> datetime:
+    # Deadlines are in Warsaw time, and the server can run in another zone.
+    return datetime.now(ZoneInfo("Europe/Warsaw"))
+
+
 class _Moved(Exception):
     """The page has another address now, given as the only argument."""
 
@@ -98,10 +104,12 @@ class Portal:
         today: Callable[[], date] = date.today,
         *,
         contractors: bool = False,
+        now: Callable[[], datetime] = _warsaw_now,
     ) -> None:
         self.database = Database(database)
         self.contact_url = contact_url
         self.today = today
+        self.now = now
         self.contractors = contractors
 
     def __call__(self, environ: dict, start_response: Callable) -> Iterable[bytes]:
@@ -177,11 +185,11 @@ class Portal:
             elif path == NEWEST:
                 title, section, shown = "Najnowsze", NEWEST, {"ted", "bzp"}
                 description = (
-                    "Co urzędy w całej Polsce ostatnio zamówiły i które nieudane przetargi mogą "
-                    "wrócić. Do wyboru branża, województwo i kwota."
+                    "Otwarte przetargi, ostatnio udzielone zamówienia i nieudane przetargi, które "
+                    "mogą wrócić, z całej Polski. Do wyboru branża i województwo."
                 )
                 current = _page_number(parameters, "s", _LIST_PAGES)
-                body = newest(reader, parameters, current, self.today())
+                body = newest(reader, parameters, current, self.today(), self.now())
             elif path == UNCONFIRMED:
                 title, section, shown = "Kwoty do weryfikacji", "", {"ted", "bzp"}
                 description = (
@@ -234,7 +242,9 @@ class Portal:
                     f"{title}: przetargi i zamówienia tego zamawiającego według ogłoszeń z BZP "
                     "i TED."
                 )
-                body = buyer(reader, buyer_id[1], lists, self.today(), self.contractors)
+                body = buyer(
+                    reader, buyer_id[1], lists, self.today(), self.now(), self.contractors
+                )
                 if body is None and (joined := _joined_buyer(reader, buyer_id[1])):
                     raise _Moved(f"/zamawiajacy/{joined}")
                 # How procedures end is always about BZP, also when there is nothing to show.

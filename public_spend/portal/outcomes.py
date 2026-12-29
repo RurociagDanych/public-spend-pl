@@ -123,6 +123,29 @@ def _summary(pairs: dict[str, _Pair]) -> str | None:
     return f"Na tle podobnych przetargów {listed}."
 
 
+def hint(row: dict) -> str | None:
+    """What sets a buyer apart from similar tenders, in one line for its open tenders.
+
+    None when its page compares neither measure: then nothing says that it is like the others.
+    """
+    if row["procedures"] < text.OUTCOME_MIN_PROCEDURES:
+        return None
+    pairs = _pairs(row)
+    wording = {
+        "single_offer": "jedna oferta w {} przetargów (podobne: {})",
+        "cancelled": "unieważnione {} (podobne: {})",
+    }
+    compared = [name for name in wording if pairs[name].change is not None]
+    if not compared:
+        return None
+    parts = [
+        wording[name].format(_percent(pairs[name].own), _percent(pairs[name].similar))
+        for name in compared
+        if pairs[name].change
+    ]
+    return f"Ten urząd: {'; '.join(parts) or 'podobnie jak inni w podobnych przetargach'}"
+
+
 def _count(part: int, whole: int) -> str:
     return f"{text.number(part)} z {text.number(whole)}" if whole else "brak danych"
 

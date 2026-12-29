@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from urllib.parse import quote
 
-from public_spend.portal import layout, outcomes, purchases, records, returns, text
+from public_spend.portal import layout, outcomes, purchases, records, returns, tenders, text
 from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
@@ -262,10 +262,11 @@ def _no_outlook(reader: Reader, buyer_id: str) -> Html | None:
     return None
 
 
-def _contents(outlook: bool) -> Html:
+def _contents(outlook: bool, offers: bool) -> Html:
     """Links to the sections of the buyer page, those on returns and purchases with ``outlook``."""
-    # Shorter than the headings: all four have to fit two lines of a phone.
+    # Shorter than the headings, to take few lines of a phone.
     links = [
+        offers and (tenders.ANCHOR, tenders.HEADING),
         (outcomes.ANCHOR, "Wyniki przetargów"),
         outlook and (returns.ANCHOR, "Co może wrócić"),
         outlook and (purchases.ANCHOR, "Stałe zakupy"),
@@ -304,9 +305,17 @@ def _same_name(reader: Reader, found: dict) -> Html | None:
 
 
 def buyer(
-    reader: Reader, buyer_id: str, parameters: dict, today: date, contractors: bool
+    reader: Reader,
+    buyer_id: str,
+    parameters: dict,
+    today: date,
+    now: datetime,
+    contractors: bool,
 ) -> Html | None:
-    """The body of ``/zamawiajacy/<id>``, or None when there is no such buyer."""
+    """The body of ``/zamawiajacy/<id>``, or None when there is no such buyer.
+
+    ``now`` is the Warsaw time that the deadlines of open tenders are compared with.
+    """
     found = reader.one("select * from buyer where buyer_id = ?", buyer_id)
     if found is None:
         return None
@@ -345,6 +354,7 @@ def buyer(
         masked = []
         note = f"{text.CONTRACTORS_LEFT_OUT} "
     no_outlook = _no_outlook(reader, buyer_id)
+    offers = tenders.still_open(reader, now, tenders.NEAREST, buyer_id)
     seat = text.seat(found["locality"], found["voivodeship"])
     unknown = not (seat or found["nip"] or found["regon"])
     return join(
@@ -365,8 +375,9 @@ def buyer(
                 *outcomes.facts(outcome),
             ]
         ),
-        _contents(outlook=no_outlook is None),
+        _contents(outlook=no_outlook is None, offers=bool(offers)),
         _same_name(reader, found),
+        tenders.section(offers, outcome, now.date()),
         outcomes.section(reader, outcome),
         no_outlook
         or [

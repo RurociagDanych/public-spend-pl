@@ -10,7 +10,7 @@ from urllib.parse import quote
 from public_spend.portal import layout, text
 from public_spend.portal.data import Reader
 from public_spend.portal.html import Html, join, tag
-from public_spend.portal.newest import Filters
+from public_spend.portal.newest import AWARDS, Filters
 from public_spend.portal.words import MAX_WORDS, MIN_LENGTH, clean
 from public_spend.privacy import MASKED
 
@@ -240,7 +240,8 @@ def search_buyers(reader: Reader, query: str, current: int) -> Html:
     if not count:
         # The newest page looks for words in names, never for a register number.
         number = _NUMBER.fullmatch(searched)
-        newest = Filters.read({} if number else {"q": [query]}).address()
+        words = {} if number else {"q": [query]}
+        newest = Filters.read({"widok": [AWARDS], **words}).address()
         return join(
             head,
             tag("h2", "Brak wyników"),

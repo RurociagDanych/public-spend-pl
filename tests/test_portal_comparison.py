@@ -94,7 +94,7 @@ def test_the_newest_page_marks_what_its_amount_lacks(publish):
         _award(2, 900, None, value_status="framework", **lot),
         _award(3, 900, None, value_status="framework"),
     ]
-    body = get(publish(award=awards), "/najnowsze")[1]
+    body = get(publish(award=awards), "/najnowsze", "widok=udzielone")[1]
     assert re.findall(r'<p class="status">(.*?)</p>', body) == [
         "bez części kwot z ogłoszenia",
         "kwota jest w ogłoszeniu, ale może nie być wydatkiem",

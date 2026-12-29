@@ -1,11 +1,12 @@
 """One short notice after a run about failures, held months, deferrals, old data and odd amounts.
 
-The problems are read from the run manifests, the month checks and the published file, so every
-run sees the same set. A notice holds source names, dates and fixed words only.
+The problems are read from the run manifests, the month checks, the landing files and the published
+file, so every run sees the same set. A notice holds source names, dates, counts and fixed words.
 """
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import re
@@ -13,12 +14,14 @@ import shlex
 import subprocess
 import time
 import urllib.request
+from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
 
+from public_spend.landing import Partition, partition_path
 from public_spend.marts.publish import PUBLISHED, STALE_AFTER
 from public_spend.pipeline import manifest
 from public_spend.privacy import Source
@@ -28,6 +31,11 @@ COMMAND_ENV = "PUBLIC_SPEND_ALERT_COMMAND"
 DEFERRED_LIMIT = timedelta(days=3)
 # An open problem is named again after this long, not after every run.
 REMIND_AFTER = 7 * 86400
+# Over the last days, more unread moves of deadlines than this, or than this percentage of all
+# notices of a change, are a problem.
+_UNREAD_LIMIT = 5
+_UNREAD_PERCENT = 5
+_UNREAD_DAYS = 7
 _TIMEOUT = 10
 _LISTED = 10
 _NAMES = {"krs": "KRS", "ted": "TED", "bzp": "BZP", "eu_funds": "EU Funds"}
@@ -122,6 +130,24 @@ def _backfill_problems(data_dir: Path) -> dict[str, str]:
     return found
 
 
+def _deadline_problems(data_dir: Path, today: date) -> dict[str, str]:
+    """Moves of deadlines that could not be read, so that the portal may show the old ones."""
+    counts: Counter[str] = Counter()
+    for age in range(1, _UNREAD_DAYS + 1):
+        day = Partition.of_day(today - timedelta(days=age))
+        path = partition_path(data_dir, Source.BZP, day)
+        if not path.exists():
+            continue
+        with gzip.open(path, "rt", encoding="utf-8") as rows:
+            for row in map(json.loads, rows):
+                if row["kind"] == "counter":
+                    counts[row["fields"]["counter"]] += row["fields"]["count"]
+    unread, changes = counts["unread_deadline_change"], counts["change_notices"]
+    if unread <= _UNREAD_LIMIT and 100 * unread <= _UNREAD_PERCENT * changes:
+        return {}
+    return {"deadlines:bzp": f"{_NAMES['bzp']} has {unread} unread deadline changes"}
+
+
 def _stale_problems(data_dir: Path, today: date) -> dict[str, str]:
     published = data_dir / PUBLISHED
     if not published.exists():
@@ -161,6 +187,11 @@ def problems(data_dir: Path, now: datetime | None = None) -> dict[str, str]:
     """The open problems, each under a key that stays the same while it lasts."""
     now = now or datetime.now(UTC)
     found = _run_problems(data_dir, now) | _backfill_problems(data_dir)
+    try:
+        found |= _deadline_problems(data_dir, now.date())
+    except Exception as error:
+        # A damaged file can fail in many ways, and none may hide the other problems.
+        found["landing:bzp"] = f"{_NAMES['bzp']} landing file unreadable: {type(error).__name__}"
     try:
         # One after the other: a failed check of the amounts keeps what the first one found.
         found |= _stale_problems(data_dir, now.date())

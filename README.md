@@ -63,7 +63,13 @@ the portal does not use it.
 
 ## The portal
 
-Real data as of 2026-12-26, one municipality. The portal is in Polish.
+The portal is in Polish. Beside the pages of buyers it lists:
+
+- open tenders of BZP with their current deadline, by branch, voivodeship, word and time left. A line
+  under a tender compares how often its buyer got one offer or cancelled with similar tenders;
+- the newest awards of BZP and TED, and failed tenders that may come back.
+
+The pictures show real data as of 2026-12-26 for one municipality.
 
 ![Buyer page: how tenders of one municipality end, beside similar tenders](docs/images/buyer-outcomes.png)
 
@@ -102,7 +108,9 @@ A sudden jump of large whole amounts in TED or BZP raises an [alert](docs/OPERAT
   from the landed data; kept originals still hold the name.
   Companies and public bodies are stored in full, a possible sole trader under a trade name without
   numbers. The rules read names, so they can be wrong ([rules](docs/DATA_MODEL.md#privacy-rules)).
-- Street addresses, persons named in register extracts, and tender and project titles are not landed.
+- Street addresses, persons named in register extracts, and titles of awards and projects are not
+  landed. The title of a BZP tender is; it is left empty when it may name a person or holds contact
+  data, and published only while the tender is open ([rules](docs/DATA_MODEL.md#open-tenders)).
 
 ## Quick start
 

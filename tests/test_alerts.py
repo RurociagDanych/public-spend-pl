@@ -1,5 +1,6 @@
 """Notices after a run, sent to a fake receiver."""
 
+import gzip
 import json
 import shlex
 import sys
@@ -65,6 +66,62 @@ def test_every_kind_of_problem_has_a_key_and_no_detail(tmp_path):
         "backfill:ted",
     }
     assert str(tmp_path) not in " ".join(found.values())
+
+
+def _changes(data_dir, day, **counters):
+    path = data_dir / "landing" / "bzp" / f"2026-01-{day:02}.jsonl.gz"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {"kind": "counter", "fields": {"counter": name, "count": count}}
+        for name, count in counters.items()
+    ]
+    with gzip.open(path, "wt", encoding="utf-8") as text:
+        text.writelines(f"{json.dumps(row)}\n" for row in [*rows, {"kind": "meta"}])
+
+
+@pytest.mark.parametrize(
+    ("unread", "changes", "open_"),
+    [
+        *((0, 0, False), (0, 100, False), (5, 100, False), (6, 1000, True)),
+        *((5, 99, True), (1, 20, False), (1, 19, True)),
+    ],
+)
+def test_unread_moves_of_deadlines_are_a_problem_above_the_limits(
+    tmp_path, unread, changes, open_
+):
+    # The first and the last of the seven days before the run count together.
+    _changes(tmp_path, 13, unread_deadline_change=unread, change_notices=changes)
+    _changes(tmp_path, 19, unread_deadline_change=0, change_notices=0)
+    expected = {"deadlines:bzp": f"BZP has {unread} unread deadline changes"}
+    assert problems(tmp_path, NOW) == (expected if open_ else {})
+
+
+def test_older_days_and_files_without_the_counters_raise_nothing(tmp_path):
+    _changes(tmp_path, 12, unread_deadline_change=50, change_notices=60)
+    _changes(tmp_path, 18, listed_notices=400)
+    assert problems(tmp_path, NOW) == {}
+    for day in (17, 19):
+        _changes(tmp_path, day, unread_deadline_change=3, change_notices=300)
+    assert problems(tmp_path, NOW) == {"deadlines:bzp": "BZP has 6 unread deadline changes"}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"no gzip",
+        gzip.compress(b"{}\n" * 99)[:-9],
+        gzip.compress(b"no json"),
+        gzip.compress(b"[]"),
+        gzip.compress(b'{"fields": null}'),
+        gzip.compress(b'{"kind": "counter"}'),
+    ],
+)
+def test_an_unreadable_landing_file_keeps_the_other_problems(tmp_path, content):
+    _run(tmp_path, 19, ted="failed")
+    _changes(tmp_path, 19)
+    (tmp_path / "landing" / "bzp" / "2026-01-19.jsonl.gz").write_bytes(content)
+    (tmp_path / "portal.duckdb").write_bytes(b"no database")
+    assert set(problems(tmp_path, NOW)) == {"failed:ted", "landing:bzp", "published"}
 
 
 def test_old_and_absent_published_data_is_stale(tmp_path):

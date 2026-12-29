@@ -1,14 +1,15 @@
-"""The page of the newest awards and failed tenders of all buyers; it never reads a contractor."""
+"""The page of open tenders, newest awards and failed tenders; it never reads a contractor."""
 
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from itertools import groupby
+from typing import NamedTuple
 from urllib.parse import quote, urlencode
 
-from public_spend.portal import layout, records, returns, text
+from public_spend.portal import layout, records, returns, tenders, text
 from public_spend.portal.branches import BRANCHES
 from public_spend.portal.cpv import cpv_name
 from public_spend.portal.data import Reader
@@ -21,11 +22,11 @@ PATH = "/najnowsze"
 # Shorter than in the search of buyers: with every box ticked the address must stay below
 # ``app.MAX_QUERY_STRING``, and one typed character can take nine there.
 MAX_TYPED = 50
-_SEARCHED = "w nazwie zamawiającego, miejscowości lub branży"
-AWARDS, RETURNS = "udzielone", "wroci"
-_VIEWS = {AWARDS: "Udzielone zamówienia", RETURNS: "Może wrócić"}
-# The first value of each filter is its default and stays out of the addresses.
-_DAYS = {"7": "7 dni", "3": "3 dni", "30": "30 dni"}
+OPEN, AWARDS, RETURNS = "otwarte", "udzielone", "wroci"
+_VIEWS = {OPEN: tenders.HEADING, AWARDS: "Udzielone zamówienia", RETURNS: "Może wrócić"}
+_TIMES = {"": "dowolny", "7": "co najmniej 7 dni", "14": "co najmniej 14 dni"}
+_ORDERS = {tenders.NEWEST: "najnowsze ogłoszenia", tenders.NEAREST: "najbliższy termin"}
+_DAYS = {"3": "3 dni", "7": "7 dni", "30": "30 dni"}
 _MINIMUM = {
     "": "dowolna",
     "100000": "od 100 tys. zł",
@@ -33,8 +34,30 @@ _MINIMUM = {
     "10000000": "od 10 mln zł",
 }
 _REASONS = {"": "dowolny", "no_offers": "brak ofert", "over_budget": "oferty ponad budżet"}
-_AWARD_FORMS = ("ogłoszenie", "ogłoszenia", "ogłoszeń")
-_RETURN_FORMS = ("unieważniony przetarg", "unieważnione przetargi", "unieważnionych przetargów")
+_FORMS = {
+    OPEN: ("otwarty przetarg", "otwarte przetargi", "otwartych przetargów"),
+    AWARDS: ("ogłoszenie", "ogłoszenia", "ogłoszeń"),
+    RETURNS: ("unieważniony przetarg", "unieważnione przetargi", "unieważnionych przetargów"),
+}
+
+
+class _Select(NamedTuple):
+    """A filter with one value that only ``view`` uses."""
+
+    view: str
+    parameter: str
+    label: str
+    options: dict[str, str]
+
+
+# By the field of ``Filters``, whose default is the value that stays out of the addresses.
+_SELECTS = {
+    "time": _Select(OPEN, "czas", "Czas na ofertę", _TIMES),
+    "order": _Select(OPEN, "sort", "Kolejność", _ORDERS),
+    "days": _Select(AWARDS, "dni", "Ostatnie", _DAYS),
+    "minimum": _Select(AWARDS, "od", "Kwota", _MINIMUM),
+    "reason": _Select(RETURNS, "powod", "Powód unieważnienia", _REASONS),
+}
 # Each is a field of ``Filters`` with the chosen values and one of a row with its own values.
 _CHOICES = {"branches": BRANCHES, "regions": REGIONS}
 
@@ -95,11 +118,13 @@ order by max(p.published_on) desc, t.amount is null, t.currency is distinct from
 class Filters:
     """What the address asks for; anything unknown in it became the default.
 
-    ``days`` and ``minimum`` filter the awards only, ``reason`` the returns only. The other view
-    carries them in its address, so that they are still set on the way back.
+    Each field of ``_SELECTS`` belongs to one view. The other views carry it in their addresses, so
+    that it is still set on the way back.
     """
 
-    view: str = AWARDS
+    view: str = OPEN
+    time: str = ""
+    order: str = tenders.NEWEST
     days: str = "7"
     minimum: str = ""
     reason: str = ""
@@ -110,28 +135,40 @@ class Filters:
     @classmethod
     def read(cls, parameters: dict[str, list[str]]) -> Filters:
         """The filters of a parsed query string."""
-
-        def known(name: str, options: dict[str, str]) -> str:
-            value = parameters.get(name, [""])[0]
-            return value if value in options else next(iter(options))
-
-        return cls(
-            known("widok", _VIEWS),
-            known("dni", _DAYS),
-            known("od", _MINIMUM),
-            known("powod", _REASONS),
+        chosen = {}
+        for field, select in _SELECTS.items():
+            value = parameters.get(select.parameter, [""])[0]
+            chosen[field] = value if value in select.options else getattr(cls, field)
+        found = cls(
+            **chosen,
             **{field: choice.read(parameters) for field, choice in _CHOICES.items()},
             typed=clean(parameters.get("q", [""])[0], MAX_TYPED),
         )
+        view = parameters.get("widok", [""])[0]
+        if view not in _VIEWS:
+            # The awards were the default once: an old address with a filter of theirs means them,
+            # also at its default, which the form sent too.
+            old = any(
+                select.view == AWARDS
+                and parameters.get(select.parameter, [None])[0] in select.options
+                for select in _SELECTS.values()
+            )
+            view = AWARDS if old else OPEN
+        return replace(found, view=view)
+
+    def _changed(self, *views: str) -> dict[str, str]:
+        """The parameters of the selects of ``views`` that are not at their default."""
+        return {
+            select.parameter: getattr(self, field)
+            for field, select in _SELECTS.items()
+            if select.view in views and getattr(self, field) != getattr(Filters, field)
+        }
 
     def parameters(self) -> dict[str, object]:
         """The parameters that lead back here, without defaults."""
-        chosen = {
-            "widok": self.view if self.view != AWARDS else "",
-            "dni": self.days if self.days != "7" else "",
-            "od": self.minimum,
-            "powod": self.reason,
-        }
+        implied = self.view == OPEN and not self._changed(AWARDS)
+        chosen: dict[str, object] = {"widok": "" if implied else self.view}
+        chosen |= self._changed(*_VIEWS)
         chosen |= {choice.parameter: getattr(self, field) for field, choice in _CHOICES.items()}
         chosen["q"] = self.typed
         return {name: value for name, value in chosen.items() if value}
@@ -150,32 +187,49 @@ class Filters:
         return True
 
 
-def newest(reader: Reader, parameters: dict[str, list[str]], current: int, today: date) -> Html:
-    """The body of ``/najnowsze``."""
-    filters = Filters.read(parameters)
-    last = reader.one("select max(published_on) as last from award")["last"]
-    # A period holds a few thousand short rows, so one query serves the counts and every page.
-    if filters.view == RETURNS:
-        found = [
-            row | {"branches": [row["cpv"][:2]] if row["cpv"] else []}
-            for row in returns.waiting(reader, today)
-            if filters.reason in ("", row["reason"])
-        ]
-    elif last is None:
-        found = []
-    else:
-        found = [
+def _found(
+    reader: Reader, filters: Filters, last: date | None, today: date, now: datetime
+) -> list[dict]:
+    """The rows of the view under its own filters, each with the branches it belongs to."""
+    # A view holds a few thousand short rows, so one query serves the counts and every page.
+    if filters.view == AWARDS:
+        if last is None:
+            return []
+        return [
             row | {"branches": {code[:2] for code in row["codes"] or ()}}
             for row in reader.rows(_AWARDS, last - timedelta(days=int(filters.days)), MASKED)
             if _reaches(row, filters.minimum)
         ]
+    if filters.view == RETURNS:
+        rows = [
+            row for row in returns.waiting(reader, today) if filters.reason in ("", row["reason"])
+        ]
+    else:
+        earliest = now.date() + timedelta(days=int(filters.time or 0))
+        rows = [
+            row
+            for row in tenders.still_open(reader, now, filters.order)
+            if row["deadline_on"] >= earliest
+        ]
+    return [row | {"branches": [row["cpv"][:2]] if row["cpv"] else []} for row in rows]
+
+
+def newest(
+    reader: Reader, parameters: dict[str, list[str]], current: int, today: date, now: datetime
+) -> Html:
+    """The body of ``/najnowsze``; ``now`` is the Warsaw time that deadlines are compared with."""
+    filters = Filters.read(parameters)
+    last = reader.one("select max(published_on) as last from award")["last"]
+    found = _found(reader, filters, last, today, now)
     words = Words.read(filters.typed)
     if words.used:
         matches = words.matcher()
         found = [
             row
             for row in found
-            if matches([row["buyer_name"], row["buyer_locality"], *_branch_names(row)])
+            if matches(
+                [row["buyer_name"], row["buyer_locality"], row.get("title"), *_branch_names(row)]
+            )
         ]
     found = [row | {"regions": [region(row["buyer_voivodeship"])]} for row in found]
     # A count says what ticking the box would find, so it follows the other filters only.
@@ -190,8 +244,10 @@ def newest(reader: Reader, parameters: dict[str, list[str]], current: int, today
         tag("h1", "Najnowsze"),
         tag(
             "p",
-            "Co urzędy w całej Polsce ostatnio zamówiły i które nieudane przetargi mogą wrócić. ",
-            last and f"Najnowszy dzień w danych: {text.day(last)}.",
+            "Gdzie można teraz złożyć ofertę, co urzędy w całej Polsce ostatnio zamówiły i które "
+            "nieudane przetargi mogą wrócić. ",
+            # The day is that of the awards, and an open tender can be newer.
+            filters.view != OPEN and last and f"Najnowszy dzień w danych: {text.day(last)}.",
             class_="lead",
         ),
         _tabs(filters),
@@ -205,7 +261,7 @@ def newest(reader: Reader, parameters: dict[str, list[str]], current: int, today
             f"Lista nie jest zawężona słowem: wpisz co najmniej {MIN_LENGTH} znaki.",
             class_="said",
         ),
-        _results(filters, words, listed, current, counts["regions"][UNKNOWN]),
+        _results(reader, filters, words, listed, current, counts["regions"][UNKNOWN], now),
         _notes(filters),
     )
 
@@ -256,6 +312,12 @@ def _quoted(words: tuple[str, ...]) -> str:
     return ", ".join(f"„{word}”" for word in words)
 
 
+def _searched(view: str) -> str:
+    """Where the words are looked for; only open tenders have titles."""
+    title = "tytule, " if view == OPEN else ""
+    return f"w {title}nazwie zamawiającego, miejscowości lub branży"
+
+
 def _word_field(filters: Filters, words: Words) -> Html:
     """The text field, its hint and what of the typed text is not looked for."""
     field = tag(
@@ -268,7 +330,7 @@ def _word_field(filters: Filters, words: Words) -> Html:
     )
     return tag(
         "div",
-        tag("label", f"Słowo {_SEARCHED}", field),
+        tag("label", f"Słowo {_searched(filters.view)}", field),
         tag(
             "p",
             "Na przykład „szkoła” albo „dróg”. Wystarczy część słowa, co najmniej "
@@ -294,16 +356,13 @@ def _word_field(filters: Filters, words: Words) -> Html:
 
 
 def _form(filters: Filters, words: Words, counts: dict[str, Counter]) -> Html:
-    if filters.view == RETURNS:
-        own = [_select("Powód unieważnienia", "powod", _REASONS, filters.reason)]
-        carried = ("widok", "dni", "od")
-    else:
-        ordered = {days: _DAYS[days] for days in sorted(_DAYS, key=int)}
-        own = [
-            _select("Ostatnie", "dni", ordered, filters.days),
-            _select("Kwota", "od", _MINIMUM, filters.minimum),
-        ]
-        carried = ("powod",)
+    own = [
+        _select(select.label, select.parameter, select.options, getattr(filters, field))
+        for field, select in _SELECTS.items()
+        if select.view == filters.view
+    ]
+    others = [select.parameter for select in _SELECTS.values() if select.view != filters.view]
+    carried = ("widok", *others)
     parameters = filters.parameters()
     return tag(
         "form",
@@ -344,8 +403,12 @@ def _chosen(filters: Filters, words: Words) -> Html | None:
             links.append(choice.removal_link(value, replace(filters, **{field: rest}).address()))
     if not links:
         return None
-    # The filters of the other view are not seen here, so none of them may stay behind.
-    unseen = {"days": "7", "minimum": ""} if filters.view == RETURNS else {"reason": ""}
+    # The filters of the other views are not seen here, so none of them may stay behind.
+    unseen = {
+        field: getattr(Filters, field)
+        for field, select in _SELECTS.items()
+        if select.view != filters.view
+    }
     cleared = replace(filters, branches=(), regions=(), typed="", **unseen)
     links.append(tag("a", "wyczyść", href=cleared.address()))
     return tag(
@@ -360,10 +423,8 @@ def _without_region(filters: Filters, count: int) -> Html | None:
     """How many entries the chosen voivodeships leave out only because theirs is not known."""
     if not count or not filters.regions or UNKNOWN in filters.regions:
         return None
-    if filters.view == RETURNS:
-        forms, first, one = _RETURN_FORMS, "Kolejny", "ten"
-    else:
-        forms, first, one = _AWARD_FORMS, "Kolejne", "to"
+    forms = _FORMS[filters.view]
+    first, one = ("Kolejne", "to") if filters.view == AWARDS else ("Kolejny", "ten")
     link = replace(filters, regions=(*filters.regions, UNKNOWN)).address()
     return tag(
         "p",
@@ -374,17 +435,28 @@ def _without_region(filters: Filters, count: int) -> Html | None:
 
 
 def _results(
-    filters: Filters, words: Words, rows: list[dict], current: int, unknown: int
+    reader: Reader,
+    filters: Filters,
+    words: Words,
+    rows: list[dict],
+    current: int,
+    unknown: int,
+    now: datetime,
 ) -> Html:
     without_region = _without_region(filters, unknown)
     if not rows:
-        others = "i powodu" if filters.view == RETURNS else "lub kwoty albo z dłuższym okresem"
+        others = {
+            OPEN: "lub czasu na ofertę",
+            AWARDS: "lub kwoty albo z dłuższym okresem",
+            RETURNS: "i powodu",
+        }[filters.view]
+        without = "" if filters.view == OPEN else ", a nie w tytułach, bo ta lista ich nie ma"
         return join(
             layout.empty(
                 "Nic nie pasuje do tych filtrów.",
                 words.used
-                and f"Szukaliśmy {_quoted(words.used)} tylko {_SEARCHED}, a nie w tytułach "
-                "zamówień, bo portal ich nie ma. Spróbuj krótszej formy słowa. ",
+                and f"Szukaliśmy {_quoted(words.used)} tylko {_searched(filters.view)}{without}. "
+                "Spróbuj krótszej formy słowa. ",
                 f"Spróbuj z mniejszą liczbą filtrów, na przykład bez branży, województwa {others}.",
             ),
             without_region,
@@ -392,11 +464,18 @@ def _results(
     count = len(rows)
     current, limit, offset = layout.page_slice(current, count)
     page = rows[offset : offset + limit]
-    if filters.view == RETURNS:
-        forms = _RETURN_FORMS
+    if filters.view == OPEN:
+        hints = tenders.hints(reader, page)
+        items = [
+            tenders.record(
+                row, now.date(), _buyer(row), _region(row), hint=hints.get(row["buyer_id"])
+            )
+            for row in page
+        ]
+        lists = [tag("p", tenders.NOTE, class_="detail"), records.listing(items)]
+    elif filters.view == RETURNS:
         lists = returns.listing(page, _return)
     else:
-        forms = _AWARD_FORMS
         lists = [
             [
                 tag("h3", text.day_in_words(day), class_="list"),
@@ -406,22 +485,19 @@ def _results(
         ]
     return tag(
         "section",
-        tag("h2", f"{text.number(count)} {text.plural(count, *forms)}", id="s"),
+        tag("h2", f"{text.number(count)} {text.plural(count, *_FORMS[filters.view])}", id="s"),
         without_region,
         lists,
         layout.pages(PATH, filters.parameters(), "s", current, count),
     )
 
 
-def _subject(code: str | None) -> str:
-    if not code:
-        return "Przedmiot nieznany"
-    return cpv_name(code) or text.UNKNOWN_CODE
-
-
 def _buyer(row: dict) -> Html:
-    link = tag("a", row["buyer_name"], href=f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}")
-    return join(link, row["buyer_locality"] and f", {row['buyer_locality']}")
+    name = row["buyer_name"]
+    # Only an open tender can be of a buyer without a page.
+    if row["buyer_id"]:
+        name = tag("a", name, href=f"/zamawiajacy/{quote(row['buyer_id'], safe=':')}")
+    return join(name, row["buyer_locality"] and f", {row['buyer_locality']}")
 
 
 def _region(row: dict) -> str | None:
@@ -430,7 +506,7 @@ def _region(row: dict) -> str | None:
 
 
 def _award(row: dict) -> Html:
-    heading = _subject(row["code"])
+    heading = records.subject(row["code"])
     if len(row["codes"] or ()) > 1:
         heading += " i inne"
     if row["amount"] is not None:
@@ -456,7 +532,7 @@ def _award(row: dict) -> Html:
 def _return(row: dict) -> Html:
     return layout.record(
         "bzp",
-        _subject(row["cpv"]),
+        records.subject(row["cpv"]),
         returns.REASONS[row["reason"]],
         f"Może wrócić do {text.day(row['return_until'])}",
         _buyer(row),
@@ -469,6 +545,16 @@ def _return(row: dict) -> Html:
 
 
 def _notes(filters: Filters) -> Html:
+    if filters.view == OPEN:
+        return layout.notes(
+            "Dużych przetargów ogłaszanych w TED tu nie ma.",
+            "Tytuł, który może zawierać nazwisko osoby, ukrywamy i podajemy zamiast niego branżę.",
+            "Przetarg bez kodu branży (CPV) nie należy do żadnej branży.",
+            text.SEAT_NOTE,
+            layout.method_link(tenders.ANCHOR),
+            layout.method_link("porownanie"),
+            layout.method_link("slowniczek"),
+        )
     if filters.view == RETURNS:
         return layout.notes(
             "To krajowe przetargi (BZP) unieważnione z braku ofert lub pieniędzy, których urząd "

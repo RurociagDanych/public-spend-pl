@@ -24,6 +24,7 @@ METHOD = {
     "slowniczek": "Słowniczek",
     "sumy": "Jak traktujemy kwoty",
     "laczenie": "Jak łączymy wpisy zamawiających",
+    "otwarte": "Skąd wiemy o otwartych przetargach",
     "porownanie": "Jak porównujemy zamawiających",
     "powtorki": "Jak szukamy powtórek i stałych zakupów",
     "prywatnosc": "Prywatność",
