@@ -285,7 +285,9 @@ read the amount of one award. These rules are those behind the sums:
 - `same_amount`: a TED notice can state its own total. When all rows of the notice add up to it,
   every row is summed. When they do with each value of a lot taken once, equal values of a lot are
   summed once, also for one winner; a company total takes it only when the winner is one. This needs
-  an exact match in one currency. Otherwise, and for rows landed before the total was stored: when
+  an exact match in one currency. With such a match, different names under one NIP are different
+  winners, since a notice can give two companies one number by mistake; two spellings of one name
+  under it are one. Otherwise, and for rows landed before the total was stored: when
   two or more named winners of one TED notice and lot (or without a usable lot
   number) have the same value and currency, it is summed once. Such rows are mostly contracts under
   an agreement not marked as a framework, each stating the total or ceiling. The row that keeps the

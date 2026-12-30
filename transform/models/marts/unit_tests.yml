@@ -204,6 +204,12 @@ unit_tests:
           # Nor does one in another currency, though the numbers add up.
           - {award_id: 5a, source: ted, own_status: counted, notice_number: 5-2026, lot_number: 1, winner_name: Alfa, winner_canonical: alfa, joint_bid: false, value: 18, currency: PLN, notice_value: 36, notice_currency: EUR}
           - {award_id: 5b, source: ted, own_status: counted, notice_number: 5-2026, lot_number: 1, winner_name: Beta, winner_canonical: beta, joint_bid: false, value: 18, currency: PLN, notice_value: 36, notice_currency: EUR}
+          # Once, for two companies that the notice gives one NIP: neither gets the amount.
+          - {award_id: 6a, source: ted, own_status: counted, notice_number: 6-2026, lot_number: 1, winner_name: Alfa, winner_nip: '0000000006', winner_canonical: alfa, joint_bid: false, value: 19, currency: PLN, notice_value: 19, notice_currency: PLN}
+          - {award_id: 6b, source: ted, own_status: counted, notice_number: 6-2026, lot_number: 1, winner_name: Beta, winner_nip: '0000000006', winner_canonical: beta, joint_bid: false, value: 19, currency: PLN, notice_value: 19, notice_currency: PLN}
+          # Once, for one company in two spellings, which gets it.
+          - {award_id: 7a, source: ted, own_status: counted, notice_number: 7-2026, lot_number: 1, winner_name: Testex sp. z o.o., winner_nip: '0000000007', winner_canonical: testex spzoo, joint_bid: false, value: 20, currency: PLN, notice_value: 20, notice_currency: PLN}
+          - {award_id: 7b, source: ted, own_status: counted, notice_number: 7-2026, lot_number: 1, winner_name: TESTEX Spółka z o.o., winner_nip: '0000000007', winner_canonical: testex spzoo, joint_bid: false, value: 20, currency: PLN, notice_value: 20, notice_currency: PLN}
     expect:
       rows:
         - {award_id: 1a, place: 1, several_winners: false}
@@ -212,6 +218,10 @@ unit_tests:
         - {award_id: 3b, place: 2, several_winners: true}
         - {award_id: 5a, place: 1, several_winners: true}
         - {award_id: 5b, place: 2, several_winners: true}
+        - {award_id: 6a, place: 1, several_winners: true}
+        - {award_id: 6b, place: 2, several_winners: true}
+        - {award_id: 7a, place: 1, several_winners: false}
+        - {award_id: 7b, place: 2, several_winners: false}
 
   - name: award_summable_values
     description: >

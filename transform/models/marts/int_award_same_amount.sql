@@ -36,6 +36,7 @@ candidates as (
         value,
         currency,
         joint_bid,
+        winner_canonical,
         stated.answer,
         case when not {{ is_masked('winner_name') }}
             then coalesce(winner_nip, winner_canonical) end as winner_key
@@ -53,8 +54,11 @@ candidates as (
 select
     award_id,
     row_number() over (same_amount order by joint_bid, award_id) as place,
+    -- A publisher can give two companies one number, so the names are compared too.
     min(coalesce(winner_key, award_id)) over same_amount
-        <> max(coalesce(winner_key, award_id)) over same_amount as several_winners
+        <> max(coalesce(winner_key, award_id)) over same_amount
+        or min(winner_canonical) over same_amount
+        <> max(winner_canonical) over same_amount as several_winners
 from candidates
 window same_amount as (partition by notice_number, lot_number, value, currency)
 qualify case answer
